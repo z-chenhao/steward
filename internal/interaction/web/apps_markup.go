@@ -2,13 +2,33 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
+	"html/template"
+
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
-	"html/template"
 )
 
 type appMarkup struct{ card, sidebar, graphics *template.Template }
+
+func decodeAppMarkup[T any](source string, maxBytes int) (T, error) {
+	var decoded T
+	if len(source) > maxBytes || rsiplugin.Decode([]byte(source), &decoded) != nil {
+		return decoded, connectedapps.ErrUnavailable
+	}
+	return decoded, nil
+}
+
+// Each older view still validates the part of the current source it owns.
+func withPriorAppMarkup(p AppInterfacePolicy, m contract.Markup, source any, apply func(AppInterfacePolicy, contract.Markup) (AppInterfacePolicy, error)) (AppInterfacePolicy, error) {
+	raw, err := json.Marshal(source)
+	if err != nil {
+		return AppInterfacePolicy{}, err
+	}
+	m.Source = string(raw)
+	return apply(p, m)
+}
 
 // This local display record has no State,credentials,account identity or methods.
 // HTML slots are rendered by Host primitives,never supplied by the candidate.
@@ -24,12 +44,12 @@ func UnavailableAppMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 	return p
 }
 func ManagedAppMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if !p.available() || p.native || len(m.Source) > 4096 {
+	if !p.available() || p.native {
 		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
 	}
-	var source contract.MarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.MarkupSource](m.Source, 4096)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	cardProgram, sideProgram := appMarkupPrograms(p)
 	compiled, err := compileAppMarkup(source, cardProgram, sideProgram)

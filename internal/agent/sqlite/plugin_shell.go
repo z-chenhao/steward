@@ -81,12 +81,9 @@ func (t *tools) executeManagedShell(ctx context.Context, inv tool.Invocation, dr
 		return environmentMethodFailure(rsi.ErrNotFound)
 	}
 	h := t.runs.pluginHostWithFence(t.fence)
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
 	if err != nil {
 		return environmentMethodFailure(err)
-	}
-	if revision == "" {
-		return environmentMethodFailure(rsi.ErrNotFound)
 	}
 	if _, err = h.ServiceInstance(ctx, revision, contract.Contract); err != nil {
 		return environmentMethodFailure(err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -16,14 +15,7 @@ var chartsWorker string
 // Presentation policy remains a single chart-family contribution. The existing
 // shared renderer supplies DOM/SVG drawing; this source never runs in its realm.
 func chartViews(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
-	var request struct{}
-	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
-	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.ChartInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 768<<10 {
-		return rsiplugin.Result{}, errors.New("invalid chart facts input")
-	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	data, err := readUIEmptyRequest(ctx, call, contract.ChartInput, 768<<10, "invalid chart facts input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}

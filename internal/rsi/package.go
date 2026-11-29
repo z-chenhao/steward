@@ -248,6 +248,33 @@ func (c Catalog) Install(ctx context.Context, source string) (Package, error) {
 func (c Catalog) Path(digest string) string {
 	return filepath.Join(c.Root, strings.TrimPrefix(digest, "sha256:"))
 }
+
+// ReadDeclaredFile checks a file from an already-authorized package. An
+// independently frozen digest, when supplied, must match the sealed manifest.
+func (c Catalog) ReadDeclaredFile(pkg Package, path, expectedDigest string, maxBytes int64) ([]byte, error) {
+	digest := ""
+	for _, file := range pkg.Manifest.Files {
+		if file.Path == path {
+			digest = file.Digest
+		}
+	}
+	if digest == "" || expectedDigest != "" && digest != expectedDigest {
+		return nil, ErrInvalid
+	}
+	root, err := os.OpenRoot(c.Path(pkg.Digest))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	raw, err := readBounded(root, path, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	if rsiplugin.FileDigest(raw) != digest {
+		return nil, ErrInvalid
+	}
+	return raw, nil
+}
 func (c Catalog) Load(digest string) (Package, error) {
 	var p Package
 	if !contentDigest.MatchString(digest) {

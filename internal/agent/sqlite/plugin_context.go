@@ -80,12 +80,9 @@ func (r *Runs) readContextSelection(ctx context.Context, c agent.RunClaim, run a
 		return nil, rsi.ErrNotFound
 	}
 	h := r.pluginHost(c)
-	revision, err := h.Store.Binding(ctx, run.ID)
+	revision, err := requiredRunBinding(ctx, h.Store, run.ID)
 	if err != nil {
 		return nil, err
-	}
-	if revision == "" {
-		return nil, rsi.ErrNotFound
 	}
 	binding, err := h.ServiceInstance(ctx, revision, contract.Contract)
 	if err != nil {

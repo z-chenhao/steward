@@ -7,8 +7,6 @@ import (
 	"errors"
 	"github.com/z-chenhao/assistant/internal/recall/lexical"
 	"sort"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/plugin/recallpolicy/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -80,7 +78,7 @@ func Select(f contract.Facts) contract.Plan {
 		c := f.Candidates[i]
 		p := contract.Selection{Index: i, Length: len(c.Content), Evidence: []int{}}
 		if f.ExcerptBytes > 0 {
-			p.Offset, p.Length = excerpt(c.Content, f.Query, f.ExcerptBytes)
+			p.Offset, p.Length = lexical.ExcerptWindow(c.Content, f.Query, f.ExcerptBytes)
 			proofs := make([]int, len(c.Quotes))
 			for i := range proofs {
 				proofs[i] = i
@@ -98,52 +96,6 @@ func Select(f contract.Facts) contract.Plan {
 	return out
 }
 
-func excerpt(text, query string, limit int) (int, int) {
-	if len(text) <= limit {
-		return 0, len(text)
-	}
-	terms := lexical.Terms(query)
-	best, start := -1., 0
-	lower := strings.ToLower(text)
-	for _, term := range terms {
-		for offset, n := 0, 0; offset < len(lower) && n < 64; n++ {
-			found := strings.Index(lower[offset:], term)
-			if found < 0 {
-				break
-			}
-			at := offset + found
-			offset = at + len(term)
-			left := max(0, min(len(text)-limit, at-limit/3))
-			right := min(len(text), left+limit)
-			score := lexical.Relevance(terms, text[left:right])
-			if score > best {
-				best, start = score, left
-			}
-		}
-	}
-	for start > 0 && !utf8.RuneStart(text[start]) {
-		start--
-	}
-	end := min(len(text), start+limit)
-	for end > start && end < len(text) && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	return start, end - start
-}
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
-}
 func Query(f contract.QueryFacts) string {
-	if f.Previous == "" && f.Answer == "" {
-		return f.Latest
-	}
-	latest := clip(f.Latest, 2048)
-	return latest + clip("\nRecent conversation:\n"+clip(f.Previous, 1000)+"\n"+clip(f.Answer, 1800), 4096-len(latest))
+	return lexical.FollowUpQuery(f.Latest, f.Previous, f.Answer)
 }

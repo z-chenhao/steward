@@ -38,17 +38,6 @@ func (s mcpNamespaceSource) check(r *Runs) error {
 	return nil
 }
 
-// The only consumer is MCP new-snapshot namespace projection. Returning this
-// private signal rolls back the creation transaction before any candidate IO.
-// The same callback is retried with the original admission privacy fence.
-type mcpNamespaceNeed struct {
-	graph   string
-	privacy capabilityPrivacy
-	sources []mcpNamespaceSource
-}
-
-func (*mcpNamespaceNeed) Error() string { return "MCP namespace projection required" }
-
 func (r *Runs) mcpNamespaceSpecs(ctx context.Context, tx *sql.Tx, specs []tool.Spec) ([]tool.Spec, error) {
 	sources := map[int]mcpNamespaceSource{}
 	providers := map[string]mcpNamespaceSource{}
@@ -89,14 +78,7 @@ func (r *Runs) mcpNamespaceSpecs(ctx context.Context, tx *sql.Tx, specs []tool.S
 	if r.plugins == nil {
 		return specs, nil
 	}
-	var graph string
-	var available, blocked bool
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(c.active_graph,''),EXISTS(
-SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b
-JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s
-WHERE g.revision=c.active_graph AND json_extract(s.value,'$.contract')=?),
-c.stopped=1 OR EXISTS(SELECT 1 FROM rsi_quarantine q WHERE q.revision=c.active_graph)
-FROM rsi_control c WHERE c.singleton=1`, contract.Namespace).Scan(&graph, &available, &blocked)
+	graph, available, blocked, err := readActiveCapability(ctx, tx, contract.Namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +92,7 @@ FROM rsi_control c WHERE c.singleton=1`, contract.Namespace).Scan(&graph, &avail
 	if err != nil {
 		return nil, err
 	}
-	need := &mcpNamespaceNeed{graph: graph, privacy: privacy}
+	var missingSources []mcpNamespaceSource
 	missing := map[string]bool{}
 	cache := &r.mcpNamespaces
 	cache.Lock()
@@ -120,38 +102,45 @@ FROM rsi_control c WHERE c.singleton=1`, contract.Namespace).Scan(&graph, &avail
 			specs[i].NamespaceDescription = value
 		} else if !missing[source.key] {
 			missing[source.key] = true
-			need.sources = append(need.sources, source)
+			missingSources = append(missingSources, source)
 		}
 	}
 	cache.Unlock()
-	if len(need.sources) != 0 {
-		return specs, need
+	if len(missingSources) != 0 {
+		return specs, capabilityPreparations{{
+			privacy:       privacy,
+			reason:        "MCP namespace projection required",
+			retryBoundary: "before_mcp_namespace_retry",
+			prepare: func(ctx context.Context) error {
+				return r.prepareMCPNamespaces(ctx, graph, privacy, missingSources)
+			},
+		}}
 	}
 	return specs, nil
 }
 
-func (r *Runs) prepareMCPNamespaces(ctx context.Context, need *mcpNamespaceNeed) error {
+func (r *Runs) prepareMCPNamespaces(ctx context.Context, graph string, privacy capabilityPrivacy, sources []mcpNamespaceSource) error {
 	if r.plugins == nil {
 		return rsi.ErrNotFound
 	}
 	host := *r.plugins
 	store := r.host.Plugins()
 	host.Store = store
-	for _, source := range need.sources {
+	for _, source := range sources {
 		store.Fence = func(ctx context.Context, tx *sql.Tx) error {
-			if err := need.privacy.check(ctx, tx); err != nil {
+			if err := privacy.check(ctx, tx); err != nil {
 				return err
 			}
 			return source.check(r)
 		}
 		r.host.boundary("before_mcp_namespace_projection")
 		input, _ := json.Marshal(contract.NamespaceRequest{InputID: "source"})
-		raw, err := host.ReadService(ctx, need.graph, contract.Namespace, input, []rsi.InputData{{ID: "source", Data: []byte(source.text)}})
+		raw, err := host.ReadService(ctx, graph, contract.Namespace, input, []rsi.InputData{{ID: "source", Data: []byte(source.text)}})
 		r.host.boundary("after_mcp_namespace_projection")
 		if err != nil {
 			return err
 		}
-		if err := host.Store.CheckGraph(ctx, need.graph); err != nil {
+		if err := host.Store.CheckGraph(ctx, graph); err != nil {
 			return err
 		}
 		var plan contract.NamespacePlan
@@ -169,8 +158,8 @@ func (r *Runs) prepareMCPNamespaces(ctx context.Context, need *mcpNamespaceNeed)
 		}
 		cache := &r.mcpNamespaces
 		cache.Lock()
-		if cache.graph != need.graph || cache.owner != need.privacy.owner || cache.epoch != need.privacy.epoch {
-			cache.graph, cache.owner, cache.epoch = need.graph, need.privacy.owner, need.privacy.epoch
+		if cache.graph != graph || cache.owner != privacy.owner || cache.epoch != privacy.epoch {
+			cache.graph, cache.owner, cache.epoch = graph, privacy.owner, privacy.epoch
 			cache.text = map[string]string{}
 		}
 		cache.text[source.key] = text

@@ -2,10 +2,8 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"html/template"
 	"strconv"
 )
@@ -200,23 +198,15 @@ func UnavailableAppPagesMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 }
 
 func ManagedAppPagesMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if len(m.Source) > 16384 {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-	}
-	var source contract.PageMarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.PageMarkupSource](m.Source, 16384)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	pages, err := compileAppPagesMarkup(source.Pages)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}
-	raw, err := json.Marshal(source.DirectoryMarkupSource)
-	if err != nil {
-		return AppInterfacePolicy{}, err
-	}
-	m.Source = string(raw)
-	p, err = ManagedAppDirectoryMarkup(p, m)
+	p, err = withPriorAppMarkup(p, m, source.DirectoryMarkupSource, ManagedAppDirectoryMarkup)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}

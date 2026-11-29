@@ -78,12 +78,9 @@ func (t *tools) managedToolDiscovery(ctx context.Context, specs []tool.Spec, loa
 	store := t.runs.host.Plugins()
 	store.Fence = domainFence
 	h.Store = store
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
 	if err != nil {
 		return tool.SearchResult{}, err
-	}
-	if revision == "" {
-		return tool.SearchResult{}, rsi.ErrNotFound
 	}
 	input, _ := json.Marshal(contract.Request{Count: len(candidates), Limit: limit})
 	raw, err := h.ReadServiceStream(ctx, revision, contract.Contract, input, rsi.InputData{ID: contract.InputID, Data: contract.Encode(contract.Facts{Query: query, Candidates: candidates})})

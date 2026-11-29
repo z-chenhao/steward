@@ -2,12 +2,10 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"html/template"
 
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 // Account display values stay inside the authorized Host render. Candidate
@@ -28,23 +26,15 @@ func UnavailableAppAccountMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 }
 
 func ManagedAppAccountMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if len(m.Source) > 16384 {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-	}
-	var source contract.AccountMarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.AccountMarkupSource](m.Source, 16384)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	account, err := compileAppAccountMarkup(source.Account)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}
-	graphic, err := json.Marshal(contract.GraphicMarkupSource{Card: source.Card, Sidebar: source.Sidebar, Graphics: source.Graphics})
-	if err != nil {
-		return AppInterfacePolicy{}, err
-	}
-	m.Source = string(graphic)
-	p, err = ManagedAppGraphicMarkup(p, m)
+	p, err = withPriorAppMarkup(p, m, contract.GraphicMarkupSource{Card: source.Card, Sidebar: source.Sidebar, Graphics: source.Graphics}, ManagedAppGraphicMarkup)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}

@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"io"
-	"os"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
@@ -89,7 +87,7 @@ func frozenComponentPackage(ctx context.Context, host rsi.Host, graph, service s
 }
 
 func readUIAsset(catalog rsi.Catalog, pkg rsi.Package, resource contract.ViewResource, name string) ([]byte, error) {
-	if resource.Name != name {
+	if resource.Name != name || resource.Digest == "" {
 		return nil, rsi.ErrInvalid
 	}
 	path := ""
@@ -103,37 +101,11 @@ func readUIAsset(catalog rsi.Catalog, pkg rsi.Package, resource contract.ViewRes
 	if count != 1 {
 		return nil, rsi.ErrInvalid
 	}
-	digest := ""
-	for _, f := range pkg.Manifest.Files {
-		if f.Path == path {
-			digest = f.Digest
-		}
-	}
-	if digest == "" || digest != resource.Digest {
-		return nil, rsi.ErrInvalid
-	}
-	root, err := os.OpenRoot(catalog.Path(pkg.Digest))
+	raw, err := catalog.ReadDeclaredFile(pkg, path, resource.Digest, 32<<20)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	file, err := root.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 32<<20 {
-		return nil, rsi.ErrInvalid
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || len(raw) > 32<<20 || rsiplugin.FileDigest(raw) != digest {
+	if len(raw) == 0 {
 		return nil, rsi.ErrInvalid
 	}
 	return raw, nil

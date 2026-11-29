@@ -8,11 +8,18 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
 )
 
-func ManagedAppAccountComposition(p AppInterfacePolicy, c contract.AccountComposition) (AppInterfacePolicy, error) {
-	for _, text := range []string{c.AccountCopy.Reconnect, c.AccountCopy.RefreshStatus, c.AccountCopy.Disconnect, c.AccountCopy.ConfirmDisconnect, c.AccountCopy.DisconnectDescription, c.AccountCopy.OpenAuthorization} {
+func validManagedAppLabels(labels ...string) bool {
+	for _, text := range labels {
 		if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > 512 {
-			return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+			return false
 		}
+	}
+	return true
+}
+
+func ManagedAppAccountComposition(p AppInterfacePolicy, c contract.AccountComposition) (AppInterfacePolicy, error) {
+	if a := c.AccountCopy; !validManagedAppLabels(a.Reconnect, a.RefreshStatus, a.Disconnect, a.ConfirmDisconnect, a.DisconnectDescription, a.OpenAuthorization) {
+		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
 	}
 	p, err := ManagedLocalizedAppComposition(p, c.Composition)
 	if err != nil {

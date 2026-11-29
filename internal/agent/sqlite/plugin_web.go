@@ -85,11 +85,8 @@ func (t *tools) managedWebSearch(ctx context.Context, inv tool.Invocation, run a
 		return base, err
 	}
 	h := t.runs.pluginHostWithFence(t.fence)
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
-	if err != nil || revision == "" {
-		if err == nil {
-			err = rsi.ErrNotFound
-		}
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
+	if err != nil {
 		return base, err
 	}
 	config := t.runs.webAccess

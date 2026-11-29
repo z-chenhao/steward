@@ -35,15 +35,23 @@ func Normalize(raw string) contract.Result {
 	return contract.Result{DocumentJSON: string(data), Readable: widget.Readable(), ComponentText: text, MeetingViews: meetingViews(widget.Components), ActionViews: actionViews(widget.Components)}
 }
 
-func normalize(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
+func readUIEmptyRequest(ctx context.Context, call rsiplugin.Call, id string, limit int64, diagnostic string) ([]byte, error) {
 	var request struct{}
 	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
+		return nil, err
 	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.DocumentInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 128<<10 {
-		return rsiplugin.Result{}, errors.New("invalid UI document input")
+	return readBoundedUIFacts(ctx, call.Inputs, id, limit, diagnostic)
+}
+
+func readBoundedUIFacts(ctx context.Context, inputs []rsiplugin.Input, id string, limit int64, diagnostic string) ([]byte, error) {
+	if len(inputs) != 1 || inputs[0].ID != id || inputs[0].Size < 0 || inputs[0].Size > limit {
+		return nil, errors.New(diagnostic)
 	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	return rsiplugin.ReadInput(ctx, inputs[0])
+}
+
+func normalize(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
+	data, err := readUIEmptyRequest(ctx, call, contract.DocumentInput, 128<<10, "invalid UI document input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}
@@ -51,14 +59,7 @@ func normalize(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, erro
 }
 
 func preview(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
-	var request struct{}
-	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
-	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.DocumentInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 128<<10 {
-		return rsiplugin.Result{}, errors.New("invalid UI preview input")
-	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	data, err := readUIEmptyRequest(ctx, call, contract.DocumentInput, 128<<10, "invalid UI preview input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}
@@ -81,10 +82,11 @@ func form(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	if err := rsiplugin.Decode(call.Input, &request); err != nil {
 		return rsiplugin.Result{}, err
 	}
-	if request.InputID != contract.FormInput || len(call.Inputs) != 1 || call.Inputs[0].ID != contract.FormInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 128<<10 {
-		return rsiplugin.Result{}, errors.New("invalid UI form input")
+	const diagnostic = "invalid UI form input"
+	if request.InputID != contract.FormInput {
+		return rsiplugin.Result{}, errors.New(diagnostic)
 	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	data, err := readBoundedUIFacts(ctx, call.Inputs, contract.FormInput, 128<<10, diagnostic)
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}

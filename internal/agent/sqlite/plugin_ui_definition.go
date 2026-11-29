@@ -22,12 +22,6 @@ type uiDefinitionCache struct {
 	digest     string
 	summary    *skill.Summary
 }
-type uiDefinitionNeed struct {
-	graph   string
-	privacy capabilityPrivacy
-}
-
-func (*uiDefinitionNeed) Error() string { return "UI definition projection required" }
 
 func (r *Runs) uiDefinitionSpecs(ctx context.Context, tx *sql.Tx, specs []tool.Spec) ([]tool.Spec, error) {
 	found := false
@@ -41,9 +35,7 @@ func (r *Runs) uiDefinitionSpecs(ctx context.Context, tx *sql.Tx, specs []tool.S
 	if err != nil || !managed {
 		return specs, err
 	}
-	var graph string
-	var available, blocked bool
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(c.active_graph,''),EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s WHERE g.revision=c.active_graph AND json_extract(s.value,'$.contract')=?),c.stopped OR EXISTS(SELECT 1 FROM rsi_quarantine q WHERE q.revision=c.active_graph) FROM rsi_control c WHERE singleton=1`, contract.Normalize).Scan(&graph, &available, &blocked)
+	graph, available, blocked, err := readActiveCapability(ctx, tx, contract.Normalize)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +60,11 @@ func (r *Runs) uiDefinitionSpecs(ctx context.Context, tx *sql.Tx, specs []tool.S
 	definition, digest, summary, ready := cache.definition, cache.digest, cache.summary, cache.graph == graph
 	cache.Unlock()
 	if !ready {
-		return specs, &uiDefinitionNeed{graph: graph, privacy: privacy}
+		return specs, capabilityPreparations{{
+			privacy: privacy,
+			reason:  "UI definition projection required",
+			prepare: func(ctx context.Context) error { return r.prepareUIDefinition(ctx, graph, privacy) },
+		}}
 	}
 	for i := range specs {
 		if specs[i].Name == ui.ShowName {
@@ -84,26 +80,26 @@ func (r *Runs) uiDefinitionSpecs(ctx context.Context, tx *sql.Tx, specs []tool.S
 	return specs, nil
 }
 
-func (r *Runs) prepareUIDefinition(ctx context.Context, need *uiDefinitionNeed) error {
+func (r *Runs) prepareUIDefinition(ctx context.Context, graph string, privacy capabilityPrivacy) error {
 	if r.plugins == nil {
 		return rsi.ErrNotFound
 	}
 	h := *r.plugins
 	store := r.host.Plugins()
-	store.Fence = need.privacy.check
+	store.Fence = privacy.check
 	h.Store = store
-	normalized, err := h.ServiceInstance(ctx, need.graph, contract.Normalize)
+	normalized, err := h.ServiceInstance(ctx, graph, contract.Normalize)
 	if err != nil {
 		return err
 	}
-	defined, err := h.ServiceInstance(ctx, need.graph, contract.DefinitionContract)
+	defined, err := h.ServiceInstance(ctx, graph, contract.DefinitionContract)
 	if err != nil {
 		return err
 	}
 	if normalized.InstanceID != defined.InstanceID || normalized.PackageDigest != defined.PackageDigest {
 		return rsi.ErrInvalid
 	}
-	raw, err := h.ReadService(ctx, need.graph, contract.DefinitionContract, json.RawMessage(`{}`), nil)
+	raw, err := h.ReadService(ctx, graph, contract.DefinitionContract, json.RawMessage(`{}`), nil)
 	if err != nil {
 		return err
 	}
@@ -135,12 +131,12 @@ func (r *Runs) prepareUIDefinition(ctx context.Context, need *uiDefinitionNeed) 
 		value.Version = pkg.Digest
 		summary = &value
 	}
-	if err = h.Store.CheckGraph(ctx, need.graph); err != nil {
+	if err = h.Store.CheckGraph(ctx, graph); err != nil {
 		return err
 	}
 	cache := &r.uiDefinition
 	cache.Lock()
-	cache.graph, cache.definition, cache.digest, cache.summary = need.graph, definition, defined.PackageDigest, summary
+	cache.graph, cache.definition, cache.digest, cache.summary = graph, definition, defined.PackageDigest, summary
 	cache.Unlock()
 	return nil
 }

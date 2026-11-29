@@ -41,12 +41,9 @@ func (t *tools) computerMethodHost(ctx context.Context, inv tool.Invocation, ser
 		return nil, "", err
 	}
 	host := t.runs.pluginHostWithFence(t.computerMethodFence)
-	revision, err := host.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, host.Store, t.claim.RunID())
 	if err != nil {
 		return nil, "", err
-	}
-	if revision == "" {
-		return nil, "", rsi.ErrNotFound
 	}
 	if err = host.Store.CheckGraph(ctx, revision); err != nil {
 		return nil, "", err

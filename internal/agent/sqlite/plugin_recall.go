@@ -14,6 +14,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/plugin/recallpolicy/contract"
 	"github.com/z-chenhao/assistant/internal/recall"
+	"github.com/z-chenhao/assistant/internal/recall/lexical"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -317,7 +318,7 @@ func (r *Runs) conversationalRecall(ctx context.Context, c agent.RunClaim, run a
 	if err = rsiplugin.DecodeResult(out, &plan); err != nil {
 		return "", err
 	}
-	if len(plan.Query) > 4096 || !strings.HasPrefix(plan.Query, recallExcerpt(latest, 2048)) || facts.Previous == "" && facts.Answer == "" && plan.Query != latest {
+	if len(plan.Query) > 4096 || !strings.HasPrefix(plan.Query, lexical.ClipQueryPart(latest, 2048)) || facts.Previous == "" && facts.Answer == "" && plan.Query != latest {
 		return "", rsi.ErrInvalid
 	}
 	return plan.Query, nil
