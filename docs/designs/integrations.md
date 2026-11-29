@@ -1169,7 +1169,7 @@ Host 继续绑定原账户身份、界面版本与用户原始提交，接纳账
 
 ### Apps 样式的同包读取
 
-`/3` 的 CSS 已由原 layout 在 Apps 页面／侧栏实际引用，身份仍是同一冻结 interface_revision；链接使用 `/api/apps/browser?interface_revision=…&format=css`，不从候选取得路径。该只读路由严格拒绝额外／重复格式参数，返回原包的准确 CSS 和私有 no-store 响应，不读账户或接纳效果。原 `web/src/apps.css` 与全局 import 已删除；共享字体、主题、控件和其他页面样式仍用原公共前端资源。原样式只在 `legacy-ui/apps-v2/apps.css` 保留，固定 URI `/apps/legacy-v2.css` 服务明确 `/1`／`/2`、native/direct 和标准1.19消费者，待这些消费者退役后删除，不用于新 `/3` 失效回退。
+`/3` 的 CSS 已由原 layout 在 Apps 页面／侧栏实际引用，身份仍是同一冻结 interface_revision；链接使用 `/api/apps/browser?interface_revision=…&format=css`，不从候选取得路径。该只读路由严格拒绝额外／重复格式参数，返回原包的准确 CSS 和私有 no-store 响应，不读账户或接纳效果。原 `web/src/apps.css` 与全局 import 已删除；共享字体、主题、控件和其他页面样式仍用原公共前端资源。原样式位于 `internal/plugin/appsinterface/legacyv1/apps.css`。固定 URI `/apps/legacy-v2.css` 服务明确 `/1`／`/2`、native/direct 和标准1.19消费者。采用同一原始字节的包仍通过其冻结版本提供 `/3`。待这些消费者和相应包版本退役后删除归档。
 
 Host 只接纳实际59个 Apps DOM 槽的既有属性能力和原 media／container 宽度条件。元数据是选择器／属性名，不是默认布局值；默认值及实际 stylesheet 字节全部归包。被动子集拒绝外部资源、私有身份选择器、全局覆盖、主动内容、隐藏账户／披露容器、透明文字、越界尺寸、负向覆盖和重要性覆写；原 Logo 回退和普通说明截断仅留在原相应槽位。该检查保护原权威披露和共享控件，不能成为把普通布局配方搬回 Host 的理由。它是仓库内实验级的实际能力边界，不开放通用 CSS／主题 SDK；新选择器或属性在有真实消费者时再单独扩展。
 

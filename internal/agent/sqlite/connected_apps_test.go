@@ -34,7 +34,7 @@ func TestConnectedAppsMigrationV45PreservesUIAndRollsBack(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO ui_view_state VALUES('prior-component','{"selected":"kept"}','{}',7,1)`); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:45]...), connectedAppsSQL+`; INVALID SQL`)
+	broken := append(append([]string{}, migrations[:45]...), migrationAt(46)+`; INVALID SQL`)
 	if err := migrate(ctx, db, broken); err == nil {
 		t.Fatal("broken connected-app migration succeeded")
 	}

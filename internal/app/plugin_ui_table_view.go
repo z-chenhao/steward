@@ -2,42 +2,17 @@ package app
 
 import (
 	"context"
-	"reflect"
 	"slices"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
-	"github.com/z-chenhao/assistant/internal/rsi"
 )
 
 // WebTableView reads accepted output and original resources. No candidate runs,
 // and active selection never reinterprets a published historical component.
 func (a *App) WebTableView(ctx context.Context, ref string) (ui.TableView, error) {
-	accepted, graph, err := a.store.WebTableViewSource(ctx, ref)
+	accepted, styles, err := readStyledView(ctx, a, ref, contract.TableViews, a.store.WebTableViewSource, sameTableView, nil)
 	if err != nil {
-		return ui.TableView{}, err
-	}
-	host := a.Plugins()
-	pkg, err := frozenComponentPackage(ctx, host, graph, contract.TableViews)
-	if err != nil {
-		return ui.TableView{}, err
-	}
-	styles, err := readUIAsset(host.Catalog, pkg, declaredUIStyles(pkg), contract.StylesResource)
-	if err != nil {
-		return ui.TableView{}, err
-	}
-	current, currentGraph, err := a.store.WebTableViewSource(ctx, ref)
-	if err != nil {
-		return ui.TableView{}, err
-	}
-	sameContexts := slices.EqualFunc(accepted.Contexts, current.Contexts, func(x, y contract.TableSortContext) bool {
-		sameLabel := x.Description.Sort == nil && y.Description.Sort == nil || x.Description.Sort != nil && y.Description.Sort != nil && *x.Description.Sort == *y.Description.Sort
-		return x.Sort == y.Sort && x.Direction == y.Direction && x.Description.Title == y.Description.Title && x.Description.Direction == y.Description.Direction && sameLabel
-	})
-	if graph != currentGraph || accepted.Component != current.Component || accepted.HTML != current.HTML || accepted.CSS != current.CSS || accepted.Worker != current.Worker || accepted.CompactMaxWidth != current.CompactMaxWidth || !sameContexts {
-		return ui.TableView{}, rsi.ErrConflict
-	}
-	if err = host.Store.CheckGraph(ctx, graph); err != nil {
 		return ui.TableView{}, err
 	}
 	contexts := make([]ui.TableSortContext, len(accepted.Contexts))
@@ -47,25 +22,18 @@ func (a *App) WebTableView(ctx context.Context, ref string) (ui.TableView, error
 	return ui.TableView{HTML: accepted.HTML, CSS: accepted.CSS, Worker: accepted.Worker, Styles: styles, CompactMaxWidth: accepted.CompactMaxWidth, Contexts: contexts}, nil
 }
 
+func sameTableView(accepted, current contract.TableView) bool {
+	sameContexts := slices.EqualFunc(accepted.Contexts, current.Contexts, func(x, y contract.TableSortContext) bool {
+		sameLabel := x.Description.Sort == nil && y.Description.Sort == nil || x.Description.Sort != nil && y.Description.Sort != nil && *x.Description.Sort == *y.Description.Sort
+		return x.Sort == y.Sort && x.Direction == y.Direction && x.Description.Title == y.Description.Title && x.Description.Direction == y.Description.Direction && sameLabel
+	})
+	return accepted.Component == current.Component && accepted.HTML == current.HTML &&
+		accepted.CSS == current.CSS && accepted.Worker == current.Worker &&
+		accepted.CompactMaxWidth == current.CompactMaxWidth && sameContexts
+}
+
 // WebTableExport rechecks original facts after package/resource authorization.
 // Selection changes cannot redirect a historical download to another version.
 func (a *App) WebTableExport(ctx context.Context, ref string, rows []int) (ui.TableExport, error) {
-	original, graph, err := a.store.WebTableExportSource(ctx, ref, rows)
-	if err != nil {
-		return ui.TableExport{}, err
-	}
-	if _, err = a.WebTableView(ctx, ref); err != nil {
-		return ui.TableExport{}, err
-	}
-	current, currentGraph, err := a.store.WebTableExportSource(ctx, ref, rows)
-	if err != nil {
-		return ui.TableExport{}, err
-	}
-	if graph != currentGraph || !reflect.DeepEqual(original, current) {
-		return ui.TableExport{}, rsi.ErrConflict
-	}
-	if err = a.Plugins().Store.CheckGraph(ctx, graph); err != nil {
-		return ui.TableExport{}, err
-	}
-	return original, nil
+	return exportFrozenView(ctx, a, ref, rows, a.store.WebTableExportSource, a.WebTableView)
 }

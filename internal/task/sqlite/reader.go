@@ -144,16 +144,8 @@ func (r *Reader) List(ctx context.Context, q task.ListQuery) (task.List, error) 
 	if q.View == "" {
 		q.View = "open"
 	}
-	if q.Limit == 0 {
-		q.Limit = 25
-	}
 	scope := "list:" + q.View + ":" + q.Query
-	c, err := decode(q.Cursor, scope)
-	if err != nil {
-		return out, err
-	}
 	query := progressCTE + `SELECT ` + columns + ` FROM workspace WHERE 1=1`
-	args := []any{}
 	switch q.View {
 	case "open":
 		query += ` AND status IN ('active','paused')`
@@ -162,35 +154,9 @@ func (r *Reader) List(ctx context.Context, q task.ListQuery) (task.List, error) 
 	case "attention":
 		query += ` AND status='active' AND (approval OR input OR unknown OR root_status='failed')`
 	}
-	if q.Query != "" {
-		query += ` AND (instr(steward_task_fold(title),steward_task_fold(?))>0 OR instr(steward_task_fold(anchor_task),steward_task_fold(?))>0)`
-		args = append(args, q.Query, q.Query)
-	}
-	if q.Cursor != "" {
-		query += ` AND (created_at<? OR (created_at=? AND task_ref<?))`
-		args = append(args, c.At, c.At, c.Ref)
-	}
-	query += ` ORDER BY created_at DESC,task_ref DESC LIMIT ?`
-	args = append(args, q.Limit+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	var lastAt int64
-	for rows.Next() {
-		v, created, e := scan(rows)
-		if e != nil {
-			return out, e
-		}
-		if len(out.Items) == q.Limit {
-			out.Next = encode(scope, lastAt, out.Items[len(out.Items)-1].TaskRef)
-			break
-		}
-		out.Items = append(out.Items, v)
-		lastAt = created
-	}
-	return out, rows.Err()
+	var err error
+	out.Items, out.Next, err = readTaskPage(ctx, r, q, scope, query, "task_ref", scan, func(item task.Entry) string { return item.TaskRef })
+	return out, err
 }
 
 func (r *Reader) Detail(ctx context.Context, ref, after string) (task.Detail, error) {

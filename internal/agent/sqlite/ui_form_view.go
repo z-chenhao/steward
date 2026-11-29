@@ -14,24 +14,7 @@ import (
 )
 
 func (s *Store) WebFormViewSource(ctx context.Context, ref string) (contract.FormView, ui.Component, string, error) {
-	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "form", contract.FormViews)
-	if err != nil {
-		return contract.FormView{}, ui.Component{}, "", err
-	}
-	views, err := decodeComponentViews(snapshot.document, snapshot.result, validFormViews)
-	if err != nil {
-		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
-	}
-	for _, view := range views {
-		if view.Component == snapshot.index {
-			w, err := managedUIDocument(snapshot.document)
-			if err != nil {
-				return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
-			}
-			return view, w.Components[snapshot.index], snapshot.graph, nil
-		}
-	}
-	return contract.FormView{}, ui.Component{}, "", agent.ErrNotFound
+	return loadComponentViewFacts(ctx, s, ref, "form", contract.FormViews, validFormViews)
 }
 
 const uiFormViewColumn = `CASE WHEN EXISTS(SELECT 1 FROM rsi_run r,json_each(r.managed_services_json) s WHERE r.run_id=w.run_id AND s.value='steward.ui-form-view/1') THEN coalesce((SELECT p.result_json FROM ui_form_view_snapshot p JOIN rsi_run b ON b.run_id=w.run_id WHERE p.invocation_id=w.invocation_id AND p.graph_revision=b.graph_revision),'') ELSE NULL END`
@@ -127,21 +110,8 @@ func bindFormViewDisplay(components []ui.Component, receipt sql.NullString) erro
 		if view.Component < 0 || view.Component >= len(components) || components[view.Component].ViewRef == "" {
 			return agent.ErrStorage
 		}
-		display := formViewDisplay(view)
+		display := ui.FormDisplay(view)
 		components[view.Component].FormView = &display
 	}
 	return nil
-}
-
-func formViewDisplay(view contract.FormView) ui.FormView {
-	display := ui.FormView{Props: ui.FormProps{Title: view.Title, SubmitLabel: view.SubmitLabel, Fields: []ui.FormField{}}, Defaults: map[string]string{}}
-	for _, field := range view.Fields {
-		item := ui.FormField{Name: field.Name, Label: field.Label, Type: field.Type, Required: field.Required, Min: field.Min, Max: field.Max}
-		for _, option := range field.Options {
-			item.Options = append(item.Options, ui.FormOption{Value: option.Value, Label: option.Label})
-		}
-		display.Props.Fields = append(display.Props.Fields, item)
-		display.Defaults[field.Name] = field.Default
-	}
-	return display
 }

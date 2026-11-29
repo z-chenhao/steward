@@ -10,6 +10,7 @@ import (
 	"html/template"
 
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/legacyv1"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -26,9 +27,6 @@ type cardsProps struct {
 		Label    string `json:"label"`
 	} `json:"items"`
 }
-
-//go:embed view/cards-worker.js
-var cardsWorker string
 
 //go:embed view/cards.css
 var cardsCSS string
@@ -68,7 +66,7 @@ func renderCardsViews(facts contract.CardsFacts) contract.CardsViewsResult {
 		if err != nil {
 			return invalid
 		}
-		result.Views = append(result.Views, contract.CardsView{Component: fact.Component, HTML: view.HTML, Contexts: view.Contexts, Worker: cardsWorker, CSS: cardsCSS, CompactMaxWidth: 760})
+		result.Views = append(result.Views, contract.CardsView{Component: fact.Component, HTML: view.HTML, Contexts: view.Contexts, Worker: legacyv1.CardsWorker(), CSS: cardsCSS, CompactMaxWidth: 760})
 	}
 	return result
 }

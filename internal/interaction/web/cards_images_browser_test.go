@@ -81,7 +81,7 @@ func TestUICardsImagesBrowserOriginalBlobAndBoundRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := &cardsImagesBrowserCore{cardsControllerCore: &cardsControllerCore{cardsCore: cardsCore{view: ui.CardsView{HTML: markup, CSS: string(read("../../plugin/intelligentui/view/cards.css")), Worker: string(read("../../plugin/intelligentui/view/cards-worker.js")), Styles: read("assets/widget.css"), CompactMaxWidth: 760, Contexts: []ui.CardsContext{{Title: "Card choices", VisibleItem: "Alpha"}, {Title: "Card choices", VisibleItem: "Beta"}}}}, states: map[string]ui.ViewState{}}, image: picture}
+	core := &cardsImagesBrowserCore{cardsControllerCore: &cardsControllerCore{cardsCore: cardsCore{view: ui.CardsView{HTML: markup, CSS: string(read("../../plugin/intelligentui/view/cards.css")), Worker: string(read("../../plugin/intelligentui/legacyv1/cards-worker.js")), Styles: read("assets/widget.css"), CompactMaxWidth: 760, Contexts: []ui.CardsContext{{Title: "Card choices", VisibleItem: "Alpha"}, {Title: "Card choices", VisibleItem: "Beta"}}}}, states: map[string]ui.ViewState{}}, image: picture}
 	webRoot, err := filepath.Abs("../../../web")
 	if err != nil {
 		t.Fatal(err)

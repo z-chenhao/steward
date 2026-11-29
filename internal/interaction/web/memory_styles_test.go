@@ -7,7 +7,7 @@ import (
 )
 
 func TestMemoryStylesOriginalAndIndependentLayout(t *testing.T) {
-	raw, e := os.ReadFile("../../plugin/memoryinspector/view/memory.css")
+	raw, e := os.ReadFile("../../plugin/memoryinspector/legacyv1/memory.css")
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -184,7 +184,7 @@ func installUIRuntimeAtFormBoundary(t *testing.T, s *Store, r *Runs, historical,
 		if err = json.Unmarshal(raw, &original); err != nil {
 			t.Fatal(err)
 		}
-		runtime, err := os.ReadFile("../../plugin/intelligentui/view/cards-worker.js")
+		runtime, err := os.ReadFile("../../plugin/intelligentui/legacyv1/cards-worker.js")
 		if err != nil {
 			t.Fatal(err)
 		}

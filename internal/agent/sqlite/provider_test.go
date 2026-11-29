@@ -438,7 +438,7 @@ func TestV3MigrationRollbackPreservesMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := countRows(t, legacy, "event_outbox")
-	broken := append(append([]string{}, migrations[:3]...), providerSQL+`; INVALID SQL`)
+	broken := append(append([]string{}, migrations[:3]...), migrationAt(4)+`; INVALID SQL`)
 	if err := migrate(ctx, db, broken); err == nil {
 		t.Fatal("broken migration accepted")
 	}

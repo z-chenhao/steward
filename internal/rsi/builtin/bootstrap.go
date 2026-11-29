@@ -69,22 +69,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		return rsi.ErrInvalid
 	}
 	bindings := []rsiplugin.Binding{}
-	traceWorkbench, traceActivity, traceLegacy := false, false, false
-	uiPlan, uiCards, uiTable, uiChart, uiForm := false, false, false, false, false
-	uiVersion := ""
-	feedbackVersion := ""
-	scheduleVersion := ""
-	var memoryInspectorVersion, memoryInspectorDirectory string
-	githubIssueComments := false
-	appsMailReview := false
-	appsClient := false
-	appsInventory := false
-	artifactBody := false
-	codingDraft := false
-	codingChecks := false
-	watchdogAlerts := false
-	meetingCalendarOnly := false
-	codingProject := false
+	selected := make(map[string]rsi.Package)
 	for _, p := range bundledPlugins(&d) {
 		if *p.Directory == "" {
 			continue
@@ -96,103 +81,13 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		if installed.Manifest.PluginID != p.ID {
 			return rsi.ErrInvalid
 		}
-		if p.Name == "meeting-preparation" {
-			meetingCalendarOnly = installed.Manifest.Version != "1.0.0"
-		}
-		if p.Name == "github-pr-followup" {
-			githubIssueComments = installed.Manifest.Version == "1.0.2"
-		}
-		if p.Name == "task-feedback" {
-			feedbackVersion = installed.Manifest.Version
-		}
-		if p.Name == "schedule" {
-			scheduleVersion = installed.Manifest.Version
-		}
-		if p.Name == "memory-inspector" {
-			memoryInspectorVersion = installed.Manifest.Version
-			memoryInspectorDirectory = h.Catalog.Path(installed.Digest)
-		}
-		if p.Name == "connected-apps" {
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == apps.MailReview {
-					appsMailReview = true
-				}
-			}
-		}
-		if p.Name == "artifact-workbench" {
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == artifact.BodyMatch {
-					artifactBody = true
-				}
-			}
-		}
-		if p.Name == "service-watchdog" {
-			watchdogAlerts = installed.Manifest.Version == "1.1.0"
-		}
-		if p.Name == "coding-workspace" {
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == "steward.coding-draft-recipe/1" {
-					codingDraft = true
-				}
-				if service.Contract == "steward.coding-project-plan/1" {
-					codingProject = true
-				}
-				if service.Contract == "steward.coding-check-limits/1" {
-					codingChecks = true
-				}
-			}
-		}
-		if p.Name == "trace-inspector" {
-			traceLegacy = installed.Manifest.Version == "1.0.1"
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == "steward.trace-activity/1" {
-					traceActivity = true
-				}
-				if service.Contract == "steward.trace-workbench/1" {
-					traceWorkbench = true
-				}
-			}
-		}
-		if p.Name == "apps-accounts" {
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == accounts.Inventory {
-					appsInventory = true
-				}
-			}
-		}
-		if p.Name == "apps-interface" {
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == appsinterface.BrowserProfileInterface {
-					appsClient = true
-				}
-			}
-		}
-		if p.Name == "intelligent-ui" {
-			uiVersion = installed.Manifest.Version
-			for _, service := range installed.Manifest.Provides {
-				if service.Contract == ui.FormViews {
-					uiForm = true
-				}
-				if service.Contract == ui.ChartViews {
-					uiChart = true
-				}
-				if service.Contract == ui.TableViews {
-					uiTable = true
-				}
-				if service.Contract == ui.CardsViews {
-					uiCards = true
-				}
-				if service.Contract == ui.PlanViews {
-					uiPlan = true
-				}
-			}
-		}
 		if p.Name == "web-extract" && web[0].Module != nil {
 			installed, err = installOwnerExtract(ctx, h, installed, web[0].Module)
 			if err != nil {
 				return err
 			}
 		}
+		selected[p.Name] = installed
 		config := json.RawMessage(`{}`)
 		if p.Name == "computer-use" {
 			config = computerConfig()
@@ -238,8 +133,10 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		// are not OCR quality measurements.
 	}
 	if d.Trace != "" {
+		trace := selected["trace-inspector"]
+		traceWorkbench, traceActivity := offers(trace, "steward.trace-workbench/1"), offers(trace, "steward.trace-activity/1")
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.trace-layout/1", "steward.trace-diff/1", "steward.trace-tool-preview/1")
-		policy.Cases = append(policy.Cases, traceCase(traceLegacy), traceDiffCase(), traceToolCase())
+		policy.Cases = append(policy.Cases, traceCase(trace.Manifest.Version == "1.0.1"), traceDiffCase(), traceToolCase())
 		if traceWorkbench || traceActivity {
 			cases, err := traceWorkbenchCases()
 			if err != nil {
@@ -253,78 +150,42 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 			}
 		}
 	}
-	if d.Context != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, compact.Contract)
-		policy.Cases = append(policy.Cases, contextCases()...)
-	}
-	if d.Recall != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.recall-selection/1", "steward.recall-query/1")
-		policy.Cases = append(policy.Cases, recallCases()...)
-	}
+	addOwnerCases(&policy, d.Context, contextCases, compact.Contract)
+	addOwnerCases(&policy, d.Recall, recallCases, "steward.recall-selection/1", "steward.recall-query/1")
 	if d.Conversation != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.conversation-policy/1")
 		policy.Cases = append(policy.Cases, conversationCase())
 	}
-	if d.Curator != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.memory-curation-policy/1", "steward.memory-dream-schedule/1")
-		policy.Cases = append(policy.Cases, curatorCases()...)
-	}
-	if d.Evidence != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.evidence-text-window/1", "steward.evidence-link-window/1")
-		policy.Cases = append(policy.Cases, evidenceCases()...)
-	}
-	if d.Skills != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.skill-discovery/1", "steward.skill-entry/1")
-		policy.Cases = append(policy.Cases, skillCases()...)
-	}
+	addOwnerCases(&policy, d.Curator, curatorCases, "steward.memory-curation-policy/1", "steward.memory-dream-schedule/1")
+	addOwnerCases(&policy, d.Evidence, evidenceCases, "steward.evidence-text-window/1", "steward.evidence-link-window/1")
+	addOwnerCases(&policy, d.Skills, skillCases, "steward.skill-discovery/1", "steward.skill-entry/1")
 	if d.MeetingPreparation != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.meeting-preparation/1")
-		policy.Cases = append(policy.Cases, meetingPreparationCases(meetingCalendarOnly)...)
+		policy.Cases = append(policy.Cases, meetingPreparationCases(selected["meeting-preparation"].Manifest.Version != "1.0.0")...)
 	}
-	if d.Experience != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
-		policy.Cases = append(policy.Cases, experienceCases()...)
-	}
-	if d.Task != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-discovery/1", "steward.task-label/1")
-		policy.Cases = append(policy.Cases, taskCases()...)
-	}
-	if d.Progress != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-progress-guidance/1", "steward.task-progress-selection/1")
-		policy.Cases = append(policy.Cases, progressCases()...)
-	}
+	addOwnerCases(&policy, d.Experience, experienceCases, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
+	addOwnerCases(&policy, d.Task, taskCases, "steward.task-discovery/1", "steward.task-label/1")
+	addOwnerCases(&policy, d.Progress, progressCases, "steward.task-progress-guidance/1", "steward.task-progress-selection/1")
 	if d.Feedback != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-feedback-policy/1")
-		policy.Cases = append(policy.Cases, feedbackCases(feedbackVersion)...)
+		policy.Cases = append(policy.Cases, feedbackCases(selected["task-feedback"].Manifest.Version)...)
 	}
-	if d.Delegation != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.delegation-policy/1")
-		policy.Cases = append(policy.Cases, delegationCases()...)
-	}
-	if d.CodeMode != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.codemode-limits/1", "steward.codemode-input-type/1")
-		policy.Cases = append(policy.Cases, codeModeCases()...)
-	}
-	if d.Files != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.file-window/1", "steward.file-edit-span/1")
-		policy.Cases = append(policy.Cases, fileCases()...)
-	}
-	if d.Shell != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.shell-limits/1")
-		policy.Cases = append(policy.Cases, shellCases()...)
-	}
+	addOwnerCases(&policy, d.Delegation, delegationCases, "steward.delegation-policy/1")
+	addOwnerCases(&policy, d.CodeMode, codeModeCases, "steward.codemode-limits/1", "steward.codemode-input-type/1")
+	addOwnerCases(&policy, d.Files, fileCases, "steward.file-window/1", "steward.file-edit-span/1")
+	addOwnerCases(&policy, d.Shell, shellCases, "steward.shell-limits/1")
 	if d.Coding != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.coding-import-limits/1", "steward.coding-report-recipe/1")
 		policy.Cases = append(policy.Cases, codingCases()...)
-		if codingProject {
+		if offers(selected["coding-workspace"], "steward.coding-project-plan/1") {
 			policy.AllowedContracts = append(policy.AllowedContracts, "steward.coding-project-plan/1")
 			policy.Cases = append(policy.Cases, codingProjectCases()...)
 		}
-		if codingDraft {
+		if offers(selected["coding-workspace"], "steward.coding-draft-recipe/1") {
 			policy.AllowedContracts = append(policy.AllowedContracts, "steward.coding-draft-recipe/1")
 			policy.Cases = append(policy.Cases, codingDraftCases()...)
 		}
-		if codingChecks {
+		if offers(selected["coding-workspace"], "steward.coding-check-limits/1") {
 			policy.AllowedContracts = append(policy.AllowedContracts, "steward.coding-check-limits/1")
 			policy.Cases = append(policy.Cases, codingCheckCases()...)
 		}
@@ -359,18 +220,15 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		policy.AllowedContracts = append(policy.AllowedContracts, apps.Method, apps.Guidance)
 		policy.AllowedRequests = append(policy.AllowedRequests, "resource.call")
 		policy.Cases = append(policy.Cases, appsCases()...)
-		if appsMailReview {
+		if offers(selected["connected-apps"], apps.MailReview) {
 			policy.AllowedContracts = append(policy.AllowedContracts, apps.MailReview)
 			policy.Cases = append(policy.Cases, appsMailReviewCase())
 		}
 	}
 
-	if d.Discovery != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, discovery.Contract)
-		policy.Cases = append(policy.Cases, toolDiscoveryCases()...)
-	}
+	addOwnerCases(&policy, d.Discovery, toolDiscoveryCases, discovery.Contract)
 	if d.GitHub != "" {
-		cases, err := githubCases(githubIssueComments)
+		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version == "1.0.2")
 		if err != nil {
 			return err
 		}
@@ -380,13 +238,13 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 	if d.Artifact != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, artifact.Recipe, artifact.Read, artifact.Search, artifact.Cleanup)
 		policy.Cases = append(policy.Cases, artifactCases()...)
-		if artifactBody {
+		if offers(selected["artifact-workbench"], artifact.BodyMatch) {
 			policy.AllowedContracts = append(policy.AllowedContracts, artifact.BodyMatch)
 			policy.Cases = append(policy.Cases, artifactBodyCase())
 		}
 	}
 	if d.ServiceWatchdog != "" {
-		cases, err := serviceWatchdogCases(watchdogAlerts)
+		cases, err := serviceWatchdogCases(selected["service-watchdog"].Manifest.Version == "1.1.0")
 		if err != nil {
 			return err
 		}
@@ -442,7 +300,8 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		policy.Cases = append(policy.Cases, cases...)
 	}
 	if d.MemoryInspector != "" {
-		cases, err := MemoryInspectorCases(memoryInspectorVersion, memoryInspectorDirectory)
+		source := selected["memory-inspector"]
+		cases, err := MemoryInspectorCases(source.Manifest.Version, h.Catalog.Path(source.Digest))
 		if err != nil {
 			return err
 		}
@@ -451,40 +310,33 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 	}
 	if d.Schedule != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, schedule.Next, schedule.LocalTime, schedule.Frequency, schedule.Projection, schedule.Display, schedule.InstructionLabel, schedule.Guidance, schedule.Defaults, schedule.Threshold)
-		policy.Cases = append(policy.Cases, scheduleCases(scheduleVersion)...)
+		policy.Cases = append(policy.Cases, scheduleCases(selected["schedule"].Manifest.Version)...)
 	}
 	if d.UI != "" {
-		cases, err := uiCases(d.UI, uiVersion, uiPlan, uiCards, uiTable, uiChart, uiForm)
+		source := selected["intelligent-ui"]
+		plan, cards, table := offers(source, ui.PlanViews), offers(source, ui.CardsViews), offers(source, ui.TableViews)
+		chart, form := offers(source, ui.ChartViews), offers(source, ui.FormViews)
+		cases, err := uiCases(d.UI, source.Manifest.Version, plan, cards, table, chart, form)
 		if err != nil {
 			return err
 		}
 		policy.AllowedContracts = append(policy.AllowedContracts, ui.Normalize, ui.DefinitionContract, ui.PreviewContract, ui.FormContract)
-		if uiForm {
-			policy.AllowedContracts = append(policy.AllowedContracts, ui.FormViews)
-		}
-		if uiChart {
-			policy.AllowedContracts = append(policy.AllowedContracts, ui.ChartViews)
-		}
-		if uiTable {
-			policy.AllowedContracts = append(policy.AllowedContracts, ui.TableViews)
-		}
-		if uiCards {
-			policy.AllowedContracts = append(policy.AllowedContracts, ui.CardsViews)
-		}
-		if uiPlan {
-			policy.AllowedContracts = append(policy.AllowedContracts, ui.PlanViews)
+		for _, service := range []string{ui.FormViews, ui.ChartViews, ui.TableViews, ui.CardsViews, ui.PlanViews} {
+			if offers(source, service) {
+				policy.AllowedContracts = append(policy.AllowedContracts, service)
+			}
 		}
 		policy.Cases = append(policy.Cases, cases...)
 	}
 	if d.AppsDirectory != "" || d.AppsAccounts != "" || d.AppsLogos != "" || d.AppsInterface != "" {
 		owner, err := appsFeatureCases()
-		if err == nil && appsClient {
+		if err == nil && offers(selected["apps-interface"], appsinterface.BrowserProfileInterface) {
 			owner, err = appsClientCases(owner)
 		}
 		if err != nil {
 			return err
 		}
-		if appsInventory {
+		if offers(selected["apps-accounts"], accounts.Inventory) {
 			extra, e := appsAccountInventoryCases()
 			if e != nil {
 				return e
@@ -527,6 +379,22 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 	}
 	_, err = h.Activate(ctx, rsi.Activation{OperationID: id, Expected: "", Target: g.Revision, DecisionID: decision})
 	return converged(err)
+}
+
+// Add cases only for a selected package. Each owning fixture is evaluated in
+// the order of the original startup policy.
+func addOwnerCases(policy *rsi.Policy, directory string, cases func() []rsi.Case, contracts ...string) {
+	if directory == "" {
+		return
+	}
+	policy.AllowedContracts = append(policy.AllowedContracts, contracts...)
+	policy.Cases = append(policy.Cases, cases()...)
+}
+
+func offers(pkg rsi.Package, contract string) bool {
+	return slices.ContainsFunc(pkg.Manifest.Provides, func(service rsiplugin.Service) bool {
+		return service.Contract == contract
+	})
 }
 
 // Replace only the declared method asset with independently captured owner

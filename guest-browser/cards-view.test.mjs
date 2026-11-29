@@ -5,7 +5,7 @@ import {chromium} from 'playwright-core';
 
 test('Cards owning Worker retains original state and group semantics in an opaque frame',{timeout:45000},async()=>{
   const original=JSON.parse(await readFile(new URL('../internal/plugin/intelligentui/testdata/original-cards.json',import.meta.url),'utf8'));
-  const runtime=await readFile(new URL('../internal/plugin/intelligentui/view/cards-worker.js',import.meta.url),'utf8');
+  const runtime=await readFile(new URL('../internal/plugin/intelligentui/legacyv1/cards-worker.js',import.meta.url),'utf8');
   const driver=await readFile(new URL('../internal/interaction/web/view/cards-driver.js',import.meta.url),'utf8');
   const styles=await readFile(new URL('../web/src/intelligent-ui.css',import.meta.url),'utf8');
   const browser=await chromium.launch({headless:true,...(process.env.STEWARD_BROWSER_EXECUTABLE?{executablePath:process.env.STEWARD_BROWSER_EXECUTABLE}:{})});

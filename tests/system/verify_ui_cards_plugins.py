@@ -66,7 +66,7 @@ def prepare(h, binary, folder, version='1.28.0'):
         policy['allowed_contracts'].append(CONTRACT)
     policy['cases'] = [case for case in policy['cases'] if case['contract'] != CONTRACT]
     original_case = json.loads((ROOT / 'internal/plugin/intelligentui/testdata/original-cards.json').read_text())
-    expected = dict(component=0, html=json.loads((ROOT / 'internal/rsi/builtin/ui-cards-worker.json').read_text())['expected']['views'][0]['html'], css=(ROOT / 'internal/plugin/intelligentui/view/cards.css').read_text(), worker=(ROOT / 'internal/plugin/intelligentui/view/cards-worker.js').read_text(), compact_max_width=760, contexts=[dict(title='Card choices', visible_item=label) for label in ['Alpha', 'Beta']])
+    expected = dict(component=0, html=json.loads((ROOT / 'internal/rsi/builtin/ui-cards-worker.json').read_text())['expected']['views'][0]['html'], css=(ROOT / 'internal/plugin/intelligentui/view/cards.css').read_text(), worker=(ROOT / 'internal/plugin/intelligentui/legacyv1/cards-worker.js').read_text(), compact_max_width=760, contexts=[dict(title='Card choices', visible_item=label) for label in ['Alpha', 'Beta']])
     if version == '1.28.0':
         expected['html'] = expected['html'].replace('>Card choices</h3>', '>Cards v124: Card choices</h3>').replace('Q2FyZCBjaG9pY2Vz', 'Q2FyZHMgdjEyNDogQ2FyZCBjaG9pY2Vz')
     facts = json.dumps(dict(cards=[dict(component=0, props=original_case['props'])])).encode()

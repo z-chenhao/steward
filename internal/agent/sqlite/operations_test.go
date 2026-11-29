@@ -40,7 +40,7 @@ func TestOperationsPriorSchemaRollbackAndActiveWorkUpgrade(t *testing.T) {
 	// Current constructors freeze tool delivery for new Runs. Seed the older
 	// fixture with them and native plugin-boundary tables, then use the existing
 	// schema cleanup to restore an actual pre-v32 fixture.
-	if _, e = db.Exec(responsiveMainSQL + githubObservationsSQL + taskFeedbackSQL + feishuReplySourcesSQL + githubTaskContinuationSQL + githubRuleObservationSQL + rsiPluginsSQL + rsiFeatureSnapshotsSQL + githubSourceMethodSQL); e != nil {
+	if _, e = db.Exec(migrationAt(32) + migrationAt(33) + migrationAt(34) + migrationAt(35) + migrationAt(36) + migrationAt(38) + migrationAt(52) + migrationAt(53) + migrationAt(68)); e != nil {
 		t.Fatal(e)
 	}
 	r := s.Runs(h, registry)
@@ -61,7 +61,7 @@ func TestOperationsPriorSchemaRollbackAndActiveWorkUpgrade(t *testing.T) {
 	if e = db.QueryRow(`SELECT model_snapshot_id FROM run WHERE run_id=?`, receipt.RunID).Scan(&snapshot); e != nil {
 		t.Fatal(e)
 	}
-	broken := append(append([]string{}, migrations[:25]...), operationsSQL+"; INVALID SQL")
+	broken := append(append([]string{}, migrations[:25]...), migrationAt(26)+"; INVALID SQL")
 	if e = migrate(ctx, db, broken); e == nil {
 		t.Fatal("broken migration accepted")
 	}

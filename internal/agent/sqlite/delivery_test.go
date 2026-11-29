@@ -328,7 +328,7 @@ func TestDeliveryMigrationV11PreservesReceiptsAndRollsBack(t *testing.T) {
 INSERT INTO delivery_request VALUES('d1','m1','local_cli','prior','pending','d1',0,NULL,100,100),('d2','m2','local_cli','prior','sent','d2',1,NULL,100,200),('d3','m3','remote','other','failed','d3',2,'rejected',100,300)`); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:11]...), deliverySQL+`; INVALID DDL`)
+	broken := append(append([]string{}, migrations[:11]...), migrationAt(12)+`; INVALID DDL`)
 	if migrate(ctx, db, broken) == nil {
 		t.Fatal("broken migration succeeded")
 	}

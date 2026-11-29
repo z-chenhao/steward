@@ -207,7 +207,7 @@ func TestToolDiscoveryV66ChildAdmissionMigrationKeepsFrozenTree(t *testing.T) {
 	if _, err := r.ToolStore(claim).Accept(ctx, gen.Request.GenerationID, calls, run.Tools); err != nil {
 		t.Fatal(err)
 	}
-	old := layeredMemorySQL[strings.Index(layeredMemorySQL, "DROP TRIGGER IF EXISTS child_initial;"):]
+	old := migrationAt(49)[strings.Index(migrationAt(49), "DROP TRIGGER IF EXISTS child_initial;"):]
 	if _, err := s.db.Exec(removeGitHubSourceMethodFixtureSchema + old + `;PRAGMA user_version=66`); err != nil {
 		t.Fatal(err)
 	}

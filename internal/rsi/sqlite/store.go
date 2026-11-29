@@ -37,6 +37,19 @@ func audit(ctx context.Context, tx *sql.Tx, kind, ref string, v any) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO rsi_audit(kind,reference,detail_json) VALUES(?,?,?)`, kind, ref, raw(v))
 	return err
 }
+func readControlRecord[T any](row *sql.Row) (T, error) {
+	var record T
+	var value string
+	err := row.Scan(&value)
+	if err == sql.ErrNoRows {
+		return record, rsi.ErrNotFound
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(value), &record)
+	}
+	return record, err
+}
+
 func (s *Store) Install(ctx context.Context, p rsi.Package) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var digest string
@@ -159,16 +172,7 @@ func (s *Store) PutPolicy(ctx context.Context, p rsi.Policy) error {
 	})
 }
 func (s *Store) Policy(ctx context.Context, id string) (rsi.Policy, error) {
-	var out rsi.Policy
-	var value string
-	err := s.DB.QueryRowContext(ctx, `SELECT policy_json FROM rsi_policy WHERE policy_id=?`, id).Scan(&value)
-	if err == sql.ErrNoRows {
-		return out, rsi.ErrNotFound
-	}
-	if err == nil {
-		err = json.Unmarshal([]byte(value), &out)
-	}
-	return out, err
+	return readControlRecord[rsi.Policy](s.DB.QueryRowContext(ctx, `SELECT policy_json FROM rsi_policy WHERE policy_id=?`, id))
 }
 func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
@@ -201,16 +205,7 @@ func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 	})
 }
 func (s *Store) Candidate(ctx context.Context, id string) (rsi.Candidate, error) {
-	var c rsi.Candidate
-	var v string
-	err := s.DB.QueryRowContext(ctx, `SELECT candidate_json FROM rsi_candidate WHERE candidate_id=?`, id).Scan(&v)
-	if err == sql.ErrNoRows {
-		return c, rsi.ErrNotFound
-	}
-	if err == nil {
-		err = json.Unmarshal([]byte(v), &c)
-	}
-	return c, err
+	return readControlRecord[rsi.Candidate](s.DB.QueryRowContext(ctx, `SELECT candidate_json FROM rsi_candidate WHERE candidate_id=?`, id))
 }
 func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 	id, err := rsiplugin.Digest("steward.rsi.decision/1", e)
@@ -245,16 +240,7 @@ func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 }
 
 func (s *Store) Decision(ctx context.Context, id string) (rsi.Evidence, error) {
-	var out rsi.Evidence
-	var raw string
-	err := s.DB.QueryRowContext(ctx, `SELECT evidence_json FROM rsi_decision WHERE decision_id=?`, id).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return out, rsi.ErrNotFound
-	}
-	if err == nil {
-		err = json.Unmarshal([]byte(raw), &out)
-	}
-	return out, err
+	return readControlRecord[rsi.Evidence](s.DB.QueryRowContext(ctx, `SELECT evidence_json FROM rsi_decision WHERE decision_id=?`, id))
 }
 func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, error) {
 	var out rsi.Receipt

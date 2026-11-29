@@ -45,7 +45,7 @@ for plugin_name in $plugin_names task-mail audio-transcript; do
   if [ "$plugin_name" = memory-inspector ]; then
     mkdir -p "$plugin_directory/views"
     cp "$plugin_source/internal/plugin/memoryinspector/view/memory.html" "$plugin_directory/views/memory.html"
-    cp "$plugin_source/internal/plugin/memoryinspector/view/memory.css" "$plugin_directory/views/memory.css"
+    cp "$plugin_source/internal/plugin/memoryinspector/legacyv1/memory.css" "$plugin_directory/views/memory.css"
     cp "$plugin_source/internal/plugin/memoryinspector/view/copy.json" "$plugin_directory/views/copy.json"
     cp "$plugin_source/internal/plugin/memoryinspector/view/memory-worker.js" "$plugin_directory/views/memory-worker.js"
   fi

@@ -35,7 +35,7 @@ func TestChildStorageMembershipGuardExactDefinitionsAndNulls(t *testing.T) {
 			}
 			defer db.Close()
 			_, err = db.Exec(`CREATE TABLE capability_snapshot(snapshot_id TEXT PRIMARY KEY,tools_json TEXT,can_spawn_agents INTEGER,role TEXT,data_scope TEXT,agent_config_version INTEGER,format_version INTEGER);
-  CREATE TABLE run(run_id TEXT PRIMARY KEY,capability_snapshot_id TEXT,worker_position TEXT,parent_run_id TEXT,kind TEXT,status TEXT,desired_state TEXT,task_id TEXT,root_run_id TEXT,task_epoch INTEGER,agent_id TEXT,conversation_id TEXT,depth INTEGER,model_snapshot_id TEXT);` + childMembershipSQL)
+  CREATE TABLE run(run_id TEXT PRIMARY KEY,capability_snapshot_id TEXT,worker_position TEXT,parent_run_id TEXT,kind TEXT,status TEXT,desired_state TEXT,task_id TEXT,root_run_id TEXT,task_epoch INTEGER,agent_id TEXT,conversation_id TEXT,depth INTEGER,model_snapshot_id TEXT);` + migrationAt(67))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -4,6 +4,7 @@ package memoryinspector
 import (
 	_ "embed"
 	"github.com/z-chenhao/assistant/internal/plugin/memoryinspector/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/memoryinspector/legacyv1"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"net/url"
 	"strconv"
@@ -13,9 +14,6 @@ import (
 
 //go:embed view/memory.html
 var memoryViewSource string
-
-//go:embed view/memory.css
-var memoryStylesheetSource string
 
 //go:embed view/copy.json
 var memoryLocalizationSource string
@@ -29,6 +27,7 @@ func project(req contract.Request) contract.Result {
 		Origin: contract.OriginLabels{Written: "Written note", Dream: "Dreaming", Original: "Original record", Automatic: "Automatically extracted", Explicit: "Explicitly remembered", Other: "Unknown origin"},
 		Layer:  contract.LayerLabels{Transcripts: "Transcripts", Representations: "Memory representations", Injected: "Injected context", Notes: "Memory notes"}, DefaultStatus: "active"}}
 	r.View = contract.View{Resource: contract.ViewResource, Digest: rsiplugin.FileDigest([]byte(memoryViewSource)), Source: memoryViewSource}
+	memoryStylesheetSource := legacyv1.Stylesheet()
 	r.Stylesheet = contract.Stylesheet{Resource: contract.StylesheetResource, Digest: rsiplugin.FileDigest([]byte(memoryStylesheetSource)), Source: memoryStylesheetSource}
 	r.Localization = contract.Localization{Resource: contract.LocalizationResource, Digest: rsiplugin.FileDigest([]byte(memoryLocalizationSource)), Source: memoryLocalizationSource}
 	r.Program = contract.BrowserProgram{Resource: contract.ProgramResource, Digest: rsiplugin.FileDigest([]byte(memoryWorkerSource)), Source: memoryWorkerSource}

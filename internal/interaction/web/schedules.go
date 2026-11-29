@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/z-chenhao/assistant/internal/automation/calendarv1"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,7 +49,7 @@ func scheduleFrequency(language string, v *task.Schedule) string {
 		}
 		return v.Presentation.FrequencyEnglish
 	}
-	return translate(language, legacyScheduleFrequency(v.Type, v.Spec))
+	return translate(language, calendarv1.FrequencyLabel(v.Type, v.Spec))
 }
 
 func (s *Server) loadSchedule(ctx context.Context, r *http.Request, p *page) error {

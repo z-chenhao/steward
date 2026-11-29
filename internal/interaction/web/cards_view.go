@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
+	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/legacyv1"
 )
 
 type cardsViewReader interface {
@@ -24,11 +25,6 @@ var cardsDOMDriver string
 
 //go:embed view/cards-text.js
 var cardsTextRestore string
-
-// This archived owning policy only interprets the reviewed historical Runtime.
-//
-//go:embed legacy-ui/cards-v1/worker.js
-var historicalCardsWorker string
 
 func (s *Server) cardsView(w http.ResponseWriter, r *http.Request) {
 	reader, ok := s.Core.(cardsViewReader)
@@ -59,7 +55,7 @@ func renderCardsView(w http.ResponseWriter, r *http.Request, view ui.CardsView) 
 			fail(w, 503)
 			return
 		}
-		program = historicalCardsWorker
+		program = legacyv1.CardsWorker()
 	}
 	encodedProgram, _ := json.Marshal(program)
 	if view.HTML == "" || view.CSS == "" || program == "" || len(view.Styles) == 0 || view.CompactMaxWidth < 1 || view.CompactMaxWidth > 4096 {

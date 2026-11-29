@@ -50,6 +50,39 @@ func (s *Store) loadComponentViewSnapshot(ctx context.Context, ref, kind, servic
 	return snapshot, nil
 }
 
+type indexedView interface{ ComponentIndex() int }
+
+func loadComponentView[V indexedView](ctx context.Context, s *Store, ref, kind, service string, validate func(string, contract.ComponentViews[V]) error) (V, componentViewSnapshot, error) {
+	var zero V
+	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, kind, service)
+	if err != nil {
+		return zero, componentViewSnapshot{}, err
+	}
+	views, err := decodeComponentViews(snapshot.document, snapshot.result, validate)
+	if err != nil {
+		return zero, componentViewSnapshot{}, err
+	}
+	for _, view := range views {
+		if view.ComponentIndex() == snapshot.index {
+			return view, snapshot, nil
+		}
+	}
+	return zero, componentViewSnapshot{}, agent.ErrNotFound
+}
+
+func loadComponentViewFacts[V indexedView](ctx context.Context, s *Store, ref, kind, service string, validate func(string, contract.ComponentViews[V]) error) (V, ui.Component, string, error) {
+	var zero V
+	view, snapshot, err := loadComponentView(ctx, s, ref, kind, service, validate)
+	if err != nil {
+		return zero, ui.Component{}, "", err
+	}
+	document, err := managedUIDocument(snapshot.document)
+	if err != nil {
+		return zero, ui.Component{}, "", agent.ErrStorage
+	}
+	return view, document.Components[snapshot.index], snapshot.graph, nil
+}
+
 type componentViewReceipts struct {
 	planReceipt, cardsReceipt, tableReceipt, chartReceipt, formViewReceipt sql.NullString
 }
@@ -78,7 +111,7 @@ func decodeComponentViews[V any](document, raw string, validate func(string, con
 	return result.Views, nil
 }
 
-func bindComponentViewRefs[V interface{ ComponentIndex() int }](document, ref string, components []ui.Component, receipt sql.NullString, validate func(string, contract.ComponentViews[V]) error) error {
+func bindComponentViewRefs[V indexedView](document, ref string, components []ui.Component, receipt sql.NullString, validate func(string, contract.ComponentViews[V]) error) error {
 	if !receipt.Valid {
 		return nil
 	}

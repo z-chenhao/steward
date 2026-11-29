@@ -16,34 +16,8 @@ import (
 // WebCardsView is a read of an already accepted view under its original graph.
 // It never runs a candidate or consults the current owner selection.
 func (a *App) WebCardsView(ctx context.Context, ref string) (ui.CardsView, error) {
-	accepted, graph, err := a.store.WebCardsViewSource(ctx, ref)
+	accepted, styles, err := readStyledView(ctx, a, ref, contract.CardsViews, a.store.WebCardsViewSource, sameCardsView, cardsRuntimeAllowed)
 	if err != nil {
-		return ui.CardsView{}, err
-	}
-	host := a.Plugins()
-	pkg, err := frozenComponentPackage(ctx, host, graph, contract.CardsViews)
-	if err != nil {
-		return ui.CardsView{}, err
-	}
-	if accepted.Runtime != "" {
-		switch pkg.Manifest.Version {
-		case "1.13.0", "1.14.0", "1.15.0", "1.16.0":
-		default:
-			return ui.CardsView{}, rsi.ErrInvalid
-		}
-	}
-	styles, err := readUIAsset(host.Catalog, pkg, declaredUIStyles(pkg), contract.StylesResource)
-	if err != nil {
-		return ui.CardsView{}, err
-	}
-	current, currentGraph, err := a.store.WebCardsViewSource(ctx, ref)
-	if err != nil {
-		return ui.CardsView{}, err
-	}
-	if graph != currentGraph || accepted.Component != current.Component || accepted.HTML != current.HTML || accepted.CSS != current.CSS || accepted.Runtime != current.Runtime || accepted.Worker != current.Worker || accepted.CompactMaxWidth != current.CompactMaxWidth || !slices.Equal(accepted.Contexts, current.Contexts) {
-		return ui.CardsView{}, rsi.ErrConflict
-	}
-	if err = host.Store.CheckGraph(ctx, graph); err != nil {
 		return ui.CardsView{}, err
 	}
 	contexts := make([]ui.CardsContext, len(accepted.Contexts))
@@ -51,6 +25,24 @@ func (a *App) WebCardsView(ctx context.Context, ref string) (ui.CardsView, error
 		contexts[i] = ui.CardsContext{Title: context.Title, VisibleItem: context.VisibleItem}
 	}
 	return ui.CardsView{HTML: accepted.HTML, CSS: accepted.CSS, Contexts: contexts, Runtime: accepted.Runtime, Worker: accepted.Worker, Styles: styles, CompactMaxWidth: accepted.CompactMaxWidth}, nil
+}
+
+func cardsRuntimeAllowed(view contract.CardsView, pkg rsi.Package) bool {
+	if view.Runtime == "" {
+		return true
+	}
+	switch pkg.Manifest.Version {
+	case "1.13.0", "1.14.0", "1.15.0", "1.16.0":
+		return true
+	}
+	return false
+}
+
+func sameCardsView(accepted, current contract.CardsView) bool {
+	return accepted.Component == current.Component && accepted.HTML == current.HTML &&
+		accepted.CSS == current.CSS && accepted.Runtime == current.Runtime &&
+		accepted.Worker == current.Worker && accepted.CompactMaxWidth == current.CompactMaxWidth &&
+		slices.Equal(accepted.Contexts, current.Contexts)
 }
 
 // OpenWebCardsImage retains the original UI grant as well as the ordinary

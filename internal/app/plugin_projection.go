@@ -10,7 +10,10 @@ import (
 
 // Read and decode a passive projection under the caller's frozen graph.
 func readPluginProjection[T any](ctx context.Context, host rsi.Host, revision, service string, input json.RawMessage, inputs []rsi.InputData) (T, error) {
-	raw, err := host.ReadService(ctx, revision, service, input, inputs)
+	return decodePluginProjection[T](host.ReadService(ctx, revision, service, input, inputs))
+}
+
+func decodePluginProjection[T any](raw json.RawMessage, err error) (T, error) {
 	var zero T
 	if err != nil {
 		return zero, err
