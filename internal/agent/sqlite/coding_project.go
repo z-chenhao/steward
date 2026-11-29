@@ -78,12 +78,9 @@ func (t *tools) projectSelection(ctx context.Context, candidate, baseline, file,
 		return selected, "", rsi.ErrNotFound
 	}
 	h := t.runs.pluginHostWithFence(t.fence)
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
 	if err != nil {
 		return selected, "", err
-	}
-	if revision == "" {
-		return selected, "", rsi.ErrNotFound
 	}
 	input, _ := json.Marshal(contract.ProjectFacts{Document: string(raw), Check: check})
 	result, err := h.ReadService(ctx, revision, contract.ProjectContract, input, nil)

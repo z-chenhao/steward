@@ -71,12 +71,9 @@ func (t *tools) prepareCodeLimits(ctx context.Context, inv tool.Invocation, req 
 		return rsi.ErrNotFound
 	}
 	h := t.runs.pluginHost(t.claim)
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
 	if err != nil {
 		return err
-	}
-	if revision == "" {
-		return rsi.ErrNotFound
 	}
 	input, _ := json.Marshal(contract.LimitsFacts{Role: role, Ceilings: codeLimitFacts(codemode.DefaultLimits())})
 	raw, err := h.ReadService(ctx, revision, contract.LimitsContract, input, nil)
@@ -112,6 +109,68 @@ func decodeDiscoveryReply(raw string) (codemode.Reply, error) {
 		reply.Value = saved.Value
 	}
 	return reply, nil
+}
+
+// Both discovery methods retain replies before the VM can consume them. The
+// read and acceptance use the same execution fence and the first valid receipt.
+func (b *codeBridge) frozenDiscoveryReply(ctx context.Context, key, lookup, insert string, resolve func() (codemode.Reply, error)) (codemode.Reply, error) {
+	var cached string
+	readReply := func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, lookup, b.req.ExecutionID, key).Scan(&cached)
+	}
+	err := b.t.runs.evidenceReadTx(ctx, func(tx *sql.Tx) error {
+		if err := b.fence(ctx, tx); err != nil {
+			return err
+		}
+		err := readReply(tx)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return codemode.Reply{}, err
+	}
+	if cached != "" {
+		return decodeDiscoveryReply(cached)
+	}
+	reply, err := resolve()
+	if err != nil {
+		return codemode.Reply{}, err
+	}
+	raw, err := encoded(reply)
+	if err != nil {
+		return codemode.Reply{}, err
+	}
+	// Concurrent requests for the same key return the first accepted value.
+	// Authority loss rejects all replies; quarantine can only accept a denial.
+	err = b.t.runs.write(ctx, func(tx *sql.Tx) error {
+		if err := b.fence(ctx, tx); err != nil {
+			return err
+		}
+		err := readReply(tx)
+		if err == nil {
+			return nil
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+		if err = b.t.runs.pluginDispatchFence(ctx, tx, b.req.RunID); err != nil {
+			if !errors.Is(err, rsi.ErrRevoked) {
+				return err
+			}
+			raw, _ = encoded(denied("PROVIDER_UNAVAILABLE"))
+		}
+		if _, err = tx.ExecContext(ctx, insert, b.req.ExecutionID, key, raw); err != nil {
+			return err
+		}
+		cached = raw
+		return nil
+	})
+	if err != nil {
+		return codemode.Reply{}, err
+	}
+	return decodeDiscoveryReply(cached)
 }
 
 // The original host.discover event is already accepted. A managed description
@@ -151,78 +210,34 @@ func (b *codeBridge) discoverVersioned(ctx context.Context, m codemode.Message) 
 		return codemode.Reply{}, err
 	}
 	key := digest("steward.codemode.description/1:" + identity)
-	cached := ""
-	err = b.t.runs.evidenceReadTx(ctx, func(tx *sql.Tx) error {
-		if err := b.fence(ctx, tx); err != nil {
-			return err
-		}
-		err := tx.QueryRowContext(ctx, `SELECT reply_json FROM code_description_reply WHERE execution_id=? AND request_hash=?`, b.req.ExecutionID, key).Scan(&cached)
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	if cached != "" {
-		return decodeDiscoveryReply(cached)
-	}
-	reply := denied("PROVIDER_UNAVAILABLE")
-	if b.t.runs.plugins != nil {
-		h := b.t.runs.pluginHost(b.t.claim)
-		store := b.t.runs.host.Plugins()
-		store.Fence = func(ctx context.Context, tx *sql.Tx) error { return b.fence(ctx, tx) }
-		h.Store = store
-		revision, err := h.Store.Binding(ctx, b.req.RunID)
-		if err != nil && !codeMethodUnavailable(err) {
-			return codemode.Reply{}, err
-		}
-		if err == nil && revision != "" {
-			raw, err := h.ReadService(ctx, revision, contract.FormatContract, json.RawMessage(`{"input_id":"schema"}`), []rsi.InputData{{ID: "schema", Data: []byte(spec.InputSchema)}})
-			if err == nil {
-				var plan contract.FormatPlan
-				if rsiplugin.DecodeResult(raw, &plan) == nil && validCodeFormat(plan) {
-					reply = codemode.Reply{Value: codemode.DescribeInputType(*spec, plan.InputType, plan.Guidance)}
+	return b.frozenDiscoveryReply(ctx, key,
+		`SELECT reply_json FROM code_description_reply WHERE execution_id=? AND request_hash=?`,
+		`INSERT INTO code_description_reply(execution_id,request_hash,reply_json) VALUES(?,?,?)`,
+		func() (codemode.Reply, error) {
+			reply := denied("PROVIDER_UNAVAILABLE")
+			if b.t.runs.plugins != nil {
+				h := b.t.runs.pluginHost(b.t.claim)
+				store := b.t.runs.host.Plugins()
+				store.Fence = func(ctx context.Context, tx *sql.Tx) error { return b.fence(ctx, tx) }
+				h.Store = store
+				revision, err := h.Store.Binding(ctx, b.req.RunID)
+				if err != nil && !codeMethodUnavailable(err) {
+					return codemode.Reply{}, err
 				}
-			} else if !codeMethodUnavailable(err) {
-				return codemode.Reply{}, err
+				if err == nil && revision != "" {
+					raw, err := h.ReadService(ctx, revision, contract.FormatContract, json.RawMessage(`{"input_id":"schema"}`), []rsi.InputData{{ID: "schema", Data: []byte(spec.InputSchema)}})
+					if err == nil {
+						var plan contract.FormatPlan
+						if rsiplugin.DecodeResult(raw, &plan) == nil && validCodeFormat(plan) {
+							reply = codemode.Reply{Value: codemode.DescribeInputType(*spec, plan.InputType, plan.Guidance)}
+						}
+					} else if !codeMethodUnavailable(err) {
+						return codemode.Reply{}, err
+					}
+				}
 			}
-		}
-	}
-	raw, err := encoded(reply)
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	// A concurrent same-schema description returns the first accepted value.
-	// Authority loss rejects all replies; quarantine can only accept a denial.
-	err = b.t.runs.write(ctx, func(tx *sql.Tx) error {
-		if err := b.fence(ctx, tx); err != nil {
-			return err
-		}
-		err := tx.QueryRowContext(ctx, `SELECT reply_json FROM code_description_reply WHERE execution_id=? AND request_hash=?`, b.req.ExecutionID, key).Scan(&cached)
-		if err == nil {
-			return nil
-		}
-		if err != sql.ErrNoRows {
-			return err
-		}
-		if err = b.t.runs.pluginDispatchFence(ctx, tx, b.req.RunID); err != nil {
-			if !errors.Is(err, rsi.ErrRevoked) {
-				return err
-			}
-			raw, _ = encoded(denied("PROVIDER_UNAVAILABLE"))
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO code_description_reply(execution_id,request_hash,reply_json) VALUES(?,?,?)`, b.req.ExecutionID, key, raw); err != nil {
-			return err
-		}
-		cached = raw
-		return nil
-	})
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	return decodeDiscoveryReply(cached)
+			return reply, nil
+		})
 }
 func validCodeFormat(p contract.FormatPlan) bool {
 	return strings.TrimSpace(p.InputType) != "" && len(p.InputType) <= 262144 && len(p.Guidance) <= 2048 && utf8.ValidString(p.InputType) && utf8.ValidString(p.Guidance) && !strings.ContainsRune(p.InputType, 0) && !strings.ContainsRune(p.Guidance, 0)

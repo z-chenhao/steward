@@ -2,14 +2,10 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"html/template"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 type appConnectMarkup struct {
@@ -33,30 +29,20 @@ func UnavailableAppConnectMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 }
 
 func ManagedAppConnectMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if len(m.Source) > 16384 {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-	}
-	var source contract.ConnectMarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.ConnectMarkupSource](m.Source, 16384)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	for _, c := range []contract.ConnectCopy{source.Connect.English, source.Connect.Chinese} {
-		for _, text := range []string{c.ConnectLabel, c.AccountLabel, c.ConnectAccountLabel} {
-			if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > 512 {
-				return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-			}
+		if !validManagedAppLabels(c.ConnectLabel, c.AccountLabel, c.ConnectAccountLabel) {
+			return AppInterfacePolicy{}, connectedapps.ErrUnavailable
 		}
 	}
 	t, err := compileAppConnectMarkup(source.Connect.Program)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}
-	raw, err := json.Marshal(source.AccountMarkupSource)
-	if err != nil {
-		return AppInterfacePolicy{}, err
-	}
-	m.Source = string(raw)
-	p, err = ManagedAppAccountMarkup(p, m)
+	p, err = withPriorAppMarkup(p, m, source.AccountMarkupSource, ManagedAppAccountMarkup)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}

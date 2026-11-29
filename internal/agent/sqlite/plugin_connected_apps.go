@@ -10,7 +10,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/appsmethods/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (t *tools) appsInvocationContext(ctx context.Context, inv tool.Invocation) (context.Context, error) {
@@ -27,50 +26,21 @@ func (t *tools) appsInvocationContext(ctx context.Context, inv tool.Invocation) 
 		if err := check(ctx); err != nil {
 			return contract.Plan{}, err
 		}
-		revision, err := host.Store.Binding(ctx, t.claim.RunID())
-		if err != nil || revision == "" {
-			if err == nil {
-				err = rsi.ErrNotFound
-			}
+		revision, err := requiredRunBinding(ctx, host.Store, t.claim.RunID())
+		if err != nil {
 			return contract.Plan{}, err
 		}
 		input, err := json.Marshal(request)
 		if err != nil {
 			return contract.Plan{}, err
 		}
-		port := rsi.Resource{
+		port := connectorSource(rsi.Resource{
 			Contract:     contract.Source,
 			InputSchema:  json.RawMessage(`{"type":"object","properties":{"phase":{"type":"string","enum":["binding","account","descriptor","search","execute"]},"limit":{"type":"integer","minimum":0,"maximum":1000}},"required":["phase","limit"],"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object","properties":{"needs_account":{"type":"boolean"},"has_cursor":{"type":"boolean"},"bytes":{"type":"integer","minimum":0}},"required":["needs_account","has_cursor","bytes"],"additionalProperties":false}`),
-			Invoke: func(ctx context.Context, key string, raw json.RawMessage) (json.RawMessage, error) {
-				var request contract.SourceRequest
-				if err := rsiplugin.DecodeResource(raw, &request); err != nil {
-					return nil, err
-				}
-				if err := check(ctx); err != nil {
-					return nil, err
-				}
-				facts, err := source(ctx, key, request)
-				t.runs.host.boundary("after_apps_source")
-				if err != nil {
-					return nil, err
-				}
-				return json.Marshal(facts)
-			},
-		}
-		raw, err := host.DriveService(ctx, revision, contract.Method, input, nil, check, []rsi.Resource{port})
-		t.runs.host.boundary("after_apps_method")
-		if authority := check(ctx); authority != nil {
-			return contract.Plan{}, authority
-		}
-		if authority := host.Store.CheckGraph(ctx, revision); authority != nil {
-			return contract.Plan{}, authority
-		}
-		var plan contract.Plan
-		if err == nil {
-			err = rsiplugin.DecodeResult(raw, &plan)
-		}
-		return plan, err
+		}, check, source, func() { t.runs.host.boundary("after_apps_source") })
+		return driveConnectorMethod[contract.Plan](ctx, host, revision, contract.Method, input, port, check,
+			func() { t.runs.host.boundary("after_apps_method") })
 	}), nil
 }
 

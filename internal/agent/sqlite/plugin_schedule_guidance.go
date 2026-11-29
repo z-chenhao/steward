@@ -21,12 +21,6 @@ type scheduleGuidanceCache struct {
 	graph, hash string
 	value       contract.GuidanceResult
 }
-type scheduleGuidanceNeed struct {
-	graph   string
-	privacy capabilityPrivacy
-}
-
-func (*scheduleGuidanceNeed) Error() string { return "Schedule guidance projection required" }
 
 func (r *Runs) scheduleGuidanceSpecs(ctx context.Context, tx *sql.Tx, specs []tool.Spec) ([]tool.Spec, error) {
 	var main, observation bool
@@ -76,9 +70,7 @@ func (r *Runs) scheduleGuidanceSpecs(ctx context.Context, tx *sql.Tx, specs []to
 // Public owning metadata, reused by actual capability and Root admission consumers.
 // A cache miss rolls back the writer and uses the existing preparation mechanism.
 func (r *Runs) readScheduleGuidance(ctx context.Context, tx *sql.Tx) (*contract.GuidanceResult, string, error) {
-	var graph string
-	var available, blocked bool
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(c.active_graph,''),EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s WHERE g.revision=c.active_graph AND json_extract(s.value,'$.contract')=?),c.stopped OR EXISTS(SELECT 1 FROM rsi_quarantine WHERE revision=c.active_graph) FROM rsi_control c WHERE c.singleton=1`, contract.Guidance).Scan(&graph, &available, &blocked)
+	graph, available, blocked, err := readActiveCapability(ctx, tx, contract.Guidance)
 	if err != nil {
 		return nil, "", err
 	}
@@ -98,7 +90,12 @@ func (r *Runs) readScheduleGuidance(ctx context.Context, tx *sql.Tx) (*contract.
 	value, hash := cache.value, cache.hash
 	cache.Unlock()
 	if !ready {
-		return nil, "", &scheduleGuidanceNeed{graph: graph, privacy: privacy}
+		return nil, "", capabilityPreparations{{
+			privacy:       privacy,
+			reason:        "Schedule guidance projection required",
+			retryBoundary: "before_schedule_guidance_retry",
+			prepare:       func(ctx context.Context) error { return r.prepareScheduleGuidance(ctx, graph, privacy) },
+		}}
 	}
 	return &value, hash, nil
 }
@@ -122,27 +119,27 @@ func (r *Runs) automationObservationInstruction(ctx context.Context, tx *sql.Tx,
 	return value.Observation.InstructionPrefix + strconv.FormatInt(below, 10) + value.Observation.InstructionSuffix, nil
 }
 
-func (r *Runs) prepareScheduleGuidance(ctx context.Context, need *scheduleGuidanceNeed) error {
+func (r *Runs) prepareScheduleGuidance(ctx context.Context, graph string, privacy capabilityPrivacy) error {
 	if r.plugins == nil {
 		return rsi.ErrNotFound
 	}
 	host := *r.plugins
 	control := r.host.Plugins()
 	control.Fence = func(ctx context.Context, tx *sql.Tx) error {
-		if err := need.privacy.check(ctx, tx); err != nil {
+		if err := privacy.check(ctx, tx); err != nil {
 			return err
 		}
-		var graph string
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(active_graph,'') FROM rsi_control WHERE singleton=1`).Scan(&graph); err != nil {
+		var active string
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(active_graph,'') FROM rsi_control WHERE singleton=1`).Scan(&active); err != nil {
 			return err
 		}
-		if graph != need.graph {
+		if active != graph {
 			return agent.ErrConflict
 		}
 		return checkScheduleGraphTx(ctx, tx, graph)
 	}
 	host.Store = control
-	raw, err := host.ReadService(ctx, need.graph, contract.Guidance, json.RawMessage(`{}`), nil)
+	raw, err := host.ReadService(ctx, graph, contract.Guidance, json.RawMessage(`{}`), nil)
 	if err != nil {
 		return err
 	}
@@ -162,7 +159,7 @@ func (r *Runs) prepareScheduleGuidance(ctx context.Context, need *scheduleGuidan
 	}
 	cache := &r.scheduleGuidance
 	cache.Lock()
-	cache.graph, cache.value, cache.hash = need.graph, value, digest(string(raw))
+	cache.graph, cache.value, cache.hash = graph, value, digest(string(raw))
 	cache.Unlock()
 	return nil
 }

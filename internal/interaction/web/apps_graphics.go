@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	xhtml "golang.org/x/net/html"
 	"html/template"
 	"math"
@@ -28,12 +27,12 @@ func UnavailableAppGraphicMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 	return p
 }
 func ManagedAppGraphicMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if !p.available() || p.native || len(m.Source) > 8192 {
+	if !p.available() || p.native {
 		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
 	}
-	var source contract.GraphicMarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.GraphicMarkupSource](m.Source, 8192)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	graphics, err := compileAppGraphics(source.Graphics)
 	if err != nil {

@@ -28,6 +28,15 @@ func (r *Runs) pluginHostWithFence(guard func(context.Context, *sql.Tx) error) r
 	h.Store = s
 	return h
 }
+
+func requiredRunBinding(ctx context.Context, store rsi.Store, run string) (string, error) {
+	revision, err := store.Binding(ctx, run)
+	if err == nil && revision == "" {
+		err = rsi.ErrNotFound
+	}
+	return revision, err
+}
+
 func (r *Runs) PluginHook(ctx context.Context, c agent.RunClaim, input rsiplugin.HookInput) (rsiplugin.HookOutput, error) {
 	if r.plugins == nil {
 		return rsiplugin.HookOutput{}, nil
@@ -100,43 +109,24 @@ func (r *Runs) pluginModel(ctx context.Context, c agent.RunClaim, run agent.Run,
 }
 
 func (r *Runs) pluginSpecs(ctx context.Context, tx *sql.Tx, base []tool.Spec) ([]tool.Spec, error) {
-	base, err := r.mcpNamespaceSpecs(ctx, tx, base)
-	var namespace *mcpNamespaceNeed
-	if err != nil && !errors.As(err, &namespace) {
-		return nil, err
-	}
-	preparations := []error{}
-	if namespace != nil {
-		preparations = append(preparations, namespace)
-	}
-	base, err = r.appsGuidanceSpecs(ctx, tx, base)
-	var apps *appsGuidanceNeed
-	if err != nil && !errors.As(err, &apps) {
-		return nil, err
-	}
-	if apps != nil {
-		preparations = append(preparations, apps)
-	}
-	base, err = r.uiDefinitionSpecs(ctx, tx, base)
-	var uiDefinition *uiDefinitionNeed
-	if err != nil && !errors.As(err, &uiDefinition) {
-		return nil, err
-	}
-	if uiDefinition != nil {
-		preparations = append(preparations, uiDefinition)
-	}
-	base, err = r.scheduleGuidanceSpecs(ctx, tx, base)
-	var schedule *scheduleGuidanceNeed
-	if err != nil && !errors.As(err, &schedule) {
-		return nil, err
-	}
-	if schedule != nil {
-		preparations = append(preparations, schedule)
+	var preparations capabilityPreparations
+	for _, project := range []func(context.Context, *sql.Tx, []tool.Spec) ([]tool.Spec, error){
+		r.mcpNamespaceSpecs, r.appsGuidanceSpecs, r.uiDefinitionSpecs, r.scheduleGuidanceSpecs,
+	} {
+		projected, err := project(ctx, tx, base)
+		if err != nil {
+			var pending capabilityPreparations
+			if !errors.As(err, &pending) {
+				return nil, err
+			}
+			preparations = append(preparations, pending...)
+		}
+		base = projected
 	}
 	// Real projection consumers prepare after one rollback. Preserve the
 	// original three transaction attempts rather than spend one per feature.
 	if len(preparations) != 0 {
-		return nil, errors.Join(preparations...)
+		return nil, preparations
 	}
 	hasWeb := false
 	for _, spec := range base {
@@ -162,7 +152,7 @@ func (r *Runs) pluginSpecs(ctx context.Context, tx *sql.Tx, base []tool.Spec) ([
 		return base, nil
 	}
 	var raw, revision string
-	err = tx.QueryRowContext(ctx, `SELECT g.graph_json,g.revision FROM rsi_control c JOIN rsi_graph g ON g.revision=c.active_graph WHERE c.singleton=1`).Scan(&raw, &revision)
+	err := tx.QueryRowContext(ctx, `SELECT g.graph_json,g.revision FROM rsi_control c JOIN rsi_graph g ON g.revision=c.active_graph WHERE c.singleton=1`).Scan(&raw, &revision)
 	if err == sql.ErrNoRows {
 		return base, nil
 	}
@@ -184,21 +174,13 @@ func (r *Runs) pluginSpecs(ctx context.Context, tx *sql.Tx, base []tool.Spec) ([
 }
 func (r *Runs) RegistryForRun(ctx context.Context, c agent.RunClaim, base *tool.Registry) (*tool.Registry, error) {
 	var err error
-	base, err = r.webRegistryForRun(ctx, c, base)
-	if err != nil {
-		return nil, err
-	}
-	base, err = r.uiRegistryForRun(ctx, c, base)
-	if err != nil {
-		return nil, err
-	}
-	base, err = r.appsRegistryForRun(ctx, c, base)
-	if err != nil {
-		return nil, err
-	}
-	base, err = r.scheduleRegistryForRun(ctx, c, base)
-	if err != nil {
-		return nil, err
+	for _, project := range []func(context.Context, agent.RunClaim, *tool.Registry) (*tool.Registry, error){
+		r.webRegistryForRun, r.uiRegistryForRun, r.appsRegistryForRun, r.scheduleRegistryForRun,
+	} {
+		base, err = project(ctx, c, base)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.plugins == nil {
 		return base, nil

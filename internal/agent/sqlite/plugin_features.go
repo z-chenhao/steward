@@ -25,12 +25,9 @@ func (r *Runs) featureService(ctx context.Context, c agent.RunClaim, contract, o
 		return nil, rsi.ErrNotFound
 	}
 	h := r.pluginHost(c)
-	revision, err := h.Store.Binding(ctx, c.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, c.RunID())
 	if err != nil {
 		return nil, err
-	}
-	if revision == "" {
-		return nil, rsi.ErrNotFound
 	}
 	b, err := h.ServiceInstance(ctx, revision, contract)
 	if err != nil {

@@ -25,13 +25,6 @@ type appsGuidanceCache struct {
 	mail  *contract.MailRecipe
 }
 
-type appsGuidanceNeed struct {
-	graph   string
-	privacy capabilityPrivacy
-}
-
-func (*appsGuidanceNeed) Error() string { return "Apps guidance projection required" }
-
 func appsToolName(name string) bool {
 	return strings.HasPrefix(name, contract.ToolPrefix) && (strings.HasSuffix(name, "__search_tools") || strings.HasSuffix(name, "__execute"))
 }
@@ -58,14 +51,7 @@ func (r *Runs) appsGuidanceSpecs(ctx context.Context, tx *sql.Tx, specs []tool.S
 	if r.plugins == nil {
 		return specs, nil
 	}
-	var graph string
-	var available, blocked bool
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(c.active_graph,''),EXISTS(
-SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b
-JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s
-WHERE g.revision=c.active_graph AND json_extract(s.value,'$.contract')=?),
-c.stopped=1 OR EXISTS(SELECT 1 FROM rsi_quarantine q WHERE q.revision=c.active_graph)
-FROM rsi_control c WHERE c.singleton=1`, contract.Guidance).Scan(&graph, &available, &blocked)
+	graph, available, blocked, err := readActiveCapability(ctx, tx, contract.Guidance)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +91,12 @@ FROM rsi_control c WHERE c.singleton=1`, contract.Guidance).Scan(&graph, &availa
 	plan, mail, ready := cache.plan, cache.mail, cache.graph == graph
 	cache.Unlock()
 	if !ready {
-		return specs, &appsGuidanceNeed{graph: graph, privacy: privacy}
+		return specs, capabilityPreparations{{
+			privacy:       privacy,
+			reason:        "Apps guidance projection required",
+			retryBoundary: "before_apps_guidance_retry",
+			prepare:       func(ctx context.Context) error { return r.prepareAppsGuidance(ctx, graph, privacy) },
+		}}
 	}
 	for index, spec := range specs {
 		if !appsToolName(spec.Name) || spec.Provider != "composio" {
@@ -135,21 +126,21 @@ FROM rsi_control c WHERE c.singleton=1`, contract.Guidance).Scan(&graph, &availa
 	return specs, nil
 }
 
-func (r *Runs) prepareAppsGuidance(ctx context.Context, need *appsGuidanceNeed) error {
+func (r *Runs) prepareAppsGuidance(ctx context.Context, graph string, privacy capabilityPrivacy) error {
 	if r.plugins == nil {
 		return rsi.ErrNotFound
 	}
 	host := *r.plugins
 	store := r.host.Plugins()
-	store.Fence = need.privacy.check
+	store.Fence = privacy.check
 	host.Store = store
 	r.host.boundary("before_apps_guidance_projection")
-	raw, err := host.ReadService(ctx, need.graph, contract.Guidance, json.RawMessage(`{}`), nil)
+	raw, err := host.ReadService(ctx, graph, contract.Guidance, json.RawMessage(`{}`), nil)
 	r.host.boundary("after_apps_guidance_projection")
 	if err != nil {
 		return err
 	}
-	if err := host.Store.CheckGraph(ctx, need.graph); err != nil {
+	if err := host.Store.CheckGraph(ctx, graph); err != nil {
 		return err
 	}
 	var plan contract.GuidancePlan
@@ -157,9 +148,9 @@ func (r *Runs) prepareAppsGuidance(ctx context.Context, need *appsGuidanceNeed) 
 		return err
 	}
 	var mail *contract.MailRecipe
-	_, err = store.ServiceBinding(ctx, need.graph, contract.MailReview)
+	_, err = store.ServiceBinding(ctx, graph, contract.MailReview)
 	if err == nil {
-		raw, err = host.ReadService(ctx, need.graph, contract.MailReview, json.RawMessage(`{}`), nil)
+		raw, err = host.ReadService(ctx, graph, contract.MailReview, json.RawMessage(`{}`), nil)
 		if err != nil {
 			return err
 		}
@@ -173,7 +164,7 @@ func (r *Runs) prepareAppsGuidance(ctx context.Context, need *appsGuidanceNeed) 
 	}
 	cache := &r.appsGuidance
 	cache.Lock()
-	cache.graph, cache.plan, cache.mail = need.graph, plan, mail
+	cache.graph, cache.plan, cache.mail = graph, plan, mail
 	cache.Unlock()
 	return nil
 }

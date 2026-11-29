@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/agent"
 	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/recall"
+	"github.com/z-chenhao/assistant/internal/recall/lexical"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
 
@@ -255,31 +255,14 @@ func conversationalRecallQuery(messages []llm.Message, latest string) string {
 			continue
 		}
 		if m.Role == "assistant" && answer == "" && m.Text != "" {
-			answer = recallExcerpt(m.Text, 1800)
+			answer = lexical.ClipQueryPart(m.Text, 1800)
 		}
 		if m.Role == "user" {
-			previous = recallExcerpt(m.Text, 1000)
+			previous = lexical.ClipQueryPart(m.Text, 1000)
 			break
 		}
 	}
-	if previous == "" && answer == "" {
-		return latest
-	}
-	// Reserve room for the current request first, even when it is very large.
-	query := recallExcerpt(latest, 2048)
-	context := "\nRecent conversation:\n" + previous + "\n" + answer
-	return query + recallExcerpt(context, 4096-len(query))
-}
-
-func recallExcerpt(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
+	return lexical.FollowUpQuery(latest, previous, answer)
 }
 
 func novelRecallHits(hits []recall.Hit, messages []llm.Message) []recall.Hit {

@@ -109,12 +109,9 @@ func (t *tools) executeManagedFile(ctx context.Context, inv tool.Invocation, dri
 		return environmentMethodFailure(rsi.ErrNotFound)
 	}
 	h := t.runs.pluginHostWithFence(t.fence)
-	revision, err := h.Store.Binding(ctx, t.claim.RunID())
+	revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
 	if err != nil {
 		return environmentMethodFailure(err)
-	}
-	if revision == "" {
-		return environmentMethodFailure(rsi.ErrNotFound)
 	}
 	window, err := h.ServiceInstance(ctx, revision, contract.WindowContract)
 	if err != nil {

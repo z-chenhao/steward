@@ -11,7 +11,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/tool/mcp"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 // InvocationContext binds an external adapter to this accepted Run/CodeMode
@@ -37,44 +36,16 @@ func (t *tools) InvocationContext(ctx context.Context, inv tool.Invocation) (con
 		if err := check(ctx); err != nil {
 			return contract.Plan{}, err
 		}
-		revision, err := h.Store.Binding(ctx, t.claim.RunID())
-		if err != nil || revision == "" {
-			if err == nil {
-				err = rsi.ErrNotFound
-			}
+		revision, err := requiredRunBinding(ctx, h.Store, t.claim.RunID())
+		if err != nil {
 			return contract.Plan{}, err
 		}
-		port := rsi.Resource{Contract: contract.Source,
+		port := connectorSource(rsi.Resource{Contract: contract.Source,
 			InputSchema:  json.RawMessage(`{"type":"object","properties":{"phase":{"type":"string","enum":["list","call"]},"cursor":{"type":"string","maxLength":1048576}},"required":["phase","cursor"],"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object","properties":{"next_cursor":{"type":"string","maxLength":1048576},"text":{"type":"array","items":{"type":"string","maxLength":1048576},"maxItems":65536},"is_error":{"type":"boolean"}},"required":["next_cursor","text","is_error"],"additionalProperties":false}`),
-			Invoke: func(ctx context.Context, key string, raw json.RawMessage) (json.RawMessage, error) {
-				var input contract.SourceRequest
-				if err := rsiplugin.DecodeResource(raw, &input); err != nil {
-					return nil, err
-				}
-				if err := check(ctx); err != nil {
-					return nil, err
-				}
-				reply, err := source(ctx, key, input)
-				t.runs.host.boundary("after_mcp_source")
-				if err != nil {
-					return nil, err
-				}
-				return json.Marshal(reply)
-			}}
-		raw, err := h.DriveService(ctx, revision, contract.Method, json.RawMessage(`{}`), nil, check, []rsi.Resource{port})
-		t.runs.host.boundary("after_mcp_method")
-		if authority := check(ctx); authority != nil {
-			return contract.Plan{}, authority
-		}
-		if authority := h.Store.CheckGraph(ctx, revision); authority != nil {
-			return contract.Plan{}, authority
-		}
-		var plan contract.Plan
-		if err == nil {
-			err = rsiplugin.DecodeResult(raw, &plan)
-		}
-		return plan, err
+		}, check, source, func() { t.runs.host.boundary("after_mcp_source") })
+		return driveConnectorMethod[contract.Plan](ctx, h, revision, contract.Method, json.RawMessage(`{}`), port, check,
+			func() { t.runs.host.boundary("after_mcp_method") })
 	}), nil
 }
 

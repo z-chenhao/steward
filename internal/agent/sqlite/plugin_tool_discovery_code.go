@@ -2,12 +2,9 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/z-chenhao/assistant/internal/plugin/tooldiscovery/contract"
-	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/tool/codemode"
 )
@@ -52,59 +49,17 @@ func (b *codeBridge) discoverSearchVersioned(ctx context.Context, m codemode.Mes
 	// The exact accepted query/options are sufficient: candidate metadata and
 	// role are already fixed by this execution's immutable code_manifest.
 	key := digest(contract.Contract + ":" + string(m.Arguments))
-	cached := ""
-	err = b.t.runs.evidenceReadTx(ctx, func(tx *sql.Tx) error {
-		if err := b.fence(ctx, tx); err != nil {
-			return err
-		}
-		err := tx.QueryRowContext(ctx, `SELECT reply_json FROM code_search_reply WHERE execution_id=? AND request_hash=?`, b.req.ExecutionID, key).Scan(&cached)
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	if cached != "" {
-		return decodeDiscoveryReply(cached)
-	}
-	reply := denied("PROVIDER_UNAVAILABLE")
-	matches, err := b.t.managedToolDiscovery(ctx, candidates, nil, query, options.Limit, b.fence)
-	if err == nil {
-		reply = codemode.Reply{Value: matches.Tools}
-	} else if !toolDiscoveryUnavailable(err) {
-		return codemode.Reply{}, err
-	}
-	raw, err := encoded(reply)
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	err = b.t.runs.write(ctx, func(tx *sql.Tx) error {
-		if err := b.fence(ctx, tx); err != nil {
-			return err
-		}
-		err := tx.QueryRowContext(ctx, `SELECT reply_json FROM code_search_reply WHERE execution_id=? AND request_hash=?`, b.req.ExecutionID, key).Scan(&cached)
-		if err == nil {
-			return nil
-		}
-		if err != sql.ErrNoRows {
-			return err
-		}
-		if err := b.t.runs.pluginDispatchFence(ctx, tx, b.req.RunID); err != nil {
-			if !errors.Is(err, rsi.ErrRevoked) {
-				return err
+	return b.frozenDiscoveryReply(ctx, key,
+		`SELECT reply_json FROM code_search_reply WHERE execution_id=? AND request_hash=?`,
+		`INSERT INTO code_search_reply(execution_id,request_hash,reply_json) VALUES(?,?,?)`,
+		func() (codemode.Reply, error) {
+			reply := denied("PROVIDER_UNAVAILABLE")
+			matches, err := b.t.managedToolDiscovery(ctx, candidates, nil, query, options.Limit, b.fence)
+			if err == nil {
+				reply = codemode.Reply{Value: matches.Tools}
+			} else if !toolDiscoveryUnavailable(err) {
+				return codemode.Reply{}, err
 			}
-			raw, _ = encoded(denied("PROVIDER_UNAVAILABLE"))
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO code_search_reply(execution_id,request_hash,reply_json) VALUES(?,?,?)`, b.req.ExecutionID, key, raw); err != nil {
-			return err
-		}
-		cached = raw
-		return nil
-	})
-	if err != nil {
-		return codemode.Reply{}, err
-	}
-	return decodeDiscoveryReply(cached)
+			return reply, nil
+		})
 }

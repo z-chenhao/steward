@@ -4,7 +4,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/recall/lexical"
 	"sort"
 	"strings"
-	"unicode/utf8"
 )
 
 // Excerpt is a contiguous byte window of the original, never a generated summary.
@@ -18,37 +17,8 @@ func Excerpt(hit Hit, query string, limit int) Hit {
 	if len(text) <= limit {
 		return hit
 	}
-	terms := lexical.Terms(query)
-	best, start := -1.0, 0
-	lower := strings.ToLower(text)
-	for _, term := range terms {
-		for offset, n := 0, 0; offset < len(lower) && n < 64; n++ {
-			found := strings.Index(lower[offset:], term)
-			if found < 0 {
-				break
-			}
-			at := offset + found
-			offset = at + len(term)
-			left := max(0, min(len(text)-limit, at-limit/3))
-			right := min(len(text), left+limit)
-			score := lexical.Relevance(terms, text[left:right])
-			if score > best {
-				best, start = score, left
-			}
-		}
-	}
-	for start > 0 && !utf8.RuneStart(text[start]) {
-		start--
-	}
-	end := min(len(text), start+limit)
-	for end > start && end < len(text) && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	hit.Offset, hit.Content = start, text[start:end]
-	// Proof quotes are original evidence, separate from the derived excerpt.
-	if len(hit.Evidence) > 2 {
-		hit.Evidence = hit.Evidence[:2]
-	}
+	start, length := lexical.ExcerptWindow(text, query, limit)
+	hit.Offset, hit.Content = start, text[start:start+length]
 	return hit
 }
 

@@ -2,13 +2,9 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"html/template"
-	"strings"
-	"unicode/utf8"
 )
 
 // Private flat display data. No State object, SecretStore, methods or effect
@@ -61,30 +57,20 @@ func UnavailableAppSettingsMarkup(p AppInterfacePolicy) AppInterfacePolicy {
 	return p
 }
 func ManagedAppSettingsMarkup(p AppInterfacePolicy, m contract.Markup) (AppInterfacePolicy, error) {
-	if len(m.Source) > 16384 {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-	}
-	var source contract.SettingsMarkupSource
-	if rsiplugin.Decode([]byte(m.Source), &source) != nil {
-		return AppInterfacePolicy{}, connectedapps.ErrUnavailable
+	source, err := decodeAppMarkup[contract.SettingsMarkupSource](m.Source, 16384)
+	if err != nil {
+		return AppInterfacePolicy{}, err
 	}
 	for _, c := range []contract.SettingsCopy{source.Settings.English, source.Settings.Chinese} {
-		for _, s := range []string{c.KeyRefLabel, c.AppLabel, c.ConfigLabel, c.RemoveLabel, c.AddLabel, c.SaveLabel} {
-			if !utf8.ValidString(s) || strings.TrimSpace(s) == "" || utf8.RuneCountInString(s) > 512 {
-				return AppInterfacePolicy{}, connectedapps.ErrUnavailable
-			}
+		if !validManagedAppLabels(c.KeyRefLabel, c.AppLabel, c.ConfigLabel, c.RemoveLabel, c.AddLabel, c.SaveLabel) {
+			return AppInterfacePolicy{}, connectedapps.ErrUnavailable
 		}
 	}
 	t, err := compileAppSettingsMarkup(source.Settings.Program)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}
-	raw, err := json.Marshal(source.ConnectMarkupSource)
-	if err != nil {
-		return AppInterfacePolicy{}, err
-	}
-	m.Source = string(raw)
-	p, err = ManagedAppConnectMarkup(p, m)
+	p, err = withPriorAppMarkup(p, m, source.ConnectMarkupSource, ManagedAppConnectMarkup)
 	if err != nil {
 		return AppInterfacePolicy{}, err
 	}

@@ -120,15 +120,8 @@ func (r *Runs) write(ctx context.Context, fn func(*sql.Tx) error) error {
 			}
 			return fn(tx)
 		})
-		var namespace *mcpNamespaceNeed
-		var apps *appsGuidanceNeed
-		var uiDefinition *uiDefinitionNeed
-		var schedule *scheduleGuidanceNeed
-		needsMCP := errors.As(err, &namespace)
-		needsApps := errors.As(err, &apps)
-		needsUI := errors.As(err, &uiDefinition)
-		needsSchedule := errors.As(err, &schedule)
-		if needsMCP || needsApps || needsUI || needsSchedule {
+		var preparations capabilityPreparations
+		if errors.As(err, &preparations) {
 			// Transaction has rolled back. No candidate process/IO runs under
 			// a state writer; Forget must not resubmit old ingress on retry.
 			if prepAttempts == 2 {
@@ -137,46 +130,21 @@ func (r *Runs) write(ctx context.Context, fn func(*sql.Tx) error) error {
 			}
 			prepAttempts++
 			if admission == nil {
-				var original capabilityPrivacy
-				if needsMCP {
-					original = namespace.privacy
-				} else if needsApps {
-					original = apps.privacy
-				} else if needsUI {
-					original = uiDefinition.privacy
-				} else {
-					original = schedule.privacy
-				}
+				original := preparations[0].privacy
 				admission = &original
 			}
-			if needsMCP {
-				if err = r.prepareMCPNamespaces(ctx, namespace); err != nil {
+			for _, preparation := range preparations {
+				if err = preparation.prepare(ctx); err != nil {
 					break
 				}
 			}
-			if needsApps {
-				if err = r.prepareAppsGuidance(ctx, apps); err != nil {
-					break
+			if err != nil {
+				break
+			}
+			for _, preparation := range preparations {
+				if preparation.retryBoundary != "" {
+					r.host.boundary(preparation.retryBoundary)
 				}
-			}
-			if needsUI {
-				if err = r.prepareUIDefinition(ctx, uiDefinition); err != nil {
-					break
-				}
-			}
-			if needsSchedule {
-				if err = r.prepareScheduleGuidance(ctx, schedule); err != nil {
-					break
-				}
-			}
-			if needsMCP {
-				r.host.boundary("before_mcp_namespace_retry")
-			}
-			if needsApps {
-				r.host.boundary("before_apps_guidance_retry")
-			}
-			if needsSchedule {
-				r.host.boundary("before_schedule_guidance_retry")
 			}
 			continue
 		}
