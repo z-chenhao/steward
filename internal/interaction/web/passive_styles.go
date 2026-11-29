@@ -135,9 +135,9 @@ func walkPassiveDeclarations(body string, declaration func(property, value strin
 
 // These declarations come from original embedded assets. The selected plugin
 // stylesheet still goes through validation against the resulting permissions.
-func originalStyleValues(source string, condition *regexp.Regexp) map[string]string {
+func originalStyleValues(source string, condition *regexp.Regexp, maxRules int) map[string]string {
 	values := make(map[string]string)
-	err := walkPassiveStylesheet(source, condition, 256, func(selector, body string) error {
+	err := walkPassiveStylesheet(source, condition, maxRules, func(selector, body string) error {
 		return walkPassiveDeclarations(body, func(property, value string) error {
 			key := selector + " / " + property
 			if previous := values[key]; previous == "" {

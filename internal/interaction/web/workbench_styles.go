@@ -9,7 +9,9 @@ import (
 
 var workbenchStyleCondition = regexp.MustCompile(`^@(?:media|container\s+(?:task|execution)-layout)\s*\(\s*(?:max|min)-width\s*:\s*([0-9]{1,4})px\s*\)$`)
 
-func validateWorkbenchStylesheet(source string) error {
+const workbenchStyleMaxRules = 320
+
+func normalizeWorkbenchStylesheet(source string) string {
 	// Existing animations are fixed Host-supported CSS constructs. Validate their
 	// exact passive bodies, then let the shared bounded parser check all rules.
 	for _, animation := range []string{
@@ -24,8 +26,11 @@ func validateWorkbenchStylesheet(source string) error {
 	// not permission to hide arbitrary content or insert candidate text/URLs.
 	source = strings.ReplaceAll(source, `padding:24px 12px!important`, `padding:24px 12px`)
 	source = strings.ReplaceAll(source, `content:""`, `content:none`)
-	source = strings.ReplaceAll(source, `"`, ``)
-	return validatePassiveStylesheetRules(source, workbenchStyleSlots, workbenchStyleCondition, func(selector, property, value string) bool {
+	return strings.ReplaceAll(source, `"`, ``)
+}
+
+func validateWorkbenchStylesheet(source string) error {
+	return validatePassiveStylesheetRules(normalizeWorkbenchStylesheet(source), workbenchStyleSlots, workbenchStyleCondition, func(selector, property, value string) bool {
 		switch selector {
 		case ".conversation-footer":
 			if property == "background" && value == "var(--surface-workspace)" {
@@ -45,7 +50,7 @@ func validateWorkbenchStylesheet(source string) error {
 			}
 		}
 		return workbenchStyleOriginalValues[property][value] || appStyleValue(selector, property, value)
-	}, 320)
+	}, workbenchStyleMaxRules)
 }
 
 func (v *workbenchPresentation) StylesheetURL() string {

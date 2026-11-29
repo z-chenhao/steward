@@ -6,7 +6,7 @@ var traceStyleValues = originalTraceStyleValues()
 var traceStyleSlots = passiveStyleSlots(traceStyleValues)
 
 func originalTraceStyleValues() map[string]string {
-	values := originalStyleValues(traceStyleNormalization.Replace(originalTraceStylesheet), traceStyleCondition)
+	values := originalStyleValues(traceStyleNormalization.Replace(originalTraceStylesheet), traceStyleCondition, 256)
 	for key := range values {
 		selector, _, _ := strings.Cut(key, " / ")
 		switch selector {

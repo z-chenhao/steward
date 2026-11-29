@@ -5,15 +5,13 @@ import (
 	_ "embed"
 	"encoding/json"
 
+	"github.com/z-chenhao/assistant/internal/interaction/web/workbenchv1"
 	"github.com/z-chenhao/assistant/internal/plugin/webworkbench/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 //go:embed view/workbench.html
 var view string
-
-//go:embed view/workbench.css
-var styles string
 
 //go:embed view/copy.json
 var copyText string
@@ -29,7 +27,7 @@ func presentation() (contract.Presentation, error) {
 	asset := func(s string) contract.Asset {
 		return contract.Asset{Source: s, Digest: rsiplugin.FileDigest([]byte(s))}
 	}
-	return contract.Presentation{View: asset(view), Stylesheet: asset(styles), Copy: asset(copyText), Policy: policy}, nil
+	return contract.Presentation{View: asset(view), Stylesheet: asset(workbenchv1.Stylesheet()), Copy: asset(copyText), Policy: policy}, nil
 }
 func Plugin() rsiplugin.Handlers {
 	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.7", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Service: func(_ context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {

@@ -5,7 +5,7 @@ import memoryarch "github.com/z-chenhao/assistant/internal/plugin/memoryinspecto
 var memoryStyleSlots = originalMemoryStyleSlots()
 
 func originalMemoryStyleSlots() map[string]string {
-	slots := passiveStyleSlots(originalStyleValues(memoryarch.Stylesheet(), memoryStyleCondition))
+	slots := passiveStyleSlots(originalStyleValues(memoryarch.Stylesheet(), memoryStyleCondition, 256))
 	const source = ".memory-source>a.memory-select"
 	// The original property contract also permits the grouped selectors alone.
 	slots[".memory-source-label"] = slots[source+",.memory-source-label"]
