@@ -8,13 +8,13 @@ from http.server import ThreadingHTTPServer
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import threading
 from event_broker import Broker
 from feishu_sandbox import Sandbox
 from fixture_pool import run as process, run_cases
+from ui_plugin_fixture import activate_ui_variant, prepare_ui_variant
 from verify_channels import ChannelHarness, require
 from verify_ui_plan_plugins import PlanEndpoint
 
@@ -26,57 +26,23 @@ PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 
 def prepare(h, binary, folder, version='1.28.0'):
-    folder.mkdir()
-    package = folder / 'package'
-    shutil.copytree(binary.parent / 'plugins/intelligent-ui', package)
-    original = ROOT / 'internal/plugin/intelligentui/plugin.go'
-    code = original.read_text()
-    replacement = folder / 'plugin.go.txt'
-    changed = code.replace('Version: "1.27.0"', 'Version: "' + version + '"', 1)
-    require(changed != code, 'independent version fixture did not change default producer')
-    replacement.write_text(changed)
-    overlay = folder / 'overlay.json'
-    replacements = {str(original): str(replacement)}
+    overlays = {}
     if version == '1.28.0':
         source = ROOT / 'internal/plugin/intelligentui/cards_view.go'
         code = source.read_text()
         anchor = '<h3 class="native-answer-title" data-card-text="{{literal .Title}}">{{.Title}}</h3>'
         require(code.count(anchor) == 1, 'Cards owning template anchor changed')
-        variant = folder / 'cards_view.go.txt'
-        variant.write_text(code.replace(anchor, '<h3 class="native-answer-title" data-card-text="{{literal (printf "Cards v124: %s" .Title)}}">Cards v124: {{.Title}}</h3>', 1))
-        replacements[str(source)] = str(variant)
-    overlay.write_text(json.dumps(dict(Replace=replacements)))
-    process(['go', 'build', '-overlay', str(overlay), '-o', str(package / 'plugin'), './cmd/plugins/intelligent-ui'], cwd=ROOT, check=True, capture_output=True, timeout=90)
-    manifest_path = package / 'steward.plugin.json'
-    manifest = json.loads(manifest_path.read_text())
-    manifest['version'] = version
-    require(any(service['contract'] == CONTRACT for service in manifest['provides']), 'default package lacks Cards service')
-    manifest_path.write_text(json.dumps(manifest))
-    h.command('plugin', 'seal', str(package))
-    installed = h.command('plugin', 'install', str(package))
-    with closing(sqlite3.connect(h.root / 'data/state.db')) as db, db:
-        db.execute('BEGIN')
-        baseline = db.execute('SELECT active_graph FROM rsi_control WHERE singleton=1').fetchone()[0]
-        graph = json.loads(db.execute('SELECT graph_json FROM rsi_graph WHERE revision=?', (baseline,)).fetchone()[0])
-        policy = json.loads(db.execute('SELECT policy_json FROM rsi_policy ORDER BY rowid DESC LIMIT 1').fetchone()[0])
-    next(b for b in graph['bindings'] if b['instance_id'] == 'intelligent-ui')['package_digest'] = installed['digest']
-    target = h.command('plugin', 'prepare', text=json.dumps(graph))['revision']
+        overlays['cards_view.go'] = code.replace(anchor, '<h3 class="native-answer-title" data-card-text="{{literal (printf "Cards v124: %s" .Title)}}">Cards v124: {{.Title}}</h3>', 1)
+    baseline, target, policy, digest = prepare_ui_variant(h, binary, folder, version, overlays, contract=CONTRACT)
     policy['id'] = 'cards-full-app-owner-' + version
-    if CONTRACT not in policy['allowed_contracts']:
-        policy['allowed_contracts'].append(CONTRACT)
-    policy['cases'] = [case for case in policy['cases'] if case['contract'] != CONTRACT]
     original_case = json.loads((ROOT / 'internal/plugin/intelligentui/testdata/original-cards.json').read_text())
     expected = dict(component=0, html=json.loads((ROOT / 'internal/rsi/builtin/ui-cards-worker.json').read_text())['expected']['views'][0]['html'], css=(ROOT / 'internal/plugin/intelligentui/view/cards.css').read_text(), worker=(ROOT / 'internal/plugin/intelligentui/legacyv1/cards-worker.js').read_text(), compact_max_width=760, contexts=[dict(title='Card choices', visible_item=label) for label in ['Alpha', 'Beta']])
     if version == '1.28.0':
         expected['html'] = expected['html'].replace('>Card choices</h3>', '>Cards v124: Card choices</h3>').replace('Q2FyZCBjaG9pY2Vz', 'Q2FyZHMgdjEyNDogQ2FyZCBjaG9pY2Vz')
     facts = json.dumps(dict(cards=[dict(component=0, props=original_case['props'])])).encode()
     policy['cases'].append(dict(instance_id='intelligent-ui', contract=CONTRACT, input={}, inputs=[dict(id='ui-cards', data=base64.b64encode(facts).decode())], expected=dict(views=[expected], error_code='')))
-    h.command('plugin', 'policy', text=json.dumps(policy))
-    candidate = 'cards-full-app-' + version
-    h.command('plugin', 'propose', text=json.dumps(dict(candidate_id=candidate, baseline=baseline, target=target, policy_id=policy['id'], goal='Verify actual Cards App before default activation.')))
-    decision = h.command('plugin', 'verify', candidate, timeout=90)
-    h.command('plugin', 'activate', text=json.dumps(dict(operation_id=candidate, expected_graph_revision=baseline, target_graph_revision=target, decision_ref=decision['decision_ref'])), timeout=60)
-    return target, installed['digest']
+    activate_ui_variant(h, baseline, target, policy, 'cards-full-app-' + version, 'Verify actual Cards App before default activation.')
+    return target, digest
 
 
 def run(binary, evidence):

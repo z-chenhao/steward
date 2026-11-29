@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/config"
-	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/interaction/web"
 	"github.com/z-chenhao/assistant/internal/llm/memory"
-	"github.com/z-chenhao/assistant/internal/rsi"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,75 +14,7 @@ import (
 
 func TestAppsSidebarViewActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	cfg, err := config.Load("", func(k string) (string, bool) { return root, k == "STEWARD_DATA_ROOT" })
-	if err != nil {
-		t.Fatal(err)
-	}
-	secrets := memory.New()
-	const token = "synthetic-sidebar-owner-atleast24"
-	if err := secrets.Put(ctx, "credential:sidebar-owner", []byte(token)); err != nil {
-		t.Fatal(err)
-	}
-	a, err := OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = a.Close() }()
-	a.eventsRequired.Store(false)
-	if _, err := a.BindChannel(ctx, "web", "browser", "local", true, 0); err != nil {
-		t.Fatal(err)
-	}
-	carrier := filepath.Join(t.TempDir(), "steward")
-	buildTestBinary(t, "../../cmd/steward", carrier)
-	var host rsi.Host
-	var server *web.Server
-	reads := 0
-	bind := func() {
-		host = a.Plugins()
-		host.Catalog.Launcher = carrier
-		a.connectedApps.Changed = nil
-		server = &web.Server{Config: web.Config{TokenRef: "credential:sidebar-owner"}, Core: a, Secrets: secrets, Apps: a.connectedApps, Interface: func(c context.Context, ref, locale string) (web.AppInterfacePolicy, error) {
-			reads++
-			return a.appsInterfaceWithHost(c, host, ref, locale)
-		}}
-	}
-	bind()
-	seed := func() {
-		t.Helper()
-		state, err := a.store.LoadApps(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state.UserID = "owner"
-		state.Connections = []connectedapps.Connection{{ID: "keeper", Toolkit: "gmail", Name: "Gmail", Alias: "work", AccountID: "ca_keeper", Status: "active"}, {ID: "closing", Toolkit: "gmail", Name: "Gmail", Alias: "public", Public: true, Status: "active"}}
-		if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
-			t.Fatal(err)
-		}
-	}
-	seed()
-	get := func(path, ref string) *httptest.ResponseRecorder {
-		if ref != "" {
-			path += "?interface_revision=" + url.QueryEscape(ref)
-		}
-		r := httptest.NewRequest("GET", "http://127.0.0.1:8080"+path, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		server.ServeHTTP(w, r)
-		return w
-	}
-	post := func(ref string, jsonReply bool) *httptest.ResponseRecorder {
-		form := url.Values{"action": {"disconnect"}, "connection": {"closing"}, "interface_revision": {ref}}
-		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/apps/configure", strings.NewReader(form.Encode()))
-		r.Header.Set("Authorization", "Bearer "+token)
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if jsonReply {
-			r.Header.Set("Accept", "application/json")
-		}
-		w := httptest.NewRecorder()
-		server.ServeHTTP(w, r)
-		return w
-	}
+	fixture := newAppsPresentationFixture(t, ctx, "sidebar")
 	orderHTML := func(body string, nameFirst bool) {
 		t.Helper()
 		start := strings.Index(body, `class="section-navigation apps-connections"`)
@@ -102,53 +31,56 @@ func TestAppsSidebarViewActualVersionsRefsColdFrozenEffectsAndReceipts(t *testin
 	}
 	order := func(ref string, nameFirst bool) {
 		t.Helper()
-		before := reads
-		w := get("/settings/apps", ref)
-		if w.Code != 200 || reads != before+1 {
-			t.Fatal("sidebar unavailable/reselected", w.Code, reads, before, w.Body.String())
+		before := fixture.reads
+		w := fixture.get("/settings/apps", ref)
+		if w.Code != 200 || fixture.reads != before+1 {
+			t.Fatal("sidebar unavailable/reselected", w.Code, fixture.reads, before, w.Body.String())
 		}
 		orderHTML(w.Body.String(), nameFirst)
 	}
 	order("", false)
-	old, oldPolicy := prepareInterface(t, ctx, host, "0.6.0")
-	activateInterface(t, ctx, host, "", old, oldPolicy, "sidebar-original-three-services")
+	old, oldPolicy := prepareInterface(t, ctx, fixture.host, "0.6.0")
+	activateInterface(t, ctx, fixture.host, "", old, oldPolicy, "sidebar-original-three-services")
 	order("", false)
-	_, profile, composition, card, sidebar, _, err := a.store.AppsInterfaceSelection(ctx)
+	_, profile, composition, card, sidebar, _, err := fixture.app.store.AppsInterfaceSelection(ctx)
 	if err != nil || !profile || !composition || !card || sidebar {
 		t.Fatal("pre-sidebar fixture boundary", profile, composition, card, sidebar, err)
 	}
-	captured, err := a.appsInterfaceWithHost(ctx, host, "", "en")
+	captured, err := fixture.app.appsInterfaceWithHost(ctx, fixture.host, "", "en")
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, firstPolicy := prepareInterface(t, ctx, host, "1.0.0")
-	activateInterface(t, ctx, host, old, first, firstPolicy, "sidebar-first")
+	first, firstPolicy := prepareInterface(t, ctx, fixture.host, "1.0.0")
+	activateInterface(t, ctx, fixture.host, old, first, firstPolicy, "sidebar-first")
 	order("", false)
-	second, secondPolicy := prepareInterface(t, ctx, host, "1.5.0")
-	activateInterface(t, ctx, host, first, second, secondPolicy, "sidebar-actual-resource-variant")
+	second, secondPolicy := prepareInterface(t, ctx, fixture.host, "1.5.0")
+	activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "sidebar-actual-resource-variant")
 	order("", true)
 	order(first, false)
 	order(old, false)
-	reader := server.Interface
-	server.Interface = func(context.Context, string, string) (web.AppInterfacePolicy, error) { reads++; return captured, nil }
+	reader := fixture.server.Interface
+	fixture.server.Interface = func(context.Context, string, string) (web.AppInterfacePolicy, error) {
+		fixture.reads++
+		return captured, nil
+	}
 	order("", false)
-	server.Interface = reader
+	fixture.server.Interface = reader
 	for i, jsonReply := range []bool{true, false} {
 		if i > 0 {
-			activateInterface(t, ctx, host, first, second, secondPolicy, "sidebar-before-native-effect")
+			activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "sidebar-before-native-effect")
 		}
-		seed()
-		spy := &accountCloseStore{Store: a.store, afterSave: func(n int) {
+		fixture.seed(ctx)
+		spy := &accountCloseStore{Store: fixture.app.store, afterSave: func(n int) {
 			if n == 1 {
-				activateInterface(t, ctx, host, second, first, firstPolicy, "sidebar-mid-effect-"+map[bool]string{true: "json", false: "native"}[jsonReply])
+				activateInterface(t, ctx, fixture.host, second, first, firstPolicy, "sidebar-mid-effect-"+map[bool]string{true: "json", false: "native"}[jsonReply])
 			}
 		}}
-		a.connectedApps.Store = spy
-		before := reads
-		w := post(second, jsonReply)
-		after, err := a.store.LoadApps(ctx)
-		if w.Code != 200 || reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
-			t.Fatal("accepted original close lost/reselected/repeated", w.Code, reads, before, spy.saves, after, err, w.Body.String())
+		fixture.app.connectedApps.Store = spy
+		before := fixture.reads
+		w := fixture.post(second, jsonReply)
+		after, err := fixture.app.store.LoadApps(ctx)
+		if w.Code != 200 || fixture.reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
+			t.Fatal("accepted original close lost/reselected/repeated", w.Code, fixture.reads, before, spy.saves, after, err, w.Body.String())
 		}
 		body := w.Body.String()
 		if jsonReply {
@@ -162,48 +94,40 @@ func TestAppsSidebarViewActualVersionsRefsColdFrozenEffectsAndReceipts(t *testin
 			body = reply["sidebar_html"]
 		}
 		orderHTML(body, true)
-		a.connectedApps.Store = a.store
+		fixture.app.connectedApps.Store = fixture.app.store
 		order("", false)
 	}
-	activateInterface(t, ctx, host, first, second, secondPolicy, "sidebar-cold-baseline")
-	if err := a.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a, err = OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.eventsRequired.Store(false)
-	bind()
+	activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "sidebar-cold-baseline")
+	fixture.reopen(ctx)
 	order("", true)
 	order(old, false)
-	activateInterface(t, ctx, host, second, first, firstPolicy, "sidebar-rollback")
+	activateInterface(t, ctx, fixture.host, second, first, firstPolicy, "sidebar-rollback")
 	order("", false)
 	current := first
 	for _, version := range []string{"3.0.0", "3.1.0"} {
-		bad, policy := prepareInterface(t, ctx, host, version)
-		activateInterface(t, ctx, host, current, bad, policy, "sidebar-invalid-"+version)
+		bad, policy := prepareInterface(t, ctx, fixture.host, version)
+		activateInterface(t, ctx, fixture.host, current, bad, policy, "sidebar-invalid-"+version)
 		current = bad
-		seed()
-		if w := get("/settings/apps", ""); w.Code != 503 {
+		fixture.seed(ctx)
+		if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 			t.Fatal("bad sidebar silently restored native", version, w.Code)
 		}
-		if w := get("/api/apps/detail?app=gmail", ""); w.Code != 200 {
+		if w := fixture.get("/api/apps/detail?app=gmail", ""); w.Code != 200 {
 			t.Fatal("sidebar vetoed nonconsumer account detail", version, w.Code, w.Body.String())
 		}
-		if w := get("/settings/apps/service", ""); w.Code != 200 {
+		if w := fixture.get("/settings/apps/service", ""); w.Code != 200 {
 			t.Fatal("sidebar vetoed nonconsumer service", version, w.Code)
 		}
 		for _, jsonReply := range []bool{true, false} {
-			seed()
-			spy := &accountCloseStore{Store: a.store}
-			a.connectedApps.Store = spy
-			before := reads
-			w := post("", jsonReply)
-			a.connectedApps.Store = a.store
-			after, err := a.store.LoadApps(ctx)
-			if w.Code != 200 || reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
-				t.Fatal("optional sidebar hid/replayed accepted close", version, jsonReply, w.Code, reads, before, spy.saves, after, err)
+			fixture.seed(ctx)
+			spy := &accountCloseStore{Store: fixture.app.store}
+			fixture.app.connectedApps.Store = spy
+			before := fixture.reads
+			w := fixture.post("", jsonReply)
+			fixture.app.connectedApps.Store = fixture.app.store
+			after, err := fixture.app.store.LoadApps(ctx)
+			if w.Code != 200 || fixture.reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
+				t.Fatal("optional sidebar hid/replayed accepted close", version, jsonReply, w.Code, fixture.reads, before, spy.saves, after, err)
 			}
 			if jsonReply {
 				var reply map[string]string
@@ -217,37 +141,29 @@ func TestAppsSidebarViewActualVersionsRefsColdFrozenEffectsAndReceipts(t *testin
 		order(first, false)
 		order(old, false)
 	}
-	activateInterface(t, ctx, host, current, old, oldPolicy, "sidebar-current-missing")
-	if w := get("/settings/apps", ""); w.Code != 503 {
+	activateInterface(t, ctx, fixture.host, current, old, oldPolicy, "sidebar-current-missing")
+	if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 		t.Fatal("current pre-sidebar graph silently restored native", w.Code)
 	}
 	order(old, false)
-	activateInterface(t, ctx, host, old, second, secondPolicy, "sidebar-before-quarantine")
-	if err := host.Store.Quarantine(ctx, second); err != nil {
+	activateInterface(t, ctx, fixture.host, old, second, secondPolicy, "sidebar-before-quarantine")
+	if err := fixture.host.Store.Quarantine(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if w := get("/settings/apps", second); w.Code != 503 {
+	if w := fixture.get("/settings/apps", second); w.Code != 503 {
 		t.Fatal("retained sidebar bypassed quarantine", w.Code)
 	}
 	order(first, false)
-	if _, err := host.Store.Deactivate(ctx, "sidebar-stop", second); err != nil {
+	if _, err := fixture.host.Store.Deactivate(ctx, "sidebar-stop", second); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a, err = OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.eventsRequired.Store(false)
-	bind()
-	if w := get("/settings/apps", ""); w.Code != 503 {
+	fixture.reopen(ctx)
+	if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 		t.Fatal("cold stop restored native", w.Code)
 	}
 	order(first, false)
 	order(old, false)
-	_, profile, composition, card, sidebar, _, err = a.store.AppsInterfaceSelection(ctx)
+	_, profile, composition, card, sidebar, _, err = fixture.app.store.AppsInterfaceSelection(ctx)
 	if err != nil || !profile || !composition || !card || !sidebar {
 		t.Fatal("four durable boundaries lost", profile, composition, card, sidebar, err)
 	}

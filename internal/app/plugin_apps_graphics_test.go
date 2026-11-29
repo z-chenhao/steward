@@ -3,91 +3,18 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"github.com/z-chenhao/assistant/internal/config"
-	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/interaction/web"
-	"github.com/z-chenhao/assistant/internal/llm/memory"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
-	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	cfg, err := config.Load("", func(k string) (string, bool) { return root, k == "STEWARD_DATA_ROOT" })
-	if err != nil {
-		t.Fatal(err)
-	}
-	secrets := memory.New()
-	const token = "synthetic-graphics-owner-atleast24"
-	if err := secrets.Put(ctx, "credential:graphics-owner", []byte(token)); err != nil {
-		t.Fatal(err)
-	}
-	a, err := OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = a.Close() }()
-	a.eventsRequired.Store(false)
-	if _, err := a.BindChannel(ctx, "web", "browser", "local", true, 0); err != nil {
-		t.Fatal(err)
-	}
-	carrier := filepath.Join(t.TempDir(), "steward")
-	buildTestBinary(t, "../../cmd/steward", carrier)
-	var host rsi.Host
-	var server *web.Server
-	reads := 0
-	bind := func() {
-		host = a.Plugins()
-		host.Catalog.Launcher = carrier
-		a.connectedApps.Changed = nil
-		server = &web.Server{Config: web.Config{TokenRef: "credential:graphics-owner"}, Core: a, Secrets: secrets, Apps: a.connectedApps, Interface: func(c context.Context, ref, locale string) (web.AppInterfacePolicy, error) {
-			reads++
-			return a.appsInterfaceWithHost(c, host, ref, locale)
-		}}
-	}
-	bind()
-	seed := func() {
-		t.Helper()
-		state, err := a.store.LoadApps(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state.UserID = "owner"
-		state.Connections = []connectedapps.Connection{{ID: "keeper", Toolkit: "gmail", Name: "Gmail", Alias: "work", AccountID: "ca_keeper", Status: "active"}, {ID: "closing", Toolkit: "gmail", Name: "Gmail", Alias: "public", Public: true, Status: "active"}}
-		if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
-			t.Fatal(err)
-		}
-	}
-	seed()
-	get := func(path, ref string) *httptest.ResponseRecorder {
-		if ref != "" {
-			path += "?interface_revision=" + url.QueryEscape(ref)
-		}
-		r := httptest.NewRequest("GET", "http://127.0.0.1:8080"+path, nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		server.ServeHTTP(w, r)
-		return w
-	}
-	post := func(ref string, jsonReply bool) *httptest.ResponseRecorder {
-		form := url.Values{"action": {"disconnect"}, "connection": {"closing"}, "interface_revision": {ref}}
-		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/apps/configure", strings.NewReader(form.Encode()))
-		r.Header.Set("Authorization", "Bearer "+token)
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if jsonReply {
-			r.Header.Set("Accept", "application/json")
-		}
-		w := httptest.NewRecorder()
-		server.ServeHTTP(w, r)
-		return w
-	}
+	fixture := newAppsPresentationFixture(t, ctx, "graphics")
 	orderHTML := func(body string, variant bool) {
 		t.Helper()
 		if !strings.Contains(body, `class="section-navigation apps-connections"`) {
@@ -102,19 +29,19 @@ func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T
 	}
 	order := func(ref string, variant bool) {
 		t.Helper()
-		before := reads
-		w := get("/settings/apps", ref)
-		if w.Code != 200 || reads != before+1 {
-			t.Fatal("sidebar unavailable/reselected", w.Code, reads, before, w.Body.String())
+		before := fixture.reads
+		w := fixture.get("/settings/apps", ref)
+		if w.Code != 200 || fixture.reads != before+1 {
+			t.Fatal("sidebar unavailable/reselected", w.Code, fixture.reads, before, w.Body.String())
 		}
 		if strings.Contains(w.Body.String(), `data-plugin-more="v1.8"`) != variant {
 			t.Fatal("card markup resource not consumed", variant, w.Body.String())
 		}
 		orderHTML(w.Body.String(), variant)
 		r := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/apps/detail?app=gmail&interface_revision="+url.QueryEscape(ref), nil)
-		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Authorization", "Bearer "+fixture.token)
 		detail := httptest.NewRecorder()
-		server.ServeHTTP(detail, r)
+		fixture.server.ServeHTTP(detail, r)
 		if detail.Code != 200 {
 			t.Fatal("graphic detail consumer unavailable", detail.Code, detail.Body.String())
 		}
@@ -123,45 +50,48 @@ func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T
 		}
 	}
 	order("", false)
-	old, oldPolicy := prepareInterface(t, ctx, host, "0.4.0")
-	activateInterface(t, ctx, host, "", old, oldPolicy, "graphics-original-three-services")
+	old, oldPolicy := prepareInterface(t, ctx, fixture.host, "0.4.0")
+	activateInterface(t, ctx, fixture.host, "", old, oldPolicy, "graphics-original-three-services")
 	order("", false)
-	_, profile, composition, card, sidebar, markup, err := a.store.AppsInterfaceSelection(ctx)
+	_, profile, composition, card, sidebar, markup, err := fixture.app.store.AppsInterfaceSelection(ctx)
 	if err != nil || !profile || !composition || !card || !sidebar || markup != 1 {
 		t.Fatal("pre-sidebar fixture boundary", profile, composition, card, sidebar, err)
 	}
-	captured, err := a.appsInterfaceWithHost(ctx, host, "", "en")
+	captured, err := fixture.app.appsInterfaceWithHost(ctx, fixture.host, "", "en")
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, firstPolicy := prepareInterface(t, ctx, host, "1.0.0")
-	activateInterface(t, ctx, host, old, first, firstPolicy, "graphics-first")
+	first, firstPolicy := prepareInterface(t, ctx, fixture.host, "1.0.0")
+	activateInterface(t, ctx, fixture.host, old, first, firstPolicy, "graphics-first")
 	order("", false)
-	second, secondPolicy := prepareInterface(t, ctx, host, "1.8.0")
-	activateInterface(t, ctx, host, first, second, secondPolicy, "graphics-actual-resource-variant")
+	second, secondPolicy := prepareInterface(t, ctx, fixture.host, "1.8.0")
+	activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "graphics-actual-resource-variant")
 	order("", true)
 	order(first, false)
 	order(old, false)
-	reader := server.Interface
-	server.Interface = func(context.Context, string, string) (web.AppInterfacePolicy, error) { reads++; return captured, nil }
+	reader := fixture.server.Interface
+	fixture.server.Interface = func(context.Context, string, string) (web.AppInterfacePolicy, error) {
+		fixture.reads++
+		return captured, nil
+	}
 	order("", false)
-	server.Interface = reader
+	fixture.server.Interface = reader
 	for i, jsonReply := range []bool{true, false} {
 		if i > 0 {
-			activateInterface(t, ctx, host, first, second, secondPolicy, "graphics-before-native-effect")
+			activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "graphics-before-native-effect")
 		}
-		seed()
-		spy := &accountCloseStore{Store: a.store, afterSave: func(n int) {
+		fixture.seed(ctx)
+		spy := &accountCloseStore{Store: fixture.app.store, afterSave: func(n int) {
 			if n == 1 {
-				activateInterface(t, ctx, host, second, first, firstPolicy, "graphics-mid-effect-"+map[bool]string{true: "json", false: "native"}[jsonReply])
+				activateInterface(t, ctx, fixture.host, second, first, firstPolicy, "graphics-mid-effect-"+map[bool]string{true: "json", false: "native"}[jsonReply])
 			}
 		}}
-		a.connectedApps.Store = spy
-		before := reads
-		w := post(second, jsonReply)
-		after, err := a.store.LoadApps(ctx)
-		if w.Code != 200 || reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
-			t.Fatal("accepted original close lost/reselected/repeated", w.Code, reads, before, spy.saves, after, err, w.Body.String())
+		fixture.app.connectedApps.Store = spy
+		before := fixture.reads
+		w := fixture.post(second, jsonReply)
+		after, err := fixture.app.store.LoadApps(ctx)
+		if w.Code != 200 || fixture.reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
+			t.Fatal("accepted original close lost/reselected/repeated", w.Code, fixture.reads, before, spy.saves, after, err, w.Body.String())
 		}
 		body := w.Body.String()
 		if jsonReply {
@@ -175,35 +105,27 @@ func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T
 			body = reply["sidebar_html"]
 		}
 		orderHTML(body, true)
-		a.connectedApps.Store = a.store
+		fixture.app.connectedApps.Store = fixture.app.store
 		order("", false)
 	}
-	activateInterface(t, ctx, host, first, second, secondPolicy, "graphics-cold-baseline")
-	if err := a.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a, err = OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.eventsRequired.Store(false)
-	bind()
+	activateInterface(t, ctx, fixture.host, first, second, secondPolicy, "graphics-cold-baseline")
+	fixture.reopen(ctx)
 	order("", true)
 	order(old, false)
-	activateInterface(t, ctx, host, second, first, firstPolicy, "graphics-rollback")
+	activateInterface(t, ctx, fixture.host, second, first, firstPolicy, "graphics-rollback")
 	order("", false)
 	current := first
 	for _, version := range []string{"4.0.0", "4.2.0"} {
-		bad, policy := prepareInterface(t, ctx, host, version)
-		activateInterface(t, ctx, host, current, bad, policy, "graphics-invalid-"+version)
+		bad, policy := prepareInterface(t, ctx, fixture.host, version)
+		activateInterface(t, ctx, fixture.host, current, bad, policy, "graphics-invalid-"+version)
 		current = bad
 		if version == "4.2.0" {
-			c, err := readAppsViewContribution(ctx, host, bad, contract.MarkupInterface, contract.MarkupResource)
+			c, err := readAppsViewContribution(ctx, fixture.host, bad, contract.MarkupInterface, contract.MarkupResource)
 			var m contract.Markup
 			if err != nil || !c.Provided || rsiplugin.DecodeResult(c.Output, &m) != nil || rsiplugin.FileDigest([]byte(m.Source)) != c.Digest {
 				t.Fatal("actual healthy /1 contribution not available", c, err)
 			}
-			base, err := a.appsInterfaceWithHost(ctx, host, old, "en")
+			base, err := fixture.app.appsInterfaceWithHost(ctx, fixture.host, old, "en")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,26 +133,26 @@ func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T
 				t.Fatal("declared /1 was not independently healthy", err)
 			}
 		}
-		seed()
-		if w := get("/settings/apps", ""); w.Code != 503 {
+		fixture.seed(ctx)
+		if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 			t.Fatal("bad sidebar silently restored native", version, w.Code)
 		}
-		if w := get("/api/apps/detail?app=gmail", ""); w.Code != 503 {
+		if w := fixture.get("/api/apps/detail?app=gmail", ""); w.Code != 503 {
 			t.Fatal("bad graphics silently restored native detail", version, w.Code, w.Body.String())
 		}
-		if w := get("/settings/apps/service", ""); w.Code != 200 {
+		if w := fixture.get("/settings/apps/service", ""); w.Code != 200 {
 			t.Fatal("sidebar vetoed nonconsumer service", version, w.Code)
 		}
 		for _, jsonReply := range []bool{true, false} {
-			seed()
-			spy := &accountCloseStore{Store: a.store}
-			a.connectedApps.Store = spy
-			before := reads
-			w := post("", jsonReply)
-			a.connectedApps.Store = a.store
-			after, err := a.store.LoadApps(ctx)
-			if w.Code != 200 || reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
-				t.Fatal("optional sidebar hid/replayed accepted close", version, jsonReply, w.Code, reads, before, spy.saves, after, err)
+			fixture.seed(ctx)
+			spy := &accountCloseStore{Store: fixture.app.store}
+			fixture.app.connectedApps.Store = spy
+			before := fixture.reads
+			w := fixture.post("", jsonReply)
+			fixture.app.connectedApps.Store = fixture.app.store
+			after, err := fixture.app.store.LoadApps(ctx)
+			if w.Code != 200 || fixture.reads != before+1 || spy.saves != 2 || err != nil || after.Connections[1].Status != "disconnected" || !after.Connections[1].RevocationConfirmed {
+				t.Fatal("optional sidebar hid/replayed accepted close", version, jsonReply, w.Code, fixture.reads, before, spy.saves, after, err)
 			}
 			if jsonReply {
 				var reply map[string]string
@@ -243,76 +165,68 @@ func TestAppsGraphicsActualVersionsRefsColdFrozenEffectsAndReceipts(t *testing.T
 		}
 		// The native response still consumes its selected header graphic even
 		// after disconnect removes the final managed sidebar row.
-		seed()
-		only, err := a.store.LoadApps(ctx)
+		fixture.seed(ctx)
+		only, err := fixture.app.store.LoadApps(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		only.Connections = only.Connections[1:]
-		if err := a.store.SaveApps(ctx, only, only.Revision); err != nil {
+		if err := fixture.app.store.SaveApps(ctx, only, only.Revision); err != nil {
 			t.Fatal(err)
 		}
-		spy := &accountCloseStore{Store: a.store}
-		a.connectedApps.Store = spy
-		before := reads
-		native := post("", false)
-		a.connectedApps.Store = a.store
-		if native.Code != 200 || reads != before+1 || spy.saves != 2 || !strings.Contains(native.Body.String(), "The account action was accepted.") {
-			t.Fatal("empty sidebar hid selected graphic failure/accepted receipt", version, native.Code, reads, before, spy.saves, native.Body.String())
+		spy := &accountCloseStore{Store: fixture.app.store}
+		fixture.app.connectedApps.Store = spy
+		before := fixture.reads
+		native := fixture.post("", false)
+		fixture.app.connectedApps.Store = fixture.app.store
+		if native.Code != 200 || fixture.reads != before+1 || spy.saves != 2 || !strings.Contains(native.Body.String(), "The account action was accepted.") {
+			t.Fatal("empty sidebar hid selected graphic failure/accepted receipt", version, native.Code, fixture.reads, before, spy.saves, native.Body.String())
 		}
-		closed, err := a.store.LoadApps(ctx)
+		closed, err := fixture.app.store.LoadApps(ctx)
 		if err != nil || len(closed.Connections) != 1 || closed.Connections[0].Status != "disconnected" || !closed.Connections[0].RevocationConfirmed {
 			t.Fatal("last connection outcome lost", closed, err)
 		}
 		// Begin independent retained-reference cases after verifying the actual effect.
-		seed()
+		fixture.seed(ctx)
 		order(first, false)
 		order(old, false)
 	}
-	activateInterface(t, ctx, host, current, old, oldPolicy, "graphics-current-v1-rollback")
-	if _, _, _, _, _, history, err := a.store.AppsInterfaceSelection(ctx); err != nil || history != 2 {
+	activateInterface(t, ctx, fixture.host, current, old, oldPolicy, "graphics-current-v1-rollback")
+	if _, _, _, _, _, history, err := fixture.app.store.AppsInterfaceSelection(ctx); err != nil || history != 2 {
 		t.Fatal("highest graphic boundary lost", history, err)
 	}
 	// A declared actual /1 rollback remains valid after /2,without changing its semantics.
 	order("", false)
 
-	missing, missingPolicy := prepareInterface(t, ctx, host, "0.5.0")
-	activateInterface(t, ctx, host, old, missing, missingPolicy, "graphics-current-missing")
-	if w := get("/settings/apps", ""); w.Code != 503 {
+	missing, missingPolicy := prepareInterface(t, ctx, fixture.host, "0.5.0")
+	activateInterface(t, ctx, fixture.host, old, missing, missingPolicy, "graphics-current-missing")
+	if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 		t.Fatal("current missing graphic restored native", w.Code)
 	}
-	if w := get("/api/apps/detail?app=gmail", ""); w.Code != 503 {
+	if w := fixture.get("/api/apps/detail?app=gmail", ""); w.Code != 503 {
 		t.Fatal("missing graphic detail restored native", w.Code)
 	}
 	order(missing, false)
 
 	order(old, false)
-	activateInterface(t, ctx, host, missing, second, secondPolicy, "graphics-before-quarantine")
-	if err := host.Store.Quarantine(ctx, second); err != nil {
+	activateInterface(t, ctx, fixture.host, missing, second, secondPolicy, "graphics-before-quarantine")
+	if err := fixture.host.Store.Quarantine(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if w := get("/settings/apps", second); w.Code != 503 {
+	if w := fixture.get("/settings/apps", second); w.Code != 503 {
 		t.Fatal("retained sidebar bypassed quarantine", w.Code)
 	}
 	order(first, false)
-	if _, err := host.Store.Deactivate(ctx, "graphics-stop", second); err != nil {
+	if _, err := fixture.host.Store.Deactivate(ctx, "graphics-stop", second); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a, err = OpenRuntimeWithSecrets(ctx, cfg, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.eventsRequired.Store(false)
-	bind()
-	if w := get("/settings/apps", ""); w.Code != 503 {
+	fixture.reopen(ctx)
+	if w := fixture.get("/settings/apps", ""); w.Code != 503 {
 		t.Fatal("cold stop restored native", w.Code)
 	}
 	order(first, false)
 	order(old, false)
-	_, profile, composition, card, sidebar, markup, err = a.store.AppsInterfaceSelection(ctx)
+	_, profile, composition, card, sidebar, markup, err = fixture.app.store.AppsInterfaceSelection(ctx)
 	if err != nil || !profile || !composition || !card || !sidebar || markup == 0 {
 		t.Fatal("four durable boundaries lost", profile, composition, card, sidebar, err)
 	}

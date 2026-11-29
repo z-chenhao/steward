@@ -9,7 +9,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -18,6 +17,7 @@ from fixture_pool import run as run_process, run_cases
 from event_broker import Broker
 from feishu_sandbox import Sandbox
 from provider_endpoint import Endpoint
+from ui_plugin_fixture import activate_ui_variant, prepare_ui_variant
 from verify_channels import ChannelHarness, require
 
 from verify_ui_plan_plugins import read_published_view, read_deactivated_view
@@ -46,26 +46,12 @@ class TableEndpoint(Endpoint):
   self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush()
 
 def prepare(h,binary,folder,version="1.28.0"):
- folder.mkdir(parents=True,exist_ok=True)
- package=folder/'ui-package';shutil.copytree(binary.parent/'plugins/intelligent-ui',package)
- original=ROOT/'internal/plugin/intelligentui/plugin.go';code=original.read_text();changed=code.replace('Version: "1.27.0"','Version: "'+version+'"',1)
- require(changed!=code and ('Version: "'+version+'"') in changed,'experimental fixture boundary changed')
- replacement=folder/'plugin.go';replacement.write_text(changed);overlay=folder/'overlay.json';replacements={str(original):str(replacement)}
+ overlays={}
  if version=='1.28.0':
-  table_source=ROOT/'internal/plugin/intelligentui/table_view.go';table_code=table_source.read_text();variant=table_code.replace('facts, err := json.Marshal(props)', 'display := props\n display.Title = \"Table v124: \" + props.Title\n facts, err := json.Marshal(display)',1).replace('}{props, base64.StdEncoding.EncodeToString(facts)}','}{display, base64.StdEncoding.EncodeToString(facts)}',1);require(variant!=table_code,'Table variant template not changed');table_replacement=folder/'table_view.go';table_replacement.write_text(variant);replacements[str(table_source)]=str(table_replacement)
- overlay.write_text(json.dumps(dict(Replace=replacements)))
- run_process(['go','build','-trimpath','-overlay',str(overlay),'-o',str(package/'plugin'),'./cmd/plugins/intelligent-ui'],cwd=ROOT,check=True,capture_output=True,text=True,timeout=90)
- manifest=json.loads((package/'steward.plugin.json').read_text());manifest['version']=version
- require(any(service['contract']==CONTRACT for service in manifest['provides']),'default package missing Table service');(package/'steward.plugin.json').write_text(json.dumps(manifest))
- h.command('plugin','seal',str(package));installed=h.command('plugin','install',str(package))
- with closing(sqlite3.connect(h.root/'data/state.db')) as db,db:
-  db.execute('BEGIN');baseline=db.execute('SELECT active_graph FROM rsi_control WHERE singleton=1').fetchone()[0]
-  graph=json.loads(db.execute('SELECT graph_json FROM rsi_graph WHERE revision=?',(baseline,)).fetchone()[0])
-  policy=json.loads(db.execute('SELECT policy_json FROM rsi_policy ORDER BY rowid DESC LIMIT 1').fetchone()[0])
- binding=next(b for b in graph['bindings'] if b['instance_id']=='intelligent-ui');binding['package_digest']=installed['digest']
- target=h.command('plugin','prepare',text=json.dumps(graph))['revision'];policy['id']='table-full-app-owner-'+version
- if CONTRACT not in policy['allowed_contracts']:policy['allowed_contracts'].append(CONTRACT)
- policy['cases']=[c for c in policy['cases'] if c['contract']!=CONTRACT]
+  table_source=ROOT/'internal/plugin/intelligentui/table_view.go';table_code=table_source.read_text();variant=table_code.replace('facts, err := json.Marshal(props)', 'display := props\n display.Title = \"Table v124: \" + props.Title\n facts, err := json.Marshal(display)',1).replace('}{props, base64.StdEncoding.EncodeToString(facts)}','}{display, base64.StdEncoding.EncodeToString(facts)}',1);require(variant!=table_code,'Table variant template not changed')
+  overlays['table_view.go']=variant
+ baseline,target,policy,digest=prepare_ui_variant(h,binary,folder,version,overlays,contract=CONTRACT)
+ policy['id']='table-full-app-owner-'+version
  oracle=json.loads((ROOT/'internal/rsi/builtin/ui-table-original.json').read_text())
  if version=='1.28.0':
   for view in oracle['expected']['views']:
@@ -76,9 +62,8 @@ def prepare(h,binary,folder,version="1.28.0"):
  policy['cases'].append(dict(instance_id='intelligent-ui',contract=CONTRACT,input={},inputs=[dict(id='ui-tables',data=list(json.dumps(oracle['facts']).encode()))],expected=oracle['expected']))
  # InputData.Data is Go []byte on the owner CLI wire, encoded as base64.
  policy['cases'][-1]['inputs'][0]['data']=base64.b64encode(bytes(policy['cases'][-1]['inputs'][0]['data'])).decode()
- h.command('plugin','policy',text=json.dumps(policy));candidate='table-full-app-'+version;h.command('plugin','propose',text=json.dumps(dict(candidate_id=candidate,baseline=baseline,target=target,policy_id=policy['id'],goal='Verify managed Table in actual App.')))
- decision=h.command('plugin','verify',candidate,timeout=90);h.command('plugin','activate',text=json.dumps(dict(operation_id=candidate,expected_graph_revision=baseline,target_graph_revision=target,decision_ref=decision['decision_ref'])),timeout=60)
- return target,installed['digest']
+ activate_ui_variant(h,baseline,target,policy,'table-full-app-'+version,'Verify managed Table in actual App.')
+ return target,digest
 
 def run(binary,evidence):
  evidence.parent.mkdir(parents=True,exist_ok=True)
