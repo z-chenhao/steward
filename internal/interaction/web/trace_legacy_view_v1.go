@@ -1,9 +1,11 @@
 package web
 
 import (
-	"github.com/z-chenhao/assistant/internal/observability"
 	"strings"
 	"time"
+
+	"github.com/z-chenhao/assistant/internal/observability"
+	"github.com/z-chenhao/assistant/internal/observability/timingv1"
 )
 
 // Historical Trace1.0.1 and explicit never-managed direct readers only.
@@ -264,39 +266,12 @@ func legacyTraceGenerationOutputRateV1(tree observability.ObservationTree) *floa
 	if tree.Generation == nil || tree.Generation.Metrics.KnownUsage == 0 || tree.Selected.Status != "completed" {
 		return nil
 	}
-	starts := map[string]int64{}
-	first := map[string]int64{}
-	terminal := map[string]int64{}
-	for _, m := range tree.ProviderTimings {
-		if m.Phase == "started" {
-			starts[m.Attempt] = m.At
+	return timingv1.OutputRate(tree.ProviderTimings, tree.Generation.Metrics.Output, func(mark observability.ProviderTiming) timingv1.Mark {
+		return timingv1.Mark{
+			Attempt: mark.Attempt, Phase: mark.Phase, At: mark.At,
+			FirstOutput: mark.Phase == "first_text" || mark.Phase == "first_tool_call",
 		}
-	}
-	for _, m := range tree.ProviderTimings {
-		at, ok := starts[m.Attempt]
-		if !ok || m.At < at {
-			continue
-		}
-		if m.Phase == "first_text" || m.Phase == "first_tool_call" {
-			if first[m.Attempt] == 0 || m.At < first[m.Attempt] {
-				first[m.Attempt] = m.At
-			}
-		}
-		if m.Phase == "stream_terminal" {
-			terminal[m.Attempt] = m.At
-		}
-	}
-	var last int64
-	var rate *float64
-	for attempt, end := range terminal {
-		begin := first[attempt]
-		if begin > 0 && end > begin && end > last {
-			v := float64(tree.Generation.Metrics.Output) * 1e6 / float64(end-begin)
-			rate = &v
-			last = end
-		}
-	}
-	return rate
+	})
 }
 
 func legacyTraceTimingV1(tree observability.ObservationTree, presentation *observability.TracePresentation) (ttft *int64, first *int64) {
