@@ -7,7 +7,6 @@ type Widget uidocv1.Document
 type nativeProps = uidocv1.NativeProps
 type FormProps = uidocv1.FormProps
 type FormField = uidocv1.FormField
-type LineProps = uidocv1.LineProps
 
 func ParseWidget(raw string) (Widget, bool) {
 	document, ok := uidocv1.Parse(raw)

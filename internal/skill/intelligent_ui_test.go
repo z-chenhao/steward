@@ -31,6 +31,10 @@ func TestBuiltinIntelligentUISkillIsVersioned(t *testing.T) {
 	if json.Unmarshal([]byte(result.Text), &entries) != nil || len(entries) != 1 || entries[0].Name != "intelligent_ui" || strings.Contains(result.Text, `"scope"`) || strings.Contains(result.Text, `"version"`) || strings.HasPrefix(entries[0].Description, "Main:") {
 		t.Fatal(result)
 	}
+	var frozen []Summary
+	if json.Unmarshal([]byte(list.Spec.PromptContext[0].Text), &frozen) != nil || len(frozen) != 1 || frozen[0].Version != "e8e9fd17dedad9436adf3ac168a384082cb41413a5cc1f3e144c09919684fa8b" {
+		t.Fatal("the historical Skill bundle changed", frozen)
+	}
 	for _, path := range []string{"SKILL.md", "references/design.md"} {
 		args, _ := json.Marshal(map[string]string{"name": "intelligent_ui", "path": path})
 		result = view.Execute(context.Background(), string(args))

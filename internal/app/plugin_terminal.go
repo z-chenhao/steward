@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/plugin/terminalinterface/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 // A terminal session freezes its display/choice owner once. Only bounded facts
@@ -42,12 +41,8 @@ func (a *App) terminalInterfaceReader(host func() rsi.Host) func(context.Context
 		if err != nil {
 			return contract.Result{}, true, err
 		}
-		raw, err := host().ReadService(ctx, revision, contract.Service, data, nil)
+		out, err := readPluginProjection[contract.Result](ctx, host(), revision, contract.Service, data, nil)
 		if err != nil {
-			return contract.Result{}, true, err
-		}
-		var out contract.Result
-		if err = rsiplugin.DecodeResult(raw, &out); err != nil {
 			return contract.Result{}, true, err
 		}
 		return out, true, nil

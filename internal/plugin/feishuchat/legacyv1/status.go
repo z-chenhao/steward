@@ -1,6 +1,4 @@
-// Package legacyv1 serves only explicit installations/embeddings which never
-// activated Feishu presentation. Delete when those consumers retire; an active
-// or stopped managed selection cannot invoke this interpreter.
+// Package legacyv1 contains the original Feishu card and status projections.
 package legacyv1
 
 import "github.com/z-chenhao/assistant/internal/plugin/feishuchat/contract"

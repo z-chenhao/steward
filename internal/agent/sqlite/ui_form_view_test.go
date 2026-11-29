@@ -51,14 +51,14 @@ func TestUIFormViewAcceptanceBindsOriginalFieldsWithoutFixingDisplayPolicy(t *te
 
 func TestUIFormViewReferenceBindingKeepsHistoricalBoundaryAndFormIdentity(t *testing.T) {
 	components := []ui.Component{{Name: "plan_visualization"}, {Name: "steward.form", FormID: "form-v2-original", WidgetRef: "ui:original#1"}}
-	if err := bindFormViewRefs(formViewDocument, "ui:original", components, sql.NullString{}); err != nil || components[1].ViewRef != "" {
+	if err := bindComponentViewRefs(formViewDocument, "ui:original", components, sql.NullString{}, validFormViews); err != nil || components[1].ViewRef != "" {
 		t.Fatal("historical view was invented", err)
 	}
-	if err := bindFormViewRefs(formViewDocument, "ui:original", components, sql.NullString{Valid: true}); !errors.Is(err, agent.ErrStorage) {
+	if err := bindComponentViewRefs(formViewDocument, "ui:original", components, sql.NullString{Valid: true}, validFormViews); !errors.Is(err, agent.ErrStorage) {
 		t.Fatal("missing managed receipt took native fallback", err)
 	}
 	raw, _ := json.Marshal(formViewReceipt())
-	if err := bindFormViewRefs(formViewDocument, "ui:original", components, sql.NullString{Valid: true, String: string(raw)}); err != nil {
+	if err := bindComponentViewRefs(formViewDocument, "ui:original", components, sql.NullString{Valid: true, String: string(raw)}, validFormViews); err != nil {
 		t.Fatal(err)
 	}
 	if components[1].ViewRef != "ui:original#1" || components[1].WidgetRef != "ui:original#1" || components[1].FormID != "form-v2-original" || components[0].ViewRef != "" {

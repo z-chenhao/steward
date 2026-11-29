@@ -75,14 +75,14 @@ func TestUITableViewAcceptanceRejectsMissingDuplicateAndForeignSlots(t *testing.
 
 func TestUITableViewBindingKeepsHistoricalNULLAndRejectsCorruptManagedReceipt(t *testing.T) {
 	components := []ui.Component{{Name: "plan_visualization"}, {Name: "Table"}}
-	if err := bindTableViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{}); err != nil || components[1].ViewRef != "" {
+	if err := bindComponentViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{}, validTableViews); err != nil || components[1].ViewRef != "" {
 		t.Fatal("historical NULL invented a managed view", err)
 	}
-	if err := bindTableViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{Valid: true}); !errors.Is(err, agent.ErrStorage) {
+	if err := bindComponentViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{Valid: true}, validTableViews); !errors.Is(err, agent.ErrStorage) {
 		t.Fatal("empty managed receipt used native boundary", err)
 	}
 	raw, _ := json.Marshal(tableSlotResult())
-	if err := bindTableViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{Valid: true, String: string(raw)}); err != nil || components[0].ViewRef != "" || components[1].ViewRef != "ui:original#1" {
+	if err := bindComponentViewRefs(tableSlotDocument, "ui:original", components, sql.NullString{Valid: true, String: string(raw)}, validTableViews); err != nil || components[0].ViewRef != "" || components[1].ViewRef != "ui:original#1" {
 		t.Fatal("lost original ordinal", components, err)
 	}
 }

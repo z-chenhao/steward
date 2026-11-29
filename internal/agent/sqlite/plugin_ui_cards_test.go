@@ -164,10 +164,10 @@ func TestUICardsViewSnapshotRollbackDoesNotReserveEffect(t *testing.T) {
 func TestUICardsViewRefBindingRejectsMissingManagedReceipt(t *testing.T) {
 	document := `{"title":"Cards","fallback":"Cards","components":[{"name":"steward.cards","props":{"items":[{"title":"A"}]}}]}`
 	components := []ui.Component{{Name: "steward.cards"}}
-	if err := bindCardsViewRefs(document, "ui:original", components, sql.NullString{Valid: true}); !errors.Is(err, agent.ErrStorage) {
+	if err := bindComponentViewRefs(document, "ui:original", components, sql.NullString{Valid: true}, validCardsViews); !errors.Is(err, agent.ErrStorage) {
 		t.Fatal("managed view silently fell back", err)
 	}
-	if err := bindCardsViewRefs(document, "ui:original", components, sql.NullString{}); err != nil || components[0].ViewRef != "" {
+	if err := bindComponentViewRefs(document, "ui:original", components, sql.NullString{}, validCardsViews); err != nil || components[0].ViewRef != "" {
 		t.Fatal("historical view was reinterpreted", components, err)
 	}
 }

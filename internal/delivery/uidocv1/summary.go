@@ -1,4 +1,4 @@
-package intelligentui
+package uidocv1
 
 import (
 	"encoding/json"
@@ -6,16 +6,17 @@ import (
 	"strings"
 )
 
-func nativeSummary(c Component) string {
-	if strings.HasPrefix(c.Name, "steward.") {
-		return extensionSummary(c)
+// ComponentSummary formats the original validated document component.
+func ComponentSummary(name string, props json.RawMessage) string {
+	if strings.HasPrefix(name, "steward.") {
+		return extensionSummary(name, props)
 	}
-	var p nativeProps
-	if json.Unmarshal(c.Props, &p) != nil {
+	var p NativeProps
+	if json.Unmarshal(props, &p) != nil {
 		return ""
 	}
 	lines := []string{p.Title}
-	switch c.Name {
+	switch name {
 	case "Table":
 		lines = append(lines, strings.Join(p.Columns, " | "))
 		for _, r := range p.Rows {
@@ -39,7 +40,7 @@ func nativeSummary(c Component) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-func extensionSummary(c Component) string {
+func extensionSummary(name string, props json.RawMessage) string {
 	var p struct {
 		Title, Description, Label string
 		Fields                    []FormField
@@ -49,13 +50,13 @@ func extensionSummary(c Component) string {
 		}
 		Items []struct{ Title, Text string }
 	}
-	if json.Unmarshal(c.Props, &p) != nil {
+	if json.Unmarshal(props, &p) != nil {
 		return ""
 	}
 	lines := []string{p.Title, p.Description, p.Label}
-	if c.Name == "steward.lineChart" {
+	if name == "steward.lineChart" {
 		var chart LineProps
-		_ = json.Unmarshal(c.Props, &chart)
+		_ = json.Unmarshal(props, &chart)
 		for _, series := range chart.Series {
 			for i, value := range series.Values {
 				label := chart.Labels[i]
@@ -70,7 +71,7 @@ func extensionSummary(c Component) string {
 		lines = append(lines, f.Label)
 	}
 	for _, d := range p.Data {
-		if c.Name == "steward.scatterChart" {
+		if name == "steward.scatterChart" {
 			lines = append(lines, fmt.Sprintf("%s: %g, %g", d.Label, d.X, d.Y))
 		} else {
 			lines = append(lines, fmt.Sprintf("%s: %g", d.Label, d.Value))

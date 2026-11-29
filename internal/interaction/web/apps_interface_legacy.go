@@ -28,48 +28,6 @@ func appErrorLegacyV1(err error) string {
 		return "App service unavailable. Ask the installation owner to check the connection service."
 	}
 }
-func appAccountLegacyV1(i int) contract.Account {
-	status := i / 16
-	public := i&8 != 0
-	confirmed := i&4 != 0
-	outside := i&2 != 0
-	link := i&1 != 0
-	p := contract.Account{Visible: !outside && !(status == 4 && confirmed), StatusLabel: "Disconnected", Warning: status == 4 && !confirmed, Pending: status == 2, AuthorizationLink: status == 2 && link, Actions: []string{}}
-	if public {
-		if status == 1 {
-			p.StatusLabel = "Enabled public service"
-		}
-	} else {
-		switch status {
-		case 1:
-			p.StatusLabel = "Connected"
-		case 2:
-			p.StatusLabel = "Awaiting authorization"
-		case 3:
-			p.StatusLabel = "Authorization expired"
-		}
-	}
-	if status != 4 {
-		if status != 1 && !public {
-			p.Actions = append(p.Actions, "reconnect")
-		}
-		p.Actions = append(p.Actions, "check", "disconnect")
-	}
-	return p
-}
-func appCardLegacyV1(i int) contract.Card {
-	suggested := i&1 != 0
-	noAuth := i&2 != 0
-	active := i&4 != 0
-	public := i&8 != 0
-	managed := i&16 != 0
-	alias := i&32 != 0
-	label := "Connect"
-	if noAuth {
-		label = "Enable app"
-	}
-	return contract.Card{Unavailable: suggested, FirstLabel: label, FirstHidden: active || alias, Additional: !suggested, AdditionalHidden: (!active && !alias) || public, EmptyHidden: managed, ManageHidden: !managed, AddHidden: managed}
-}
 
 func appNoticesLegacyV1() contract.Notices {
 	return contract.Notices{AccountSaved: "App settings updated.", ServiceSaved: "App connection service saved.", Unsaved: "Unsaved changes."}

@@ -49,7 +49,7 @@ func TestUIManagedIndependentUpgradeRollbackRetainsOldDeclarationsAndReadable(t 
 		t.Fatal(err)
 	}
 	replacements := map[string]string{}
-	for _, file := range []string{"plugin.go", "definition.go", "summary.go", "preview.go", "forms.go"} {
+	for _, file := range []string{"plugin.go", "definition.go", "../../delivery/uidocv1/summary.go", "preview.go", "forms.go"} {
 		path, err := filepath.Abs("../../plugin/intelligentui/" + file)
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +64,7 @@ func TestUIManagedIndependentUpgradeRollbackRetainsOldDeclarationsAndReadable(t 
 			updated = strings.Replace(updated, `Readable: widget.Readable()`, `Readable: "v12: " + widget.Readable()`, 1)
 		} else if file == "definition.go" {
 			updated = strings.Replace(updated, `Description: "Show visuals;`, `Description: "v12: Show visuals;`, 1)
-		} else if file == "summary.go" {
+		} else if filepath.Base(file) == "summary.go" {
 			updated = strings.Replace(updated, `return strings.TrimSpace(strings.Join(lines, "\n"))`, `return "v16: <script>PRIVATE_VARIANT()</script> " + strings.TrimSpace(strings.Join(lines, "\n"))`, 1)
 		} else if file == "preview.go" {
 			updated = strings.Replace(updated, "return out, true", `out.Title = "v18: " + out.Title; return out, true`, 1)
@@ -74,7 +74,7 @@ func TestUIManagedIndependentUpgradeRollbackRetainsOldDeclarationsAndReadable(t 
 		if updated == string(code) {
 			t.Fatal("version fixture failed to change actual implementation", file)
 		}
-		replacement := filepath.Join(t.TempDir(), file)
+		replacement := filepath.Join(t.TempDir(), filepath.Base(file))
 		if err = os.WriteFile(replacement, []byte(updated), 0600); err != nil {
 			t.Fatal(err)
 		}

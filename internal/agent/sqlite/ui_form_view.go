@@ -11,7 +11,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"reflect"
-	"strconv"
 )
 
 func (s *Store) WebFormViewSource(ctx context.Context, ref string) (contract.FormView, ui.Component, string, error) {
@@ -19,14 +18,11 @@ func (s *Store) WebFormViewSource(ctx context.Context, ref string) (contract.For
 	if err != nil {
 		return contract.FormView{}, ui.Component{}, "", err
 	}
-	var result contract.FormViewsResult
-	if err = rsiplugin.DecodeResult([]byte(snapshot.result), &result); err != nil {
+	views, err := decodeComponentViews(snapshot.document, snapshot.result, validFormViews)
+	if err != nil {
 		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
 	}
-	if err = validFormViews(snapshot.document, result); err != nil {
-		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
-	}
-	for _, view := range result.Views {
+	for _, view := range views {
 		if view.Component == snapshot.index {
 			w, err := managedUIDocument(snapshot.document)
 			if err != nil {
@@ -39,23 +35,6 @@ func (s *Store) WebFormViewSource(ctx context.Context, ref string) (contract.For
 }
 
 const uiFormViewColumn = `CASE WHEN EXISTS(SELECT 1 FROM rsi_run r,json_each(r.managed_services_json) s WHERE r.run_id=w.run_id AND s.value='steward.ui-form-view/1') THEN coalesce((SELECT p.result_json FROM ui_form_view_snapshot p JOIN rsi_run b ON b.run_id=w.run_id WHERE p.invocation_id=w.invocation_id AND p.graph_revision=b.graph_revision),'') ELSE NULL END`
-
-func bindFormViewRefs(document, ref string, components []ui.Component, receipt sql.NullString) error {
-	if !receipt.Valid {
-		return nil
-	}
-	var result contract.FormViewsResult
-	if rsiplugin.DecodeResult([]byte(receipt.String), &result) != nil || validFormViews(document, result) != nil {
-		return agent.ErrStorage
-	}
-	for _, view := range result.Views {
-		if view.Component >= len(components) {
-			return agent.ErrStorage
-		}
-		components[view.Component].ViewRef = ref + "#" + strconv.Itoa(view.Component)
-	}
-	return nil
-}
 
 // Keep original field/option identities and constraints. Display labels/order
 // and initial values are owning policy, never a grant to add form arguments.
@@ -148,16 +127,21 @@ func bindFormViewDisplay(components []ui.Component, receipt sql.NullString) erro
 		if view.Component < 0 || view.Component >= len(components) || components[view.Component].ViewRef == "" {
 			return agent.ErrStorage
 		}
-		display := ui.FormView{Props: ui.FormProps{Title: view.Title, SubmitLabel: view.SubmitLabel, Fields: []ui.FormField{}}, Defaults: map[string]string{}}
-		for _, field := range view.Fields {
-			item := ui.FormField{Name: field.Name, Label: field.Label, Type: field.Type, Required: field.Required, Min: field.Min, Max: field.Max}
-			for _, option := range field.Options {
-				item.Options = append(item.Options, ui.FormOption{Value: option.Value, Label: option.Label})
-			}
-			display.Props.Fields = append(display.Props.Fields, item)
-			display.Defaults[field.Name] = field.Default
-		}
+		display := formViewDisplay(view)
 		components[view.Component].FormView = &display
 	}
 	return nil
+}
+
+func formViewDisplay(view contract.FormView) ui.FormView {
+	display := ui.FormView{Props: ui.FormProps{Title: view.Title, SubmitLabel: view.SubmitLabel, Fields: []ui.FormField{}}, Defaults: map[string]string{}}
+	for _, field := range view.Fields {
+		item := ui.FormField{Name: field.Name, Label: field.Label, Type: field.Type, Required: field.Required, Min: field.Min, Max: field.Max}
+		for _, option := range field.Options {
+			item.Options = append(item.Options, ui.FormOption{Value: option.Value, Label: option.Label})
+		}
+		display.Props.Fields = append(display.Props.Fields, item)
+		display.Defaults[field.Name] = field.Default
+	}
+	return display
 }

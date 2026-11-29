@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/plugin/computeruse/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/computeruse/legacyv1"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -29,9 +30,9 @@ func Plugin() rsiplugin.Handlers {
 			text := ""
 			switch facts.Kind {
 			case "core":
-				text = coreDocumentation
+				text = legacyv1.CoreDocumentation
 			case "browser":
-				text = browserDocumentation
+				text = legacyv1.BrowserDocumentation
 			default:
 				return rsiplugin.Result{}, errors.New("unknown documentation kind")
 			}

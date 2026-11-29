@@ -30,12 +30,8 @@ func (a *App) readModelSettingsWithHost(ctx context.Context, host rsi.Host, fact
 	if err != nil {
 		return contract.SettingsProjection{}, true, err
 	}
-	raw, err := host.ReadService(ctx, revision, contract.Settings, input, nil)
+	out, err := readPluginProjection[contract.SettingsProjection](ctx, host, revision, contract.Settings, input, nil)
 	if err != nil {
-		return contract.SettingsProjection{}, true, err
-	}
-	var out contract.SettingsProjection
-	if err = rsiplugin.DecodeResult(raw, &out); err != nil {
 		return contract.SettingsProjection{}, true, err
 	}
 	if facts.WithView {

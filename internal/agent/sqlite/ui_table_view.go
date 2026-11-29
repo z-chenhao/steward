@@ -2,9 +2,7 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -12,7 +10,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func validTableViews(document string, result contract.TableViewsResult) error {
@@ -119,14 +116,11 @@ func (s *Store) tableViewSource(ctx context.Context, ref string) (contract.Table
 	if err != nil {
 		return contract.TableView{}, "", "", err
 	}
-	var result contract.TableViewsResult
-	if err = rsiplugin.DecodeResult([]byte(snapshot.result), &result); err != nil {
+	views, err := decodeComponentViews(snapshot.document, snapshot.result, validTableViews)
+	if err != nil {
 		return contract.TableView{}, "", "", agent.ErrStorage
 	}
-	if err = validTableViews(snapshot.document, result); err != nil {
-		return contract.TableView{}, "", "", agent.ErrStorage
-	}
-	for _, view := range result.Views {
+	for _, view := range views {
 		if view.Component == snapshot.index {
 			return view, snapshot.document, snapshot.graph, nil
 		}
@@ -137,20 +131,3 @@ func (s *Store) tableViewSource(ctx context.Context, ref string) (contract.Table
 // NULL is an explicit historical boundary. Empty managed receipts are corrupt,
 // not a reason to render the current native implementation.
 const uiTableColumn = `CASE WHEN EXISTS(SELECT 1 FROM rsi_run r,json_each(r.managed_services_json) s WHERE r.run_id=w.run_id AND s.value='steward.ui-table-view/1') THEN coalesce((SELECT p.result_json FROM ui_table_view_snapshot p JOIN rsi_run b ON b.run_id=w.run_id WHERE p.invocation_id=w.invocation_id AND p.graph_revision=b.graph_revision),'') ELSE NULL END`
-
-func bindTableViewRefs(document, ref string, components []ui.Component, receipt sql.NullString) error {
-	if !receipt.Valid {
-		return nil
-	}
-	var result contract.TableViewsResult
-	if rsiplugin.DecodeResult([]byte(receipt.String), &result) != nil || validTableViews(document, result) != nil {
-		return agent.ErrStorage
-	}
-	for _, view := range result.Views {
-		if view.Component >= len(components) {
-			return agent.ErrStorage
-		}
-		components[view.Component].ViewRef = ref + "#" + strconv.Itoa(view.Component)
-	}
-	return nil
-}

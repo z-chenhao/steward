@@ -2,31 +2,29 @@ package skill
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"io/fs"
 
+	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/skill"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
-
-//go:embed builtin/intelligent_ui
-var intelligentUI embed.FS
 
 // IncludeIntelligentUI adds a versioned built-in method to the existing frozen
 // Skill surface. It grants no rendering authority to Worker roles.
 func IncludeIntelligentUI(defs []tool.Definition) ([]tool.Definition, error) {
+	archive := skillfiles.LegacyV1()
 	files := map[string]string{}
-	_ = fs.WalkDir(intelligentUI, "builtin/intelligent_ui", func(path string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(archive, "intelligent_ui", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !d.IsDir() {
-			b, e := intelligentUI.ReadFile(path)
+			b, e := fs.ReadFile(archive, path)
 			if e != nil {
 				return e
 			}
-			files[path[len("builtin/intelligent_ui/"):]] = string(b)
+			files[path[len("intelligent_ui/"):]] = string(b)
 		}
 		return nil
 	})

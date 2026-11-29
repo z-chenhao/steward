@@ -18,36 +18,7 @@ func validNative(c Component) bool {
 }
 
 func nativeSummary(c Component) string {
-	if strings.HasPrefix(c.Name, "steward.") {
-		return extensionSummary(c)
-	}
-	var p nativeProps
-	if json.Unmarshal(c.Props, &p) != nil {
-		return ""
-	}
-	lines := []string{p.Title}
-	switch c.Name {
-	case "Table":
-		lines = append(lines, strings.Join(p.Columns, " | "))
-		for _, r := range p.Rows {
-			lines = append(lines, strings.Join(r, " | "))
-		}
-		lines = append(lines, p.Source)
-	case "barChart", "pieChart":
-		lines = append(lines, p.Description)
-		for _, d := range p.Data {
-			lines = append(lines, fmt.Sprintf("%s: %g", d.Label, d.Value))
-		}
-	case "plan_visualization":
-		lines = []string{p.Technology, p.Approach}
-		lines = append(lines, p.KeyElements...)
-	case "scheduleTime":
-		lines = append(lines, p.Reason)
-		for _, slot := range p.TimeSlots {
-			lines = append(lines, fmt.Sprintf("%s %s (%g min)", slot.Date, slot.Time, p.Duration))
-		}
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	return uidocv1.ComponentSummary(c.Name, c.Props)
 }
 
 func Respondable(c Component) bool {

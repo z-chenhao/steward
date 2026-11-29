@@ -45,7 +45,7 @@ func TestUIDocumentPluginIsolatedMatchesOriginalNativeOracle(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if err := os.CopyFS(filepath.Join(source, "skill"), os.DirFS("../plugin/intelligentui/skill")); err != nil {
+	if err := os.CopyFS(filepath.Join(source, "skill", "intelligent_ui"), os.DirFS("../plugin/intelligentui/skill/intelligent_ui")); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err = rsi.Seal(source, manifest)

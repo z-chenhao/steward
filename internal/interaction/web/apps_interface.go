@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/legacyv1"
 )
 
 type AppInterfaceReader func(context.Context, string, string) (AppInterfacePolicy, error)
@@ -132,7 +133,7 @@ func appAccountViews(view *appsView) []appAccountView {
 		i := appAccountIndex(view, c)
 		var plan contract.Account
 		if p == nil || p.native {
-			plan = appAccountLegacyV1(i)
+			plan = legacyv1.Account(i)
 		} else if p.available() {
 			plan = p.profile.Accounts[i]
 		}
@@ -146,7 +147,7 @@ func appCardUI(view *appsView, c appCard) contract.Card {
 	i := appCardIndex(view, c)
 	p := view.Interface
 	if p == nil || p.native {
-		return appCardLegacyV1(i)
+		return legacyv1.Card(i)
 	}
 	if !p.available() {
 		return contract.Card{Unavailable: true}

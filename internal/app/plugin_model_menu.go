@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readModelMenu(ctx context.Context, facts contract.Facts) (contract.Projection, bool, error) {
@@ -35,12 +34,8 @@ func (a *App) readModelMenuWithHost(ctx context.Context, host rsi.Host, facts co
 	if err != nil {
 		return contract.Projection{}, true, err
 	}
-	raw, err := host.ReadService(ctx, revision, contract.Menu, input, nil)
+	out, err := readPluginProjection[contract.Projection](ctx, host, revision, contract.Menu, input, nil)
 	if err != nil {
-		return contract.Projection{}, true, err
-	}
-	var out contract.Projection
-	if err = rsiplugin.DecodeResult(raw, &out); err != nil {
 		return contract.Projection{}, true, err
 	}
 	out.ReaderRevision = revision

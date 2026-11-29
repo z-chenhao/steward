@@ -1,10 +1,7 @@
-package computer
+// Package legacyv1 holds the original Computer Use documentation.
+package legacyv1
 
-// Frozen facade-v1 text for Runs without the managed documentation contract and
-// explicit unbundled carriers. Remove after those consumers are retired;
-// managed documentation is owned only by the independently versioned package.
-
-const nativeCoreDocumentationV1 = `type ElementRef = { observationRevision: string; index: number };
+const CoreDocumentation = `type ElementRef = { observationRevision: string; index: number };
 type Point = [number, number];
 interface Surface {
  getAXState(options?: {full?: boolean}): Promise<AXObservation>;
@@ -24,7 +21,7 @@ interface ScreenshotObservation {surfaceId: string; revision: string; width: num
 interface App extends Surface {paste(text: string): Promise<unknown>; typeText(text: string): Promise<unknown>; pressKey(key: string): Promise<unknown>}
 interface Tab extends Surface {paste(target: number | ElementRef | null, text: string): Promise<unknown>; typeText(target: number | ElementRef | null, text: string): Promise<unknown>; pressKey(target: number | ElementRef | null, key: string): Promise<unknown>; goto(url: string): Promise<unknown>; back(): Promise<unknown>; forward(): Promise<unknown>; reload(): Promise<unknown>; close(): Promise<unknown>}
 Every input invalidates old element and screenshot refs. Observe after actions. Diff state is empty when unchanged, otherwise @@ zeroBasedLine,removedLines,addedLines @@ followed by - removed and + added lines. Screenshots have independent revisions; image(screenshot.image) selects its Artifact for model output. No binary enters JavaScript. Coordinates require the latest screenshot and unchanged geometry. WAIT_TIMEOUT.details.observation contains the last bounded summary. Handles are invocation and lease scoped; store only stable refs. All input, navigation, launch/create and transfers require exact action approval in this conservative policy. Approval never transfers to upload, overwrite or export. Secondary actions must appear in the latest AX tree. Native methods depend on Driver support and fail closed when unavailable.`
-const nativeBrowserDocumentationV1 = `interface Playwright {
+const BrowserDocumentation = `interface Playwright {
  documentation(): Promise<string>;
  locator(selector: string): {
   count(): Promise<number>;

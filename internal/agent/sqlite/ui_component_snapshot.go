@@ -2,10 +2,14 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/delivery/ui"
+	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
+	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 type componentViewSnapshot struct {
@@ -44,4 +48,50 @@ func (s *Store) loadComponentViewSnapshot(ctx context.Context, ref, kind, servic
 		return componentViewSnapshot{}, agent.ErrStorage
 	}
 	return snapshot, nil
+}
+
+type componentViewReceipts struct {
+	planReceipt, cardsReceipt, tableReceipt, chartReceipt, formViewReceipt sql.NullString
+}
+
+func (v componentViewReceipts) bind(document, ref string, components []ui.Component) error {
+	if err := bindComponentViewRefs(document, ref, components, v.planReceipt, validPlanViews); err != nil {
+		return err
+	}
+	if err := bindComponentViewRefs(document, ref, components, v.cardsReceipt, validCardsViews); err != nil {
+		return err
+	}
+	if err := bindComponentViewRefs(document, ref, components, v.tableReceipt, validTableViews); err != nil {
+		return err
+	}
+	if err := bindComponentViewRefs(document, ref, components, v.chartReceipt, validChartViews); err != nil {
+		return err
+	}
+	return bindComponentViewRefs(document, ref, components, v.formViewReceipt, validFormViews)
+}
+
+func decodeComponentViews[V any](document, raw string, validate func(string, contract.ComponentViews[V]) error) ([]V, error) {
+	var result contract.ComponentViews[V]
+	if rsiplugin.DecodeResult([]byte(raw), &result) != nil || validate(document, result) != nil {
+		return nil, agent.ErrStorage
+	}
+	return result.Views, nil
+}
+
+func bindComponentViewRefs[V interface{ ComponentIndex() int }](document, ref string, components []ui.Component, receipt sql.NullString, validate func(string, contract.ComponentViews[V]) error) error {
+	if !receipt.Valid {
+		return nil
+	}
+	views, err := decodeComponentViews(document, receipt.String, validate)
+	if err != nil {
+		return err
+	}
+	for _, view := range views {
+		index := view.ComponentIndex()
+		if index < 0 || index >= len(components) {
+			return agent.ErrStorage
+		}
+		components[index].ViewRef = ref + "#" + strconv.Itoa(index)
+	}
+	return nil
 }

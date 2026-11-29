@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/z-chenhao/assistant/internal/delivery/uidocv1"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
@@ -28,7 +29,7 @@ func Normalize(raw string) contract.Result {
 		if c.Name == "generateSandboxedUi" {
 			text[i] = widget.Fallback
 		} else {
-			text[i] = nativeSummary(c)
+			text[i] = uidocv1.ComponentSummary(c.Name, c.Props)
 		}
 	}
 	return contract.Result{DocumentJSON: string(data), Readable: widget.Readable(), ComponentText: text, MeetingViews: meetingViews(widget.Components), ActionViews: actionViews(widget.Components)}

@@ -54,7 +54,7 @@ for plugin_name in $plugin_names task-mail audio-transcript; do
     cp "$plugin_source/internal/interaction/web/assets/widget-runtime.js" "$plugin_directory/view/widget-runtime.js"
     cp "$plugin_source/internal/interaction/web/assets/widget.css" "$plugin_directory/view/widget.css"
     mkdir -p "$plugin_directory/skill"
-    cp -R "$plugin_source/internal/plugin/intelligentui/skill/." "$plugin_directory/skill/"
+    cp -R "$plugin_source/internal/plugin/intelligentui/skill/intelligent_ui" "$plugin_directory/skill/"
   fi
   "$plugin_host" plugin seal "$plugin_directory" >/dev/null
 done

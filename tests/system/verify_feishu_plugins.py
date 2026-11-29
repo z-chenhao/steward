@@ -100,8 +100,10 @@ def run(binary,evidence):
             original_policy=policy['id']
             package=root/'independent';shutil.copytree(binary.parent/'plugins/feishu-chat',package)
             source=ROOT/'internal/plugin/feishuchat/status.go';code=source.read_text()
-            require(code.count('Version: "1.0.0"')==1 and code.count('return contract.StatusProjection{Action: action}')==1,'guidance overlay markers missing')
-            code=code.replace('Version: "1.0.0"','Version: "1.1.0"',1).replace('return contract.StatusProjection{Action: action}','if action!="" {action="v2 "+action};return contract.StatusProjection{Action: action}',1)
+            marker='return legacyv1.ProjectStatus(f)'
+            require(code.count('Version: "1.0.0"')==1 and code.count(marker)==1,'guidance overlay markers missing')
+            variant='out := legacyv1.ProjectStatus(f);if out.Action!="" {out.Action="v2 "+out.Action};return out'
+            code=code.replace('Version: "1.0.0"','Version: "1.1.0"',1).replace(marker,variant,1)
             replacement=root/'status.go';replacement.write_text(code)
             card_source=ROOT/'internal/plugin/feishuchat/legacyv1/card.go'
             card_code=card_source.read_text().replace('Open full response and files','v2 Open full response and files').replace('Feedback saved. Ghost will review it.','v2 Feedback saved. Ghost will review it.')

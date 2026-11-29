@@ -99,11 +99,11 @@ func TestFeishuStatusActualUpgradeRollbackStopAndCold(t *testing.T) {
 		t.Fatal(e)
 	}
 	code := strings.Replace(string(raw), "Version: \"1.0.0\"", "Version: \"1.1.0\"", 1)
-	marker := "return contract.StatusProjection{Action: action}"
+	marker := "return legacyv1.ProjectStatus(f)"
 	if strings.Count(code, marker) != 1 {
 		t.Fatal("status marker missing")
 	}
-	code = strings.Replace(code, marker, `if action!="" {action="v2 "+action};`+marker, 1)
+	code = strings.Replace(code, marker, `out := legacyv1.ProjectStatus(f);if out.Action!="" {out.Action="v2 "+out.Action};return out`, 1)
 	dir := t.TempDir()
 	replacement := filepath.Join(t.TempDir(), "status.go")
 	if e = os.WriteFile(replacement, []byte(code), 0600); e != nil {

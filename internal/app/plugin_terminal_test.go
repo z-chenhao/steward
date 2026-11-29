@@ -89,7 +89,17 @@ func TestTerminalInterfaceActualUpgradeRetainedSessionRollbackStopAndCold(t *tes
 	}
 	text := string(raw)
 	text = strings.Replace(text, `Version: "1.0.0"`, `Version: "1.1.0"`, 1)
-	text = strings.Replace(text, "Steward — /setup", "Steward [terminal v2] — /setup", 1)
+	viewMarker := "return legacyv1.View()"
+	if !strings.Contains(text, viewMarker) {
+		t.Fatal("original View projection absent")
+	}
+	text = strings.Replace(text, viewMarker, `out := legacyv1.View();out.Help = strings.Replace(out.Help, "Steward — /setup", "Steward [terminal v2] — /setup", 1);return out`, 1)
+	text = strings.Replace(text, `"errors"`, `"errors";"strings"`, 1)
+	choiceSource, _ := filepath.Abs("../plugin/terminalinterface/legacyv1/project.go")
+	choiceCode, err := os.ReadFile(choiceSource)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exact := `if f.Exact >= 0 {
 		return contract.Choice{Kind: "index", Index: f.Exact}
 	}
@@ -102,16 +112,20 @@ func TestTerminalInterfaceActualUpgradeRetainedSessionRollbackStopAndCold(t *tes
 	if f.Exact >= 0 {
 		return contract.Choice{Kind: "index", Index: f.Exact}
 	}`
-	if !strings.Contains(text, exact) {
+	if !strings.Contains(string(choiceCode), exact) {
 		t.Fatal("original choice ordering absent")
 	}
-	text = strings.Replace(text, exact, numeric, 1)
+	choiceVariant := strings.Replace(string(choiceCode), exact, numeric, 1)
 	replacement := filepath.Join(t.TempDir(), "project.go")
 	if err = os.WriteFile(replacement, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
 	source, _ := filepath.Abs("../plugin/terminalinterface/project.go")
-	overlay, _ := json.Marshal(map[string]map[string]string{"Replace": {source: replacement}})
+	choiceReplacement := filepath.Join(t.TempDir(), "choice.go")
+	if err = os.WriteFile(choiceReplacement, []byte(choiceVariant), 0600); err != nil {
+		t.Fatal(err)
+	}
+	overlay, _ := json.Marshal(map[string]map[string]string{"Replace": {source: replacement, choiceSource: choiceReplacement}})
 	overlayFile := filepath.Join(t.TempDir(), "overlay.json")
 	if err = os.WriteFile(overlayFile, overlay, 0600); err != nil {
 		t.Fatal(err)

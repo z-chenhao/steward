@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readModelConnection(ctx context.Context, facts contract.ConnectionFacts) (contract.ConnectionDefaults, bool, error) {
@@ -31,12 +30,8 @@ func (a *App) readModelConnectionWithHost(ctx context.Context, host rsi.Host, fa
 	if err != nil {
 		return contract.ConnectionDefaults{}, true, err
 	}
-	raw, err := host.ReadService(ctx, revision, contract.ConnectionPolicy, input, nil)
+	out, err := readPluginProjection[contract.ConnectionDefaults](ctx, host, revision, contract.ConnectionPolicy, input, nil)
 	if err != nil {
-		return contract.ConnectionDefaults{}, true, err
-	}
-	var out contract.ConnectionDefaults
-	if err = rsiplugin.DecodeResult(raw, &out); err != nil {
 		return contract.ConnectionDefaults{}, true, err
 	}
 	return out, true, nil

@@ -28,12 +28,8 @@ func (a *App) readAppsEditorialWithHost(ctx context.Context, host rsi.Host, quer
 	if err != nil {
 		return contract.Catalogue{}, true, nil, err
 	}
-	raw, err := host.ReadService(ctx, revision, contract.Editorial, input, nil)
+	value, err := readPluginProjection[contract.Catalogue](ctx, host, revision, contract.Editorial, input, nil)
 	if err != nil {
-		return contract.Catalogue{}, true, nil, err
-	}
-	var value contract.Catalogue
-	if err := rsiplugin.DecodeResult(raw, &value); err != nil {
 		return contract.Catalogue{}, true, nil, err
 	}
 	projector := func(c context.Context, request contract.CategoryRequest, data []byte) (contract.CategoryPlan, error) {
@@ -41,30 +37,14 @@ func (a *App) readAppsEditorialWithHost(ctx context.Context, host rsi.Host, quer
 		if err != nil {
 			return contract.CategoryPlan{}, err
 		}
-		raw, err := host.ReadService(c, revision, contract.CategoryOptions, input, []rsi.InputData{{ID: contract.CategoryInputID, Data: data}})
-		if err != nil {
-			return contract.CategoryPlan{}, err
-		}
-		var plan contract.CategoryPlan
-		if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-			return contract.CategoryPlan{}, err
-		}
-		return plan, nil
+		return readPluginProjection[contract.CategoryPlan](c, host, revision, contract.CategoryOptions, input, []rsi.InputData{{ID: contract.CategoryInputID, Data: data}})
 	}
 	captionProjector := func(c context.Context, facts []contract.CaptionFacts) ([]contract.CaptionPlan, error) {
 		input, err := json.Marshal(facts)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := host.ReadService(c, revision, contract.Captions, input, nil)
-		if err != nil {
-			return nil, err
-		}
-		var plans []contract.CaptionPlan
-		if err := rsiplugin.DecodeResult(raw, &plans); err != nil {
-			return nil, err
-		}
-		return plans, nil
+		return readPluginProjection[[]contract.CaptionPlan](c, host, revision, contract.Captions, input, nil)
 	}
 
 	orderer := func(c context.Context, request contract.OrderRequest, data []byte) (contract.OrderPage, error) {
@@ -72,15 +52,7 @@ func (a *App) readAppsEditorialWithHost(ctx context.Context, host rsi.Host, quer
 		if err != nil {
 			return contract.OrderPage{}, err
 		}
-		raw, err := host.ReadService(c, revision, contract.CatalogueOrder, input, []rsi.InputData{{ID: contract.OrderInputID, Data: data}})
-		if err != nil {
-			return contract.OrderPage{}, err
-		}
-		var page contract.OrderPage
-		if err := rsiplugin.DecodeResult(raw, &page); err != nil {
-			return contract.OrderPage{}, err
-		}
-		return page, nil
+		return readPluginProjection[contract.OrderPage](c, host, revision, contract.CatalogueOrder, input, []rsi.InputData{{ID: contract.OrderInputID, Data: data}})
 	}
 
 	states := func(c context.Context, stateRevision int64, request contract.CardStateRequest, data []byte) (contract.CardStatePlan, error) {
@@ -92,15 +64,7 @@ func (a *App) readAppsEditorialWithHost(ctx context.Context, host rsi.Host, quer
 		if err != nil {
 			return contract.CardStatePlan{}, err
 		}
-		raw, err := privateHost.ReadService(c, revision, contract.CardStates, input, []rsi.InputData{{ID: contract.CardStateInputID, Data: data}})
-		if err != nil {
-			return contract.CardStatePlan{}, err
-		}
-		var plan contract.CardStatePlan
-		if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-			return contract.CardStatePlan{}, err
-		}
-		return plan, nil
+		return readPluginProjection[contract.CardStatePlan](c, privateHost, revision, contract.CardStates, input, []rsi.InputData{{ID: contract.CardStateInputID, Data: data}})
 	}
 	privateOrder := func(c context.Context, stateRevision int64, request contract.InventoryOrderRequest, data []byte) (contract.OrderPage, error) {
 		privateHost, err := a.appsPrivateReadHost(host, stateRevision)

@@ -6,7 +6,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/interaction/web"
 	"github.com/z-chenhao/assistant/internal/plugin/appslogos/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readAppsLogos(ctx context.Context, revision string) (web.AppLogoPolicy, error) {
@@ -35,14 +34,6 @@ func (a *App) appsLogosWithHost(ctx context.Context, host rsi.Host, reference st
 		if err != nil {
 			return contract.Plan{}, err
 		}
-		raw, err := host.ReadService(c, revision, contract.Logo, input, nil)
-		if err != nil {
-			return contract.Plan{}, err
-		}
-		var plan contract.Plan
-		if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-			return contract.Plan{}, err
-		}
-		return plan, nil
+		return readPluginProjection[contract.Plan](c, host, revision, contract.Logo, input, nil)
 	}, func(c context.Context) error { return host.Store.CheckGraph(c, revision) }), nil
 }
