@@ -49,19 +49,11 @@ func (r *Reader) Executions(ctx context.Context, q task.ListQuery) (task.Executi
 	if q.View == "" {
 		q.View = "all"
 	}
-	if q.Limit == 0 {
-		q.Limit = 25
-	}
 	scope := "executions:" + q.View + ":" + q.Query
 	if q.NeedsMe {
 		scope = "executions-needs-me:" + q.View + ":" + q.Query
 	}
-	c, err := decode(q.Cursor, scope)
-	if err != nil {
-		return out, err
-	}
 	query := executionsCTE + `SELECT ` + executionColumns + ` FROM executions WHERE 1=1`
-	args := []any{}
 	switch q.View {
 	case "open":
 		query += ` AND status IN ('queued','running','waiting')`
@@ -73,35 +65,9 @@ func (r *Reader) Executions(ctx context.Context, q task.ListQuery) (task.Executi
 	if q.NeedsMe && q.View != "attention" {
 		query += ` AND attention_reason<>''`
 	}
-	if q.Query != "" {
-		query += ` AND (instr(steward_task_fold(title),steward_task_fold(?))>0 OR instr(steward_task_fold(anchor_task),steward_task_fold(?))>0)`
-		args = append(args, q.Query, q.Query)
-	}
-	if q.Cursor != "" {
-		query += ` AND (created_at<? OR (created_at=? AND run_id<?))`
-		args = append(args, c.At, c.At, c.Ref)
-	}
-	query += ` ORDER BY created_at DESC,run_id DESC LIMIT ?`
-	args = append(args, q.Limit+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	var lastAt int64
-	for rows.Next() {
-		v, at, e := scanExecution(rows)
-		if e != nil {
-			return out, e
-		}
-		if len(out.Items) == q.Limit {
-			out.Next = encode(scope, lastAt, out.Items[len(out.Items)-1].ID)
-			break
-		}
-		out.Items = append(out.Items, v)
-		lastAt = at
-	}
-	return out, rows.Err()
+	var err error
+	out.Items, out.Next, err = readTaskPage(ctx, r, q, scope, query, "run_id", scanExecution, func(item task.Execution) string { return item.ID })
+	return out, err
 }
 func (r *Reader) Execution(ctx context.Context, id string) (task.ExecutionDetail, error) {
 	var out task.ExecutionDetail

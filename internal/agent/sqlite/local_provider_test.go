@@ -93,7 +93,7 @@ func TestV4LocalProviderMigrationRollbackAndBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:4]...), localProviderSQL+`; INVALID SQL`)
+	broken := append(append([]string{}, migrations[:4]...), migrationAt(5)+`; INVALID SQL`)
 	if err := migrate(ctx, db, broken); err == nil {
 		t.Fatal("invalid migration accepted")
 	}

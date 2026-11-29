@@ -7,7 +7,7 @@ import (
 )
 
 func TestAppsStylesOriginalAndIndependentLayout(t *testing.T) {
-	raw, err := os.ReadFile("../../plugin/appsinterface/view/apps.css")
+	raw, err := os.ReadFile("../../plugin/appsinterface/legacyv1/apps.css")
 	if err != nil {
 		t.Fatal(err)
 	}

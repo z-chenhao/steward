@@ -458,7 +458,7 @@ func TestRealPriorSchemasUpgradeAndV3Rollback(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			broken := append(append([]string{}, migrations[:2]...), modelsSQL+"; INVALID SQL")
+			broken := append(append([]string{}, migrations[:2]...), migrationAt(3)+"; INVALID SQL")
 			if err := migrate(ctx, db, broken); err == nil {
 				t.Fatal("expected v3 migration failure")
 			}

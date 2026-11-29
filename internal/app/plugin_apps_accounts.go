@@ -7,7 +7,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsaccounts/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readAppsAccountPolicies(ctx context.Context) (connectedapps.AccountPolicies, error) {
@@ -40,15 +39,7 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 				if err != nil {
 					return contract.ConnectPlan{}, err
 				}
-				raw, err := privateHost.ReadServiceStream(c, revision, contract.ConnectIntent, input, rsi.InputData{ID: contract.ConnectInputID, Data: contract.EncodeConnectRows(rows)})
-				if err != nil {
-					return contract.ConnectPlan{}, err
-				}
-				var plan contract.ConnectPlan
-				if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-					return contract.ConnectPlan{}, err
-				}
-				return plan, nil
+				return decodePluginProjection[contract.ConnectPlan](privateHost.ReadServiceStream(c, revision, contract.ConnectIntent, input, rsi.InputData{ID: contract.ConnectInputID, Data: contract.EncodeConnectRows(rows)}))
 			})
 		}
 	}
@@ -57,34 +48,14 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 	if sessionManaged {
 		flow = connectedapps.SessionFlowPolicy{}
 		if _, err := host.ServiceInstance(ctx, revision, contract.SessionFlow); err == nil {
-			flow = connectedapps.ManagedSessionFlow(func(c context.Context, stateRevision int64, request contract.SessionRequest) (contract.SessionPlan, error) {
-				privateHost, err := a.appsPrivateReadHost(host, stateRevision)
-				if err != nil {
-					return contract.SessionPlan{}, err
-				}
-				input, err := json.Marshal(request)
-				if err != nil {
-					return contract.SessionPlan{}, err
-				}
-				return readPluginProjection[contract.SessionPlan](c, privateHost, revision, contract.SessionFlow, input, nil)
-			})
+			flow = connectedapps.ManagedSessionFlow(appsAccountProjection[contract.SessionRequest, contract.SessionPlan](a, host, revision, contract.SessionFlow))
 		}
 	}
 	check := connectedapps.NativeAccountCheck()
 	if checkManaged {
 		check = connectedapps.AccountCheckPolicy{}
 		if _, err := host.ServiceInstance(ctx, revision, contract.AccountCheck); err == nil {
-			check = connectedapps.ManagedAccountCheck(func(c context.Context, stateRevision int64, request contract.AccountCheckRequest) (contract.AccountCheckPlan, error) {
-				privateHost, err := a.appsPrivateReadHost(host, stateRevision)
-				if err != nil {
-					return contract.AccountCheckPlan{}, err
-				}
-				input, err := json.Marshal(request)
-				if err != nil {
-					return contract.AccountCheckPlan{}, err
-				}
-				return readPluginProjection[contract.AccountCheckPlan](c, privateHost, revision, contract.AccountCheck, input, nil)
-			})
+			check = connectedapps.ManagedAccountCheck(appsAccountProjection[contract.AccountCheckRequest, contract.AccountCheckPlan](a, host, revision, contract.AccountCheck))
 		}
 	}
 	close, err := a.appsAccountCloseForGraph(ctx, host, revision, closeManaged)
@@ -95,17 +66,7 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 	if reconnectManaged {
 		reconnect = connectedapps.ReconnectPolicy{}
 		if _, err := host.ServiceInstance(ctx, revision, contract.Reconnect); err == nil {
-			reconnect = connectedapps.ManagedReconnect(func(c context.Context, stateRevision int64, request contract.ReconnectRequest) (contract.ReconnectPlan, error) {
-				privateHost, err := a.appsPrivateReadHost(host, stateRevision)
-				if err != nil {
-					return contract.ReconnectPlan{}, err
-				}
-				input, err := json.Marshal(request)
-				if err != nil {
-					return contract.ReconnectPlan{}, err
-				}
-				return readPluginProjection[contract.ReconnectPlan](c, privateHost, revision, contract.Reconnect, input, nil)
-			})
+			reconnect = connectedapps.ManagedReconnect(appsAccountProjection[contract.ReconnectRequest, contract.ReconnectPlan](a, host, revision, contract.Reconnect))
 		}
 	}
 	return selection.WithAuthConfig(auth).WithSessionFlow(flow).WithAccountCheck(check).WithAccountClose(close).WithReconnect(reconnect), nil
@@ -128,17 +89,7 @@ func (a *App) appsAccountCloseForGraph(ctx context.Context, host rsi.Host, revis
 	if _, err := host.ServiceInstance(ctx, revision, contract.AccountClose); err != nil {
 		return connectedapps.AccountClosePolicy{}, err
 	}
-	return connectedapps.ManagedAccountClose(func(c context.Context, stateRevision int64, request contract.AccountCloseRequest) (contract.AccountClosePlan, error) {
-		privateHost, err := a.appsPrivateReadHost(host, stateRevision)
-		if err != nil {
-			return contract.AccountClosePlan{}, err
-		}
-		input, err := json.Marshal(request)
-		if err != nil {
-			return contract.AccountClosePlan{}, err
-		}
-		return readPluginProjection[contract.AccountClosePlan](c, privateHost, revision, contract.AccountClose, input, nil)
-	}), nil
+	return connectedapps.ManagedAccountClose(appsAccountProjection[contract.AccountCloseRequest, contract.AccountClosePlan](a, host, revision, contract.AccountClose)), nil
 }
 
 func (a *App) readAppsSettings(ctx context.Context) (connectedapps.SettingsPolicy, error) {
@@ -164,20 +115,10 @@ func (a *App) appsSettingsWithHost(ctx context.Context, host rsi.Host) (connecte
 		if err != nil {
 			return contract.SettingsPlan{}, err
 		}
-		var raw json.RawMessage
 		if request.Mode == "saved" {
-			raw, err = privateHost.ReadServiceStream(c, revision, contract.Settings, input, rsi.InputData{ID: contract.SettingsInputID, Data: data})
-		} else {
-			raw, err = privateHost.ReadService(c, revision, contract.Settings, input, nil)
+			return decodePluginProjection[contract.SettingsPlan](privateHost.ReadServiceStream(c, revision, contract.Settings, input, rsi.InputData{ID: contract.SettingsInputID, Data: data}))
 		}
-		if err != nil {
-			return contract.SettingsPlan{}, err
-		}
-		var plan contract.SettingsPlan
-		if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-			return contract.SettingsPlan{}, err
-		}
-		return plan, nil
+		return readPluginProjection[contract.SettingsPlan](c, privateHost, revision, contract.Settings, input, nil)
 	}).WithAuthConfig(a.appsAuthConfigForGraph(ctx, host, revision, authManaged)), nil
 }
 
@@ -195,17 +136,26 @@ func (a *App) appsAuthConfigForGraph(ctx context.Context, host rsi.Host, revisio
 				if err != nil {
 					return contract.AuthPlan{}, err
 				}
-				raw, err := privateHost.ReadServiceStream(c, revision, contract.AuthConfig, input, rsi.InputData{ID: contract.AuthConfigInputID, Data: contract.EncodeAuthRows(rows)})
-				if err != nil {
-					return contract.AuthPlan{}, err
-				}
-				var plan contract.AuthPlan
-				if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-					return contract.AuthPlan{}, err
-				}
-				return plan, nil
+				return decodePluginProjection[contract.AuthPlan](privateHost.ReadServiceStream(c, revision, contract.AuthConfig, input, rsi.InputData{ID: contract.AuthConfigInputID, Data: contract.EncodeAuthRows(rows)}))
 			})
 		}
 	}
 	return auth
+}
+
+// Each account plan reads a frozen graph and the private state revision
+// supplied when the policy is used.
+func appsAccountProjection[Request, Plan any](a *App, host rsi.Host, revision, service string) func(context.Context, int64, Request) (Plan, error) {
+	return func(ctx context.Context, stateRevision int64, request Request) (Plan, error) {
+		var zero Plan
+		privateHost, err := a.appsPrivateReadHost(host, stateRevision)
+		if err != nil {
+			return zero, err
+		}
+		input, err := json.Marshal(request)
+		if err != nil {
+			return zero, err
+		}
+		return readPluginProjection[Plan](ctx, privateHost, revision, service, input, nil)
+	}
 }

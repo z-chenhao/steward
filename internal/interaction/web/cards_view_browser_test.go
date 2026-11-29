@@ -39,7 +39,7 @@ func TestUICardsViewBrowserIsolationAndOriginalStyles(t *testing.T) {
 		}
 		return string(raw)
 	}
-	view := ui.CardsView{HTML: original.HTML + `<script>globalThis.markupInjected=true</script>`, CSS: read("../../plugin/intelligentui/view/cards.css"), Worker: read("../../plugin/intelligentui/view/cards-worker.js"), Styles: []byte(read("assets/widget.css")), CompactMaxWidth: 760}
+	view := ui.CardsView{HTML: original.HTML + `<script>globalThis.markupInjected=true</script>`, CSS: read("../../plugin/intelligentui/view/cards.css"), Worker: read("../../plugin/intelligentui/legacyv1/cards-worker.js"), Styles: []byte(read("assets/widget.css")), CompactMaxWidth: 760}
 	s := &Server{Core: cardsCore{view: view}, Config: Config{TokenRef: "credential:test"}, Secrets: fakeSecrets{}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/fixture" {

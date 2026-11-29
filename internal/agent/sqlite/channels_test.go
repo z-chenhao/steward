@@ -231,7 +231,7 @@ func TestChannelMigrationV24PreservesDataRollbackAndProjection(t *testing.T) {
 	if _, e := db.Exec(`INSERT INTO agent_config VALUES(1,'prior-channel',NULL,'setup_required',7,1,1)`); e != nil {
 		t.Fatal(e)
 	}
-	broken := append(append([]string{}, migrations[:24]...), channelsSQL+`; BAD DDL`)
+	broken := append(append([]string{}, migrations[:24]...), migrationAt(25)+`; BAD DDL`)
 	if migrate(ctx, db, broken) == nil {
 		t.Fatal("broken migration accepted")
 	}

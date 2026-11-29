@@ -348,7 +348,7 @@ func TestArtifactMigrationV10Atomicity(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Exec(`INSERT INTO agent_config VALUES(1,'prior',NULL,'setup_required',7,100,200)`)
-	broken := append(append([]string{}, migrations[:10]...), artifactsSQL+`; INVALID DDL`)
+	broken := append(append([]string{}, migrations[:10]...), migrationAt(11)+`; INVALID DDL`)
 	if err = migrate(ctx, db, broken); err == nil {
 		t.Fatal("invalid migration succeeded")
 	}

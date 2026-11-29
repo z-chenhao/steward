@@ -213,7 +213,7 @@ func TestInspectionIndexUpgradeRollbackAndFrozenData(t *testing.T) {
 	// Seed with current constructors, then remove the v32 delivery metadata
 	// and native plugin-boundary metadata so this is actual pre-protocol work.
 	// Existing schema cleanup removes these temporary constructor dependencies.
-	if _, err = db.Exec(responsiveMainSQL + githubObservationsSQL + taskFeedbackSQL + feishuReplySourcesSQL + githubTaskContinuationSQL + githubRuleObservationSQL + rsiPluginsSQL + rsiFeatureSnapshotsSQL + githubSourceMethodSQL); err != nil {
+	if _, err = db.Exec(migrationAt(32) + migrationAt(33) + migrationAt(34) + migrationAt(35) + migrationAt(36) + migrationAt(38) + migrationAt(52) + migrationAt(53) + migrationAt(68)); err != nil {
 		t.Fatal(err)
 	}
 	actor := agent.Actor{Store: s.Runs(history, registry), Registry: registry, Ready: func(context.Context) bool { return true }}
@@ -237,7 +237,7 @@ func TestInspectionIndexUpgradeRollbackAndFrozenData(t *testing.T) {
 	if err = db.QueryRow(`SELECT group_concat(snapshot_id||generation_defaults_json||compatibility_json||capabilities_json,'') FROM model_snapshot`).Scan(&frozen); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:29]...), inspectionSQL+";INVALID SQL")
+	broken := append(append([]string{}, migrations[:29]...), migrationAt(30)+";INVALID SQL")
 	if err = migrate(ctx, db, broken); err == nil {
 		t.Fatal("partial index migration accepted")
 	}

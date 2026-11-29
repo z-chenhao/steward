@@ -81,23 +81,21 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 	if !preview.MeetingManaged {
 		preview.MeetingViews = nil
 	}
-	planManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.PlanViews)
+	plan := uiViewContributions[uiPlanContribution]
+	planManaged, err := r.managedUIPreviewService(ctx, c, h, revision, plan.service)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if planManaged {
-		facts := contract.PlanFacts{Plans: []contract.PlanFact{}}
+		facts := plan.facts(preview.Components)
 		expected := map[int]bool{}
-		for i, component := range preview.Components {
-			if component.Name == "plan_visualization" {
-				expected[i] = true
-				facts.Plans = append(facts.Plans, contract.PlanFact{Component: i, Props: component.Props})
-			}
+		for _, fact := range facts {
+			expected[fact.Component] = true
 		}
 		preview.PlanManaged = true
 		preview.PlanViews = map[int]ui.PlanView{}
-		if len(facts.Plans) > 0 {
-			data, e := readUIPreviewFacts(ctx, h, revision, contract.PlanViews, contract.PlanInput, facts)
+		if len(facts) > 0 {
+			data, e := plan.readFacts(ctx, h, revision, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -111,30 +109,27 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		}
 	}
 
-	cardsManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.CardsViews)
+	cards := uiViewContributions[uiCardsContribution]
+	cardsManaged, err := r.managedUIPreviewService(ctx, c, h, revision, cards.service)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if cardsManaged {
-		facts := contract.CardsFacts{Cards: []contract.CardsFact{}}
+		facts := cards.facts(preview.Components)
 		expected := map[int]int{}
-		for i, component := range preview.Components {
-			if component.Name != "steward.cards" {
-				continue
-			}
+		for _, fact := range facts {
 			var props struct {
 				Items []json.RawMessage `json:"items"`
 			}
-			if json.Unmarshal(component.Props, &props) != nil {
+			if json.Unmarshal(fact.Props, &props) != nil {
 				return ui.Preview{}, false, rsi.ErrInvalid
 			}
-			expected[i] = len(props.Items)
-			facts.Cards = append(facts.Cards, contract.CardsFact{Component: i, Props: component.Props})
+			expected[fact.Component] = len(props.Items)
 		}
 		preview.CardsManaged = true
 		preview.CardsViews = map[int]ui.CardsView{}
-		if len(facts.Cards) > 0 {
-			data, e := readUIPreviewFacts(ctx, h, revision, contract.CardsViews, contract.CardsInput, facts)
+		if len(facts) > 0 {
+			data, e := cards.readFacts(ctx, h, revision, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -150,30 +145,27 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		}
 	}
 
-	tableManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.TableViews)
+	table := uiViewContributions[uiTableContribution]
+	tableManaged, err := r.managedUIPreviewService(ctx, c, h, revision, table.service)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if tableManaged {
-		facts := contract.TableFacts{Tables: []contract.TableFact{}}
+		facts := table.facts(preview.Components)
 		expected := map[int]int{}
-		for i, component := range preview.Components {
-			if component.Name != "Table" {
-				continue
-			}
+		for _, fact := range facts {
 			var props struct {
 				Columns []string `json:"columns"`
 			}
-			if json.Unmarshal(component.Props, &props) != nil {
+			if json.Unmarshal(fact.Props, &props) != nil {
 				return ui.Preview{}, false, rsi.ErrInvalid
 			}
-			expected[i] = len(props.Columns)
-			facts.Tables = append(facts.Tables, contract.TableFact{Component: i, Props: component.Props})
+			expected[fact.Component] = len(props.Columns)
 		}
 		preview.TableManaged = true
 		preview.TableViews = map[int]ui.TableView{}
-		if len(facts.Tables) > 0 {
-			data, e := readUIPreviewFacts(ctx, h, revision, contract.TableViews, contract.TableInput, facts)
+		if len(facts) > 0 {
+			data, e := table.readFacts(ctx, h, revision, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -188,21 +180,17 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 			}
 		}
 	}
-	chartManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.ChartViews)
+	chart := uiViewContributions[uiChartContribution]
+	chartManaged, err := r.managedUIPreviewService(ctx, c, h, revision, chart.service)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if chartManaged {
-		facts := contract.ChartFacts{Charts: []contract.ChartFact{}}
-		for i, component := range preview.Components {
-			if isChartComponent(component.Name) {
-				facts.Charts = append(facts.Charts, contract.ChartFact{Component: i, Name: component.Name, Props: component.Props})
-			}
-		}
+		facts := chart.facts(preview.Components)
 		preview.ChartManaged = true
 		preview.ChartViews = map[int]ui.ChartView{}
-		if len(facts.Charts) > 0 {
-			data, e := readUIPreviewFacts(ctx, h, revision, contract.ChartViews, contract.ChartInput, facts)
+		if len(facts) > 0 {
+			data, e := chart.readFacts(ctx, h, revision, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -220,21 +208,17 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 			}
 		}
 	}
-	formManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.FormViews, contract.FormContract)
+	form := uiViewContributions[uiFormContribution]
+	formManaged, err := r.managedUIPreviewService(ctx, c, h, revision, form.service, contract.FormContract)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if formManaged {
-		facts := contract.FormViewFacts{Forms: []contract.FormViewFact{}}
-		for i, component := range preview.Components {
-			if component.Name == "steward.form" {
-				facts.Forms = append(facts.Forms, contract.FormViewFact{Component: i, Name: component.Name, Props: component.Props})
-			}
-		}
+		facts := form.facts(preview.Components)
 		preview.FormManaged = true
 		preview.FormViews = map[int]ui.FormView{}
-		if len(facts.Forms) > 0 {
-			data, e := readUIPreviewFacts(ctx, h, revision, contract.FormViews, contract.FormViewInput, facts)
+		if len(facts) > 0 {
+			data, e := form.readFacts(ctx, h, revision, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -285,14 +269,6 @@ func (r *Runs) managedUIPreviewService(ctx context.Context, c agent.RunClaim, h 
 		}
 	}
 	return true, nil
-}
-
-func readUIPreviewFacts(ctx context.Context, h rsi.Host, revision, service, inputID string, facts any) (json.RawMessage, error) {
-	input, err := json.Marshal(facts)
-	if err != nil {
-		return nil, err
-	}
-	return h.ReadService(ctx, revision, service, []byte(`{}`), []rsi.InputData{{ID: inputID, Data: input}})
 }
 
 // This is the existing inert transport boundary, not catalog/layout policy.

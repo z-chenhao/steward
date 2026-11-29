@@ -189,7 +189,7 @@ func TestReplySourceMigrationRetainsOldFrozenRoutesAndRollsBack(t *testing.T) {
 	if _, err := s.db.Exec(`DROP TABLE task_code_environment; ` + removeGitHubContinuationFixtureSchema + `DROP TRIGGER message_reply_source; ALTER TABLE message_route DROP COLUMN reply_source_id; PRAGMA user_version=34`); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:34]...), feishuReplySourcesSQL+"; invalid SQL")
+	broken := append(append([]string{}, migrations[:34]...), migrationAt(35)+"; invalid SQL")
 	if err := migrate(ctx, s.db, broken); err == nil {
 		t.Fatal("broken migration accepted")
 	}

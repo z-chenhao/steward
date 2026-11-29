@@ -454,7 +454,7 @@ func TestResponsiveProtocolMigrationIsAtomic(t *testing.T) {
 	if err := migrate(ctx, db, migrations[:31]); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string(nil), migrations[:31]...), responsiveMainSQL+"; INVALID SQL")
+	broken := append(append([]string(nil), migrations[:31]...), migrationAt(32)+"; INVALID SQL")
 	if err := migrate(ctx, db, broken); err == nil {
 		t.Fatal("partial protocol migration was accepted")
 	}

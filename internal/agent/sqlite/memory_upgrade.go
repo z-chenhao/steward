@@ -14,7 +14,12 @@ import (
 // globally or lower user_version to replay already accepted work.
 func adoptSemantic47(ctx context.Context, tx *sql.Tx, version, index int, scripts []string) (string, error) {
 	script := scripts[index]
-	if version != 47 || index != 47 || scripts[46] != costEstimatesSQL || script != semanticMemorySQL {
+	const costEstimatesVersion, semanticMemoryVersion = 47, 48
+	if version != costEstimatesVersion || index != semanticMemoryVersion-1 {
+		return script, nil
+	}
+	costEstimates, semanticMemory := migrationAt(costEstimatesVersion), migrationAt(semanticMemoryVersion)
+	if scripts[costEstimatesVersion-1] != costEstimates || script != semanticMemory {
 		return script, nil
 	}
 	var costs int
@@ -35,7 +40,7 @@ func adoptSemantic47(ctx context.Context, tx *sql.Tx, version, index int, script
 			break
 		}
 		count++
-		if !strings.Contains(semanticMemorySQL, strings.TrimSpace(definition)+";") {
+		if !strings.Contains(semanticMemory, strings.TrimSpace(definition)+";") {
 			err = errors.New("unrecognized pre-release memory schema")
 			break
 		}
@@ -50,5 +55,5 @@ func adoptSemantic47(ctx context.Context, tx *sql.Tx, version, index int, script
 	if count != 4 {
 		return "", errors.New("incomplete pre-release memory schema")
 	}
-	return costEstimatesSQL, nil
+	return costEstimates, nil
 }

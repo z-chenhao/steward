@@ -100,7 +100,7 @@ func TestUICardsControllerBrowserProjectionCASGroupAndRecovery(t *testing.T) {
 	if err := json.Unmarshal(read("../../plugin/intelligentui/testdata/original-cards.json"), &original); err != nil {
 		t.Fatal(err)
 	}
-	core := &cardsControllerCore{cardsCore: cardsCore{view: ui.CardsView{HTML: original.HTML, CSS: string(read("../../plugin/intelligentui/view/cards.css")), Worker: string(read("../../plugin/intelligentui/view/cards-worker.js")), Styles: read("assets/widget.css"), CompactMaxWidth: 760, Contexts: []ui.CardsContext{{Title: "Card choices", VisibleItem: "Alpha"}, {Title: "Card choices", VisibleItem: "Beta"}}}}, states: map[string]ui.ViewState{}}
+	core := &cardsControllerCore{cardsCore: cardsCore{view: ui.CardsView{HTML: original.HTML, CSS: string(read("../../plugin/intelligentui/view/cards.css")), Worker: string(read("../../plugin/intelligentui/legacyv1/cards-worker.js")), Styles: read("assets/widget.css"), CompactMaxWidth: 760, Contexts: []ui.CardsContext{{Title: "Card choices", VisibleItem: "Alpha"}, {Title: "Card choices", VisibleItem: "Beta"}}}}, states: map[string]ui.ViewState{}}
 	webRoot, err := filepath.Abs("../../../web")
 	if err != nil {
 		t.Fatal(err)

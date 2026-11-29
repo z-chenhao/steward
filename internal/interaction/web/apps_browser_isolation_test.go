@@ -59,7 +59,7 @@ func TestAppsBrowserActualOpaqueWorkerTransport(t *testing.T) {
 	var aliasErrors, aliasReads atomic.Int64
 	var automatic atomic.Int64
 	var accepted atomic.Int64
-	owningCSS, err := os.ReadFile("../../plugin/appsinterface/view/apps.css")
+	owningCSS, err := os.ReadFile("../../plugin/appsinterface/legacyv1/apps.css")
 	if err != nil {
 		t.Fatal(err)
 	}

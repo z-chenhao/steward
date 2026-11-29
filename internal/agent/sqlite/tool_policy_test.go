@@ -477,7 +477,7 @@ func TestToolPolicyV9MigrationRollbackAndFrozenSnapshot(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO capability_snapshot VALUES('old',1,'main','hash','hash','agent',0,'[]',1)`); err != nil {
 		t.Fatal(err)
 	}
-	broken := append(append([]string{}, migrations[:9]...), toolPolicySQL+`; INVALID DDL`)
+	broken := append(append([]string{}, migrations[:9]...), migrationAt(10)+`; INVALID DDL`)
 	if err = migrate(ctx, db, broken); err == nil {
 		t.Fatal("partial migration committed")
 	}

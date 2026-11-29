@@ -662,7 +662,7 @@ func TestAutomationMigrationPreservesPriorAndRollsBack(t *testing.T) {
 	if _, e := db.Exec(`INSERT INTO agent_config VALUES(1,'prior-automation',NULL,'setup_required',7,1,1)`); e != nil {
 		t.Fatal(e)
 	}
-	failed := append(append([]string{}, migrations[:22]...), automationSQL+"; INVALID SQL")
+	failed := append(append([]string{}, migrations[:22]...), migrationAt(23)+"; INVALID SQL")
 	if e := migrate(ctx, db, failed); e == nil {
 		t.Fatal("fault accepted")
 	}
@@ -701,7 +701,7 @@ func TestAutomationPrivacyMigrationRetainsAuditAndFailsClosed(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			broken := append(append([]string{}, migrations[:23]...), automationPrivacySQL+`; INVALID SQL`)
+			broken := append(append([]string{}, migrations[:23]...), migrationAt(24)+`; INVALID SQL`)
 			if err := migrate(ctx, db, broken); err == nil {
 				t.Fatal("partial migration accepted")
 			}

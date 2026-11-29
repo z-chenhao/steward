@@ -29,7 +29,7 @@ func testCardsLiteralTextBrowser(t *testing.T) {
 	if err = json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	worker, err := os.ReadFile("../../plugin/intelligentui/view/cards-worker.js")
+	worker, err := os.ReadFile("../../plugin/intelligentui/legacyv1/cards-worker.js")
 	if err != nil {
 		t.Fatal(err)
 	}

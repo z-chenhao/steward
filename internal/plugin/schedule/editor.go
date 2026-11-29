@@ -2,10 +2,9 @@ package schedule
 
 import (
 	"context"
+	"github.com/z-chenhao/assistant/internal/automation/calendarv1"
 	"github.com/z-chenhao/assistant/internal/plugin/schedule/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
-	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -32,27 +31,12 @@ func editorProjection(ctx context.Context, call rsiplugin.Call) (rsiplugin.Resul
 		return rsiplugin.JSONResult(ctx, bad)
 	}
 	value := contract.ProjectionResult{Frequency: "custom", Clock: "08:00"}
-	fields := strings.Fields(facts.Spec)
-	if len(fields) == 5 {
-		minute, em := strconv.Atoi(fields[0])
-		hour, eh := strconv.Atoi(fields[1])
-		if em == nil && eh == nil && minute >= 0 && minute < 60 && hour >= 0 && hour < 24 {
-			value.Clock = time.Date(2000, 1, 1, hour, minute, 0, 0, time.UTC).Format("15:04")
-			switch {
-			case fields[2] == "*" && fields[3] == "*" && fields[4] == "*":
-				value.Frequency = "daily"
-			case fields[2] == "*" && fields[3] == "*" && fields[4] == "1-5":
-				value.Frequency = "weekdays"
-			case fields[2] == "*" && fields[3] == "*" && len(fields[4]) == 1 && fields[4] >= "0" && fields[4] <= "6":
-				value.Frequency = "weekly"
-				value.Weekday = fields[4]
-			case fields[3] == "*" && fields[4] == "*":
-				if day, err := strconv.Atoi(fields[2]); err == nil && day >= 1 && day <= 31 {
-					value.Frequency = "monthly"
-					value.Day = fields[2]
-				}
-			}
-		}
+	display := calendarv1.DescribeCron(facts.Spec)
+	if display.Clock != "" {
+		value.Clock = display.Clock
+	}
+	if display.Frequency != "" {
+		value.Frequency, value.Weekday, value.Day = display.Frequency, display.Weekday, display.Day
 	}
 	return rsiplugin.JSONResult(ctx, value)
 }

@@ -82,7 +82,7 @@ func browserFixturePackage(t *testing.T, version string, provided bool) string {
 		}
 		modified := strings.Replace(string(body), "Worker: browserWorker", `Worker: ""`, 1)
 		if version == "1.23.0" {
-			modified = strings.Replace(string(body), "CSS: browserCSS", `CSS: browserCSS+"\n.app-account{padding:24px 0}"`, 1)
+			modified = strings.Replace(string(body), "CSS: legacyv1.Stylesheet()", `CSS: legacyv1.Stylesheet()+"\n.app-account{padding:24px 0}"`, 1)
 		}
 		if modified == string(body) {
 			t.Fatal("browser source marker missing")
@@ -219,7 +219,7 @@ func testBrowserProfileLifecycle(t *testing.T, prior bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	css, err := os.ReadFile("../plugin/appsinterface/view/apps.css")
+	css, err := os.ReadFile("../plugin/appsinterface/legacyv1/apps.css")
 	if err != nil {
 		t.Fatal(err)
 	}

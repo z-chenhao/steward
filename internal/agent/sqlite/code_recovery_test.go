@@ -239,7 +239,7 @@ func TestCodeRecoveryMigrationV16RollbackAndPreservation(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO agent_config VALUES(1,'prior',NULL,'setup_required',7,1,1)`); err != nil {
 		t.Fatal(err)
 	}
-	if err = migrate(ctx, db, append(append([]string{}, migrations[:16]...), codeRecoverySQL+`; INVALID SQL;`)); err == nil {
+	if err = migrate(ctx, db, append(append([]string{}, migrations[:16]...), migrationAt(17)+`; INVALID SQL;`)); err == nil {
 		t.Fatal("accepted broken migration")
 	}
 	var version int

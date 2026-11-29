@@ -65,7 +65,11 @@ func defaultFeaturePackage(t *testing.T, name string, module []byte) string {
 			t.Fatal(err)
 		}
 		for _, file := range []string{"memory.html", "memory.css", "copy.json", "memory-worker.js"} {
-			raw, err := os.ReadFile(filepath.Join("../plugin/memoryinspector/view", file))
+			sourceDir := "view"
+			if file == "memory.css" {
+				sourceDir = "legacyv1"
+			}
+			raw, err := os.ReadFile(filepath.Join("../plugin/memoryinspector", sourceDir, file))
 			if err != nil {
 				t.Fatal(err)
 			}

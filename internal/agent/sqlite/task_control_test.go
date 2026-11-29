@@ -563,7 +563,7 @@ func TestTaskControlV8MigrationPreservesStateAndRollsBack(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO task(task_id,task_ref,agent_id,conversation_id,title,anchor_task,anchor_artifact_refs,status,task_epoch,created_at,updated_at,version) VALUES('prior','task:prior','agent','conversation','title','immutable anchor','[]','active',1,100,100,1)`); err != nil {
 		t.Fatal(err)
 	}
-	if err = migrate(ctx, db, append(append([]string{}, migrations[:8]...), taskControlSQL+"; INVALID DDL")); err == nil {
+	if err = migrate(ctx, db, append(append([]string{}, migrations[:8]...), migrationAt(9)+"; INVALID DDL")); err == nil {
 		t.Fatal("invalid migration accepted")
 	}
 	var version, columns int

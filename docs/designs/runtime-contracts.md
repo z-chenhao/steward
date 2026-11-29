@@ -102,6 +102,8 @@ Main、Root、Child、工具调用与私有 Curator 使用普通对象 ID。宿�
 
 数据库文件、Artifact 二进制和日志位于配置的 data root 下；不得依赖进程当前目录。migration 必须前向执行、可在空库重建，并在不兼容版本时 fail-fast，不能带病启动。
 
+State Store 按 `migrations/NNN_*.sql` 的连续编号加载二进制内的 SQL。启动校验目录与 Store 声明的当前版本一致。新增 migration 时同步更新 Store 版本和系统测试夹具的 schema 期望。
+
 `state.db` 的空库初始化可使用从前二十一个历史 migration 生成的 schema，减少重复 ALTER 引起的 schema 解析。快照对应 schema version 21，不是另一种磁盘格式；既有库照常逐版升级，快照之后的新增迁移仍逐版执行。生成文件绑定历史脚本摘要，漂移时 fail-closed；创建、版本更新和后续 migration 在同一个 immediate transaction 内。测试必须验证表/索引/触发器及初始数据与逐版重放一致、失败全回滚，以及提交前后 kill/restart。
 
 <a id="contract-162-最小持久化模型"></a>
