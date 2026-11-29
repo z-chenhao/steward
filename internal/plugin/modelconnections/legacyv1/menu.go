@@ -1,4 +1,4 @@
-package web
+package legacyv1
 
 import (
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// legacyModelMenuV1 serves installations which have never activated the model
+// Menu serves installations which have never activated the model
 // connection service. Remove when those historical embeddings are retired.
-func legacyModelMenuV1(f contract.Facts) contract.Projection {
+func Menu(f contract.Facts) contract.Projection {
 	if f.Browser != nil {
-		return legacyBrowserMenuV1(*f.Browser)
+		return browserMenu(*f.Browser)
 	}
 	out := contract.Projection{Choices: []contract.Choice{}}
 	seen := map[string]bool{}

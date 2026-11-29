@@ -487,7 +487,7 @@ Host 只核对行位置／字段前缀／UTF‑8 和固定 V1 记录编码，不
 
 第六个私有服务 `steward.web-html/1` 将简单 HTML 的子树选择、空白规范化、实体解析和标题配方放入 Web Access 隔离包。真实消费者是 `web_fetch` 和未配置 Node 提取器的正文 HTML 路径；后者不是替换已经配置的 Readability／PDF 提取器。Host 以调用级 `WithHTMLParser` 绑定原 Run 的图，只传原页面字节，不传 URL、配置、凭据或路径。原 2 MiB fetch／8 MiB content 输入以原始 descriptor 传送；独立进程通过具名 `steward.web-html-output/1` 返回派生标题／正文，普通返回值仅含摘要与长度。底座只接纳有限 UTF‑8 字节、同次输出摘要／长度和当前权限，不在 Host 再执行一份 DOM 业务算法；结果仍为不可信网页派生内容，摘要一致性不证明提取语义正确，候选须由独立 owner 行为验证裁定。
 
-HTML 的受管配方位于 `internal/plugin/webhtml/html.go`，原 fetch 中的内联实现已删除；`html_legacy.go:parseHTMLLegacyV1` 保留确切旧配方，仅服务缺少 parser 冻结标记的历史 Run、明确未打包载体和已有十九包选择的历史边界。没有受管错误后 native fallback。没有这些确切消费者时删除该入口；这不是新 Run 的第二个默认入口；历史解释器不反向依赖插件包，保持连接／内容机制的原依赖方向。新包实际将 nav 子树选择独立换版，旧五服务 Run、已排队六服务 Run、回退／退休／停用和迟到撤权均保持原边界。这个窄 decoder seam 是两个现有消费方需要的资源隔离机制，不开放任意脚本、进程或网络解析接口。
+受管 HTML 解码由 `internal/plugin/webhtml/service.go` 分发。插件和具名历史入口分别编译私有 `internal/webcontent/htmlv1` 配方。历史入口服务缺少 parser 冻结标记的 Run、明确未打包载体和已有十九包选择的历史边界。受管调用在原图内完成，错误沿原调用路径返回。后续配方换版须为这些消费者保留 V1。
 
 第七个私有服务 `steward.web-image/1` 持有实际图片转换：尺寸配方、白底合成、重采样、JPEG 质量、输出编码和说明文字均在隔离包中执行。现有 content／includeContent／source_check 的图片路径绑定原 Run 的 decoder，只释放原始图片 descriptor 与检测到的实际 codec；不释放原 URL、配置、凭据或路径。Host 仅先验原 8 MiB／32M 像素硬分配界限，接纳同次输出摘要，校验实际 PNG／JPEG 编码、整幅图像解码、声明尺寸与当前权限。没有把 2000 像素、质量 85 或旧说明文本固定为内核规则。
 

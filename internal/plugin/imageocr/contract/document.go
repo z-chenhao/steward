@@ -1,13 +1,9 @@
 package contract
 
-type Word struct {
-	Text       string  `json:"text"`
-	X          int     `json:"x"`
-	Y          int     `json:"y"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Confidence float64 `json:"confidence"` // Engine score, 0–100; not a probability.
-}
+import "github.com/z-chenhao/assistant/internal/media/ocr/tsvv1"
+
+type Word = tsvv1.Word
+
 type Document struct {
 	Method    string   `json:"method"`
 	Languages []string `json:"languages"`

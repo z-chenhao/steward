@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"html/template"
 	"strconv"
 	"strings"
@@ -18,11 +16,10 @@ func compileAppSettingsMarkup(source string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	var seed [16]byte
-	if _, err = rand.Read(seed[:]); err != nil {
+	n, err := markupProbeNonce()
+	if err != nil {
 		return nil, err
 	}
-	n := hex.EncodeToString(seed[:])
 	d := appSettingsMarkupData{SettingsCopy: contract.SettingsCopy{KeyRefLabel: "key_" + n, AppLabel: "app_" + n, ConfigLabel: "config_" + n, RemoveLabel: "remove_" + n, AddLabel: "add_" + n, SaveLabel: "save_" + n}, ProjectTitle: "project_" + n, AuthenticationTitle: "auth_" + n, KeyRef: "env:key_" + n, App: "app_value_" + n, Config: "config_value_" + n, Index: 37}
 	d.Identity = template.HTML(`<input type="hidden" name="interface_revision" value="graph_` + n + `"><input type="hidden" name="revision" value="71">`)
 	d.ProjectHelp = template.HTML(`<span data-probe="project_` + n + `">Original project help</span>`)
@@ -41,13 +38,9 @@ func compileAppSettingsMarkup(source string) (*template.Template, error) {
 }
 
 func validAppSettingsMarkup(raw, part string, d appSettingsMarkupData) bool {
-	nodes, err := markupNodes(raw)
-	if err != nil {
+	root := markupContainer(raw)
+	if root == nil {
 		return false
-	}
-	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
-	for _, n := range nodes {
-		root.AppendChild(n)
 	}
 	protected := map[*xhtml.Node]bool{}
 	var rows, projectHelp, keyHelp *xhtml.Node
@@ -177,17 +170,7 @@ func validAppSettingsMarkup(raw, part string, d appSettingsMarkupData) bool {
 	} else {
 		return false
 	}
-	var walk func(*xhtml.Node) bool
-	walk = func(n *xhtml.Node) bool {
-		if protected[n] {
-			return true
-		}
-		if n.Type == xhtml.TextNode {
-			return true
-		}
-		if n.Type != xhtml.ElementNode {
-			return false
-		}
+	return validMarkupElements(root, protected, func(n *xhtml.Node) bool {
 		if !strings.Contains(" div span section h2 form label input details summary fieldset legend button ", " "+n.Data+" ") {
 			return false
 		}
@@ -231,14 +214,8 @@ func validAppSettingsMarkup(raw, part string, d appSettingsMarkupData) bool {
 				}
 			}
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if !walk(c) {
-				return false
-			}
-		}
 		return true
-	}
-	return walk(root)
+	})
 }
 func appSettingsAttributes(n *xhtml.Node, want map[string]string) bool {
 	if len(n.Attr) != len(want) {

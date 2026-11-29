@@ -42,7 +42,11 @@ func TestToolDiscoveryOriginal288FrozenRankings(t *testing.T) {
 		t.Fatal(err, len(fixtures.Cases))
 	}
 	for i, c := range fixtures.Cases {
-		pool, metadata := toolDiscoveryPool(fixtures.Catalogs[c.Catalog], c.Loaded)
+		specs := fixtures.Catalogs[c.Catalog]
+		if got := tool.SearchToolsLegacyV1(specs, c.Loaded, c.Query, c.Limit); !reflect.DeepEqual(got, c.Expected) {
+			t.Fatalf("original native case %d changed: got=%#v want=%#v", i, got, c.Expected)
+		}
+		pool, metadata := toolDiscoveryPool(specs, c.Loaded)
 		f := contract.Facts{Query: c.Query, Candidates: metadata}
 		encoded := contract.Encode(f)
 		decoded, err := contract.Decode(encoded, len(metadata))
@@ -155,8 +159,9 @@ func toolDiscoveryVersionPackage(t *testing.T, version string) string {
 	t.Helper()
 	dir := t.TempDir()
 	replacements := map[string]string{}
-	for _, name := range []string{"plugin.go", "rank.go"} {
-		path, err := filepath.Abs("../../plugin/tooldiscovery/" + name)
+	for _, sourcePath := range []string{"../../plugin/tooldiscovery/plugin.go", "../../tool/discoveryv1/rank.go"} {
+		name := filepath.Base(sourcePath)
+		path, err := filepath.Abs(sourcePath)
 		if err != nil {
 			t.Fatal(err)
 		}

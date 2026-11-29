@@ -111,7 +111,7 @@ func (s *Server) modelChoices(ctx context.Context, catalog bool) (composerModels
 		}
 	}
 	if !managed {
-		projected = legacyModelMenuV1(facts)
+		projected = legacyv1.Menu(facts)
 	}
 	if err = validateModelMenu(facts, projected); err != nil {
 		return v, err

@@ -42,7 +42,7 @@ func webVersionPackage(t *testing.T, version string) string {
 	t.Helper()
 	directory := t.TempDir()
 	replacements := map[string]string{}
-	for _, name := range []string{"rsi.go", "search.go", "read_policy.go", "research_policy.go", "fetch_policy.go", "normalize_policy.go", "route_policy.go", "../webhtml/html.go", "../webimage/image.go"} {
+	for _, name := range []string{"rsi.go", "search_legacy.go", "read_policy.go", "research_policy.go", "fetch_policy.go", "normalize_policy.go", "route_policy.go", "../../webcontent/htmlv1/html.go", "../webimage/image.go"} {
 		path, err := filepath.Abs("../../plugin/webaccess/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +52,10 @@ func webVersionPackage(t *testing.T, version string) string {
 			t.Fatal(err)
 		}
 		code := string(raw)
-		if name == "../webhtml/html.go" && version == "1.18.0" {
+		if name == "../../webcontent/htmlv1/html.go" && version == "1.18.0" {
+			if !strings.Contains(code, `"nav", "footer",`) {
+				t.Fatal("independent simple HTML rule missing")
+			}
 			code = strings.Replace(code, `"nav", "footer",`, `"footer",`, 1)
 		}
 		if name == "../webimage/image.go" {

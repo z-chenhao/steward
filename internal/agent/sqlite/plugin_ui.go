@@ -16,21 +16,15 @@ import (
 // uiPreparation keeps business interpretation outside the writer transaction.
 // Host retains invocation authority, privacy fences and publication quotas.
 type uiPreparation struct {
-	formViewManaged bool
-	formViewOutput  json.RawMessage
-	chartManaged    bool
-	chartOutput     json.RawMessage
-	managed         bool
-	planManaged     bool
-	planOutput      json.RawMessage
-	cardsManaged    bool
-	cardsOutput     json.RawMessage
-	tableManaged    bool
-	tableOutput     json.RawMessage
-	args            string
-	document        string
-	failure         string
-	access          evidenceAccess
+	managed bool
+	views   [len(uiViewContributions)]struct {
+		managed bool
+		raw     json.RawMessage
+	}
+	args     string
+	document string
+	failure  string
+	access   evidenceAccess
 }
 
 func (t *tools) prepareUI(ctx context.Context, inv tool.Invocation) (p uiPreparation, err error) {
@@ -38,25 +32,11 @@ func (t *tools) prepareUI(ctx context.Context, inv tool.Invocation) (p uiPrepara
 	if err != nil || !p.managed {
 		return p, err
 	}
-	p.planManaged, err = t.runs.managedRunService(ctx, t.claim.RunID(), contract.PlanViews)
-	if err != nil {
-		return p, err
-	}
-	p.cardsManaged, err = t.runs.managedRunService(ctx, t.claim.RunID(), contract.CardsViews)
-	if err != nil {
-		return p, err
-	}
-	p.tableManaged, err = t.runs.managedRunService(ctx, t.claim.RunID(), contract.TableViews)
-	if err != nil {
-		return p, err
-	}
-	p.chartManaged, err = t.runs.managedRunService(ctx, t.claim.RunID(), contract.ChartViews)
-	if err != nil {
-		return p, err
-	}
-	p.formViewManaged, err = t.runs.managedRunService(ctx, t.claim.RunID(), contract.FormViews)
-	if err != nil {
-		return p, err
+	for slot, view := range uiViewContributions {
+		p.views[slot].managed, err = t.runs.managedRunService(ctx, t.claim.RunID(), view.service)
+		if err != nil {
+			return p, err
+		}
 	}
 	needed := false
 	err = t.runs.evidenceReadTx(ctx, func(tx *sql.Tx) error {
@@ -73,69 +53,11 @@ func (t *tools) prepareUI(ctx context.Context, inv tool.Invocation) (p uiPrepara
 		e = tx.QueryRowContext(ctx, `SELECT document_json FROM ui_widget WHERE invocation_id=? AND run_id=?`, inv.ID, t.claim.RunID()).Scan(&saved)
 		if e == nil {
 			p.document = saved
-			if p.planManaged {
-				var receipt string
-				if e = tx.QueryRowContext(ctx, `SELECT p.result_json FROM ui_plan_view_snapshot p JOIN ui_widget w USING(invocation_id) JOIN rsi_run b USING(run_id) WHERE p.invocation_id=? AND w.run_id=? AND p.graph_revision=b.graph_revision`, inv.ID, t.claim.RunID()).Scan(&receipt); e != nil {
-					return e
-				}
-				var result contract.PlanViewsResult
-				if e = rsiplugin.DecodeResult([]byte(receipt), &result); e != nil {
-					return e
-				}
-				if e = validPlanViews(saved, result); e != nil {
-					return e
-				}
-			}
-			if p.cardsManaged {
-				var receipt string
-				if e = tx.QueryRowContext(ctx, `SELECT p.result_json FROM ui_cards_view_snapshot p JOIN ui_widget w USING(invocation_id) JOIN rsi_run b USING(run_id) WHERE p.invocation_id=? AND w.run_id=? AND p.graph_revision=b.graph_revision`, inv.ID, t.claim.RunID()).Scan(&receipt); e != nil {
-					return e
-				}
-				var result contract.CardsViewsResult
-				if e = rsiplugin.DecodeResult([]byte(receipt), &result); e != nil {
-					return e
-				}
-				if e = validCardsViews(saved, result); e != nil {
-					return e
-				}
-			}
-			if p.tableManaged {
-				var receipt string
-				if e = tx.QueryRowContext(ctx, `SELECT p.result_json FROM ui_table_view_snapshot p JOIN ui_widget w USING(invocation_id) JOIN rsi_run b USING(run_id) WHERE p.invocation_id=? AND w.run_id=? AND p.graph_revision=b.graph_revision`, inv.ID, t.claim.RunID()).Scan(&receipt); e != nil {
-					return e
-				}
-				var result contract.TableViewsResult
-				if e = rsiplugin.DecodeResult([]byte(receipt), &result); e != nil {
-					return e
-				}
-				if e = validTableViews(saved, result); e != nil {
-					return e
-				}
-			}
-			if p.chartManaged {
-				var receipt string
-				if e = tx.QueryRowContext(ctx, `SELECT p.result_json FROM ui_chart_view_snapshot p JOIN ui_widget w USING(invocation_id) JOIN rsi_run b USING(run_id) WHERE p.invocation_id=? AND w.run_id=? AND p.graph_revision=b.graph_revision`, inv.ID, t.claim.RunID()).Scan(&receipt); e != nil {
-					return e
-				}
-				var result contract.ChartViewsResult
-				if e = rsiplugin.DecodeResult([]byte(receipt), &result); e != nil {
-					return e
-				}
-				if e = validChartViews(saved, result); e != nil {
-					return e
-				}
-			}
-			if p.formViewManaged {
-				var receipt string
-				if e = tx.QueryRowContext(ctx, `SELECT p.result_json FROM ui_form_view_snapshot p JOIN ui_widget w USING(invocation_id) JOIN rsi_run b USING(run_id) WHERE p.invocation_id=? AND w.run_id=? AND p.graph_revision=b.graph_revision`, inv.ID, t.claim.RunID()).Scan(&receipt); e != nil {
-					return e
-				}
-				var result contract.FormViewsResult
-				if e = rsiplugin.DecodeResult([]byte(receipt), &result); e != nil {
-					return e
-				}
-				if e = validFormViews(saved, result); e != nil {
-					return e
+			for slot, view := range uiViewContributions {
+				if p.views[slot].managed {
+					if err := view.recover(ctx, tx, inv.ID, t.claim.RunID(), saved); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
@@ -205,7 +127,7 @@ func (t *tools) prepareUI(ctx context.Context, inv tool.Invocation) (p uiPrepara
 	defer cancelViews()
 	viewSem := make(chan struct{}, 3)
 	var viewWG sync.WaitGroup
-	var viewErrs [5]error
+	var viewErrs [len(uiViewContributions)]error
 	runView := func(slot int, fn func() error) {
 		viewWG.Add(1)
 		go func() {
@@ -223,175 +145,14 @@ func (t *tools) prepareUI(ctx context.Context, inv tool.Invocation) (p uiPrepara
 			}
 		}()
 	}
-	if p.planManaged {
-		runView(0, func() error {
-			viewBinding, e := h.ServiceInstance(viewCtx, a.pluginGraph, contract.PlanViews)
-			if e != nil {
-				return e
-			}
-			if viewBinding.InstanceID != b.InstanceID || viewBinding.PackageDigest != b.PackageDigest {
-				return rsi.ErrInvalid
-			}
-			facts := contract.PlanFacts{Plans: []contract.PlanFact{}}
-			for i, c := range acceptedDocument.Components {
-				if c.Name == "plan_visualization" {
-					facts.Plans = append(facts.Plans, contract.PlanFact{Component: i, Props: c.Props})
-				}
-			}
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return e
-			}
-			viewRaw, e := h.ReadService(viewCtx, a.pluginGraph, contract.PlanViews, []byte(`{}`), []rsi.InputData{{ID: contract.PlanInput, Data: input}})
-			if e != nil {
-				return e
-			}
-			var views contract.PlanViewsResult
-			if e = rsiplugin.DecodeResult(viewRaw, &views); e != nil {
-				return e
-			}
-			if e = validPlanViews(result.DocumentJSON, views); e != nil {
-				return e
-			}
-			p.planOutput = viewRaw
-			return nil
-		})
-	}
-	if p.cardsManaged {
-		runView(1, func() error {
-			viewBinding, e := h.ServiceInstance(viewCtx, a.pluginGraph, contract.CardsViews)
-			if e != nil {
-				return e
-			}
-			if viewBinding.InstanceID != b.InstanceID || viewBinding.PackageDigest != b.PackageDigest {
-				return rsi.ErrInvalid
-			}
-			facts := contract.CardsFacts{Cards: []contract.CardsFact{}}
-			for i, c := range acceptedDocument.Components {
-				if c.Name == "steward.cards" {
-					facts.Cards = append(facts.Cards, contract.CardsFact{Component: i, Props: c.Props})
-				}
-			}
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return e
-			}
-			viewRaw, e := h.ReadService(viewCtx, a.pluginGraph, contract.CardsViews, []byte(`{}`), []rsi.InputData{{ID: contract.CardsInput, Data: input}})
-			if e != nil {
-				return e
-			}
-			var views contract.CardsViewsResult
-			if e = rsiplugin.DecodeResult(viewRaw, &views); e != nil {
-				return e
-			}
-			if e = validCardsViews(result.DocumentJSON, views); e != nil {
-				return e
-			}
-			p.cardsOutput = viewRaw
-			return nil
-		})
-	}
-	if p.tableManaged {
-		runView(2, func() error {
-			viewBinding, e := h.ServiceInstance(viewCtx, a.pluginGraph, contract.TableViews)
-			if e != nil {
-				return e
-			}
-			if viewBinding.InstanceID != b.InstanceID || viewBinding.PackageDigest != b.PackageDigest {
-				return rsi.ErrInvalid
-			}
-			facts := contract.TableFacts{Tables: []contract.TableFact{}}
-			for i, c := range acceptedDocument.Components {
-				if c.Name == "Table" {
-					facts.Tables = append(facts.Tables, contract.TableFact{Component: i, Props: c.Props})
-				}
-			}
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return e
-			}
-			viewRaw, e := h.ReadService(viewCtx, a.pluginGraph, contract.TableViews, []byte(`{}`), []rsi.InputData{{ID: contract.TableInput, Data: input}})
-			if e != nil {
-				return e
-			}
-			var views contract.TableViewsResult
-			if e = rsiplugin.DecodeResult(viewRaw, &views); e != nil {
-				return e
-			}
-			if e = validTableViews(result.DocumentJSON, views); e != nil {
-				return e
-			}
-			p.tableOutput = viewRaw
-			return nil
-		})
-	}
-	if p.chartManaged {
-		runView(3, func() error {
-			viewBinding, e := h.ServiceInstance(viewCtx, a.pluginGraph, contract.ChartViews)
-			if e != nil {
-				return e
-			}
-			if viewBinding.InstanceID != b.InstanceID || viewBinding.PackageDigest != b.PackageDigest {
-				return rsi.ErrInvalid
-			}
-			facts := contract.ChartFacts{Charts: []contract.ChartFact{}}
-			for i, c := range acceptedDocument.Components {
-				if isChartComponent(c.Name) {
-					facts.Charts = append(facts.Charts, contract.ChartFact{Component: i, Name: c.Name, Props: c.Props})
-				}
-			}
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return e
-			}
-			viewRaw, e := h.ReadService(viewCtx, a.pluginGraph, contract.ChartViews, []byte(`{}`), []rsi.InputData{{ID: contract.ChartInput, Data: input}})
-			if e != nil {
-				return e
-			}
-			var views contract.ChartViewsResult
-			if e = rsiplugin.DecodeResult(viewRaw, &views); e != nil {
-				return e
-			}
-			if e = validChartViews(result.DocumentJSON, views); e != nil {
-				return e
-			}
-			p.chartOutput = viewRaw
-			return nil
-		})
-	}
-	if p.formViewManaged {
-		runView(4, func() error {
-			viewBinding, e := h.ServiceInstance(viewCtx, a.pluginGraph, contract.FormViews)
-			if e != nil {
-				return e
-			}
-			if viewBinding.InstanceID != b.InstanceID || viewBinding.PackageDigest != b.PackageDigest {
-				return rsi.ErrInvalid
-			}
-			facts := contract.FormViewFacts{Forms: []contract.FormViewFact{}}
-			for i, c := range acceptedDocument.Components {
-				if c.Name == "steward.form" {
-					facts.Forms = append(facts.Forms, contract.FormViewFact{Component: i, Name: c.Name, Props: c.Props})
-				}
-			}
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return e
-			}
-			viewRaw, e := h.ReadService(viewCtx, a.pluginGraph, contract.FormViews, []byte(`{}`), []rsi.InputData{{ID: contract.FormViewInput, Data: input}})
-			if e != nil {
-				return e
-			}
-			var views contract.FormViewsResult
-			if e = rsiplugin.DecodeResult(viewRaw, &views); e != nil {
-				return e
-			}
-			if e = validFormViews(result.DocumentJSON, views); e != nil {
-				return e
-			}
-			p.formViewOutput = viewRaw
-			return nil
-		})
+	for slot, view := range uiViewContributions {
+		if p.views[slot].managed {
+			runView(slot, func() error {
+				raw, err := view.read(viewCtx, h, a.pluginGraph, b, result.DocumentJSON, acceptedDocument.Components)
+				p.views[slot].raw = raw
+				return err
+			})
+		}
 	}
 	viewWG.Wait()
 	for _, e := range viewErrs {

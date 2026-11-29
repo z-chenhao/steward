@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"html/template"
 	"strings"
 
@@ -18,11 +16,10 @@ func compileAppAccountMarkup(source string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	var seed [16]byte
-	if _, err := rand.Read(seed[:]); err != nil {
+	n, err := markupProbeNonce()
+	if err != nil {
 		return nil, err
 	}
-	n := hex.EncodeToString(seed[:])
 	d := appAccountMarkupData{Name: "name_" + n, Alias: "alias_" + n, Status: "status_" + n, StatusLabel: "status_label_" + n, Confirm: "confirm_" + n, Description: "description_" + n, Action: "action_" + n, Label: "label_" + n}
 	for _, populated := range []bool{false, true} {
 		if populated {
@@ -44,13 +41,9 @@ func compileAppAccountMarkup(source string) (*template.Template, error) {
 }
 
 func validAppAccountMarkup(raw, part string, d appAccountMarkupData) bool {
-	nodes, err := markupNodes(raw)
-	if err != nil {
+	root := markupContainer(raw)
+	if root == nil {
 		return false
-	}
-	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
-	for _, node := range nodes {
-		root.AppendChild(node)
 	}
 	protected := map[*xhtml.Node]bool{}
 	slots := []template.HTML{}
@@ -60,73 +53,46 @@ func validAppAccountMarkup(raw, part string, d appAccountMarkupData) bool {
 		slots = []template.HTML{d.Identity, d.Buttons}
 	}
 	for _, slot := range slots {
-		expected, err := markupNodes(string(slot))
-		if err != nil {
+		if !matchMarkupSlot(root, slot, protected) {
 			return false
-		}
-		for _, node := range expected {
-			if node.Type != xhtml.ElementNode {
-				return false
-			}
-			canonical := markupSerialize(node)
-			found := markupOne(root, func(n *xhtml.Node) bool { return markupSerialize(n) == canonical })
-			if found == nil || protected[found] {
-				return false
-			}
-			protected[found] = true
 		}
 	}
-	var walk func(*xhtml.Node) bool
-	walk = func(n *xhtml.Node) bool {
-		if protected[n] {
-			return true
-		}
-		if n.Type != xhtml.TextNode && n.Type != xhtml.ElementNode {
+	if !validMarkupElements(root, protected, func(n *xhtml.Node) bool {
+		if n.Data == "form" && part != "actions" || n.Data == "button" && part != "button" {
 			return false
 		}
-		if n.Type == xhtml.ElementNode {
-			if n.Data == "form" && part != "actions" || n.Data == "button" && part != "button" {
-				return false
-			}
-			if !strings.Contains(" div span strong p small section form button ", " "+n.Data+" ") {
-				return false
-			}
-			for _, a := range n.Attr {
-				if a.Namespace != "" {
-					return false
-				}
-				switch a.Key {
-				case "class":
-					for _, c := range strings.Fields(a.Val) {
-						if !strings.Contains(" setting-copy app-account-actions secondary settings-actions field-help ", " "+c+" ") {
-							return false
-						}
-					}
-				case "data-connection-status":
-					if part != "copy" || a.Val != d.Status {
-						return false
-					}
-				case "method", "action", "data-app-action", "data-settings-confirm", "data-confirm-description":
-					if part != "actions" || n.Data != "form" {
-						return false
-					}
-				case "name", "value":
-					if part != "button" || n.Data != "button" {
-						return false
-					}
-				default:
-					return false
-				}
-			}
+		if !strings.Contains(" div span strong p small section form button ", " "+n.Data+" ") {
+			return false
 		}
-		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			if !walk(child) {
+		for _, a := range n.Attr {
+			if a.Namespace != "" {
+				return false
+			}
+			switch a.Key {
+			case "class":
+				for _, c := range strings.Fields(a.Val) {
+					if !strings.Contains(" setting-copy app-account-actions secondary settings-actions field-help ", " "+c+" ") {
+						return false
+					}
+				}
+			case "data-connection-status":
+				if part != "copy" || a.Val != d.Status {
+					return false
+				}
+			case "method", "action", "data-app-action", "data-settings-confirm", "data-confirm-description":
+				if part != "actions" || n.Data != "form" {
+					return false
+				}
+			case "name", "value":
+				if part != "button" || n.Data != "button" {
+					return false
+				}
+			default:
 				return false
 			}
 		}
 		return true
-	}
-	if !walk(root) {
+	}) {
 		return false
 	}
 	text := markupText(root, protected)

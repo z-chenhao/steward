@@ -1,6 +1,5 @@
-// Package webhtml owns the replaceable, repository-private simple HTML recipe.
-// The existing Readability/PDF runtime is a separate, unmigrated boundary.
-package webhtml
+// Package htmlv1 decodes the original simple HTML title and text.
+package htmlv1
 
 import (
 	"golang.org/x/net/html"
@@ -8,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-func parseHTML(raw string) (string, string) {
+func Parse(raw string) (string, string) {
 	doc, e := html.Parse(strings.NewReader(raw))
 	if e != nil {
 		return "", ""

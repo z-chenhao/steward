@@ -105,7 +105,7 @@ func searchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, 
 		return rsiplugin.Result{}, err
 	}
 	observed := map[string]SourceReply{}
-	result, err := searchQueryPolicy(ctx, searchSourceOrder(input), input.Query, func(c context.Context, provider string, q SearchQuery) (SourceObservation, error) {
+	result, err := runSearchV2(ctx, searchSourceOrder(input), input.Query, func(c context.Context, provider string, q SearchQuery) (SourceObservation, error) {
 		var reply SourceReply
 		request := SourceRequest{Provider: provider, NumResults: q.NumResults}
 		if provider == "native" {

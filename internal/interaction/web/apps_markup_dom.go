@@ -15,11 +15,10 @@ import (
 // source. With no string conditionals/functions and closed flat fields, all
 // allowed data flow is substitution;finite boolean cases cover every branch.
 func preflightAppMarkup(m *appMarkup, cardProgram, sideProgram []string) error {
-	seed := make([]byte, 16)
-	if _, err := rand.Read(seed); err != nil {
+	nonce, err := markupProbeNonce()
+	if err != nil {
 		return err
 	}
-	nonce := hex.EncodeToString(seed)
 	for flags := 0; flags < 8; flags++ {
 		for img := 0; img < 2; img++ {
 			for ref := 0; ref < 2; ref++ {
@@ -63,6 +62,62 @@ func appMarkupProbe(n string, img, ref bool) appMarkupData {
 func markupNodes(source string) ([]*xhtml.Node, error) {
 	return xhtml.ParseFragment(strings.NewReader(source), &xhtml.Node{Type: xhtml.ElementNode, Data: "div", DataAtom: atom.Div})
 }
+func markupProbeNonce() (string, error) {
+	var seed [16]byte
+	if _, err := rand.Read(seed[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(seed[:]), nil
+}
+
+func markupContainer(source string, opts ...xhtml.ParseOption) *xhtml.Node {
+	nodes, err := xhtml.ParseFragmentWithOptions(strings.NewReader(source), &xhtml.Node{Type: xhtml.ElementNode, Data: "div", DataAtom: atom.Div}, opts...)
+	if err != nil {
+		return nil
+	}
+	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
+	for _, n := range nodes {
+		root.AppendChild(n)
+	}
+	return root
+}
+
+func matchMarkupSlot(root *xhtml.Node, slot template.HTML, protected map[*xhtml.Node]bool) bool {
+	expected, err := markupNodes(string(slot))
+	if err != nil {
+		return false
+	}
+	for _, node := range expected {
+		if node.Type != xhtml.ElementNode {
+			return false
+		}
+		canonical := markupSerialize(node)
+		found := markupOne(root, func(n *xhtml.Node) bool { return markupSerialize(n) == canonical })
+		if found == nil || protected[found] {
+			return false
+		}
+		protected[found] = true
+	}
+	return true
+}
+
+// Trusted slots are already matched to Host-owned markup, including their
+// descendants. Inspect every remaining element with the owning view's rules.
+func validMarkupElements(n *xhtml.Node, protected map[*xhtml.Node]bool, valid func(*xhtml.Node) bool) bool {
+	if protected[n] || n.Type == xhtml.TextNode {
+		return true
+	}
+	if n.Type != xhtml.ElementNode || !valid(n) {
+		return false
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if !validMarkupElements(c, protected, valid) {
+			return false
+		}
+	}
+	return true
+}
+
 func markupAttr(n *xhtml.Node, key string) string {
 	for _, a := range n.Attr {
 		if a.Key == key {
@@ -279,20 +334,7 @@ func validAppMarkupDOM(source string, d appMarkupData, sidebar bool, nonce strin
 	}
 	// Only the current roles and passive containers are available outside exact
 	// trusted primitive slots. No arbitrary attributes,active content or CSS skin.
-	var visit func(*xhtml.Node) bool
-	visit = func(n *xhtml.Node) bool {
-		if slots[n] {
-			return true
-		}
-		if n.Type == xhtml.CommentNode {
-			return false
-		}
-		if n.Type == xhtml.TextNode {
-			return true
-		}
-		if n.Type != xhtml.ElementNode {
-			return false
-		}
+	return validMarkupElements(root, slots, func(n *xhtml.Node) bool {
 		if !strings.Contains(" article a span div strong form input button ", " "+n.Data+" ") {
 			return false
 		}
@@ -355,12 +397,6 @@ func validAppMarkupDOM(source string, d appMarkupData, sidebar bool, nonce strin
 				return false
 			}
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if !visit(c) {
-				return false
-			}
-		}
 		return true
-	}
-	return visit(root)
+	})
 }

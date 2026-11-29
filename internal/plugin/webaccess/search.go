@@ -13,7 +13,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/connector/searxng"
 	"github.com/z-chenhao/assistant/internal/connector/tavily"
 	"github.com/z-chenhao/assistant/internal/llm"
-	"github.com/z-chenhao/assistant/internal/webcontent"
 )
 
 var errFiltersUnsupported = errors.New("WEB_FILTERS_UNSUPPORTED")
@@ -56,13 +55,13 @@ func searchQueryWith(ctx context.Context, c Config, q SearchQuery, hosted QueryS
 // searches execute this policy in their frozen plugin, never as a fallback.
 func LegacySearch(ctx context.Context, c Config, q SearchQuery, request func(context.Context, string, SearchQuery) (SourceObservation, error)) (SearchResult, error) {
 	if c.Validate() != nil {
-		out, err := legacySearchPolicyV2(ctx, nil, q, nil)
+		out, err := runSearchV2(ctx, nil, q, nil)
 		if err != nil && err.Error() == "INVALID_ARGUMENT" {
 			return out, err
 		}
 		return out, llm.ModelIncompatible
 	}
-	return legacySearchPolicyV2(ctx, c.Order(), q, request)
+	return runSearchV2(ctx, c.Order(), q, request)
 }
 
 // SourceObservation contains provider facts, not a research/routing decision.
@@ -151,97 +150,6 @@ func ReadSourceFacts(ctx context.Context, c Config, source string, q SearchQuery
 		observed.RetrievedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	return observed, err
-}
-
-// searchQueryPolicy owns the current source selection, absent result count,
-// fallback and source presentation. Its resource function is supplied either by
-// the isolated plugin transport or the explicit historical/native caller.
-func searchQueryPolicy(ctx context.Context, order []string, q SearchQuery, request func(context.Context, string, SearchQuery) (SourceObservation, error)) (SearchResult, error) {
-	out := SearchResultBase(q.Query)
-	if q.Validate() != nil {
-		return out, errors.New("INVALID_ARGUMENT")
-	}
-	if q.NumResults == 0 {
-		q.NumResults = 5
-	}
-	if q.Provider != "" && q.Provider != "auto" {
-		allowed := false
-		for _, source := range order {
-			if source == q.Provider {
-				allowed = true
-			}
-		}
-		if !allowed {
-			return out, errors.New("PERMISSION_DENIED")
-		}
-		order = []string{q.Provider}
-	}
-	var err error = llm.ModelIncompatible
-	for _, source := range order {
-		if ctx.Err() != nil {
-			return out, llm.GenerationCancelled
-		}
-		var observed SourceObservation
-		observed, err = request(ctx, source, q)
-		if err == nil {
-			out.Text, out.Sources, out.Usage = observed.Text, observed.Sources, observed.Usage
-		}
-		outcome := "completed"
-		if err != nil {
-			outcome = SourceAttemptCode(err)
-		}
-		out.Attempts = append(out.Attempts, Attempt{source, outcome})
-		if err == nil {
-			out.Provider = source
-			out.Sources = filterSources(out.Sources, q.DomainFilter, q.NumResults)
-			if len(q.DomainFilter) > 0 {
-				out.Text = "Source URLs filtered locally; consult originals for evidence.\n"
-				for _, source := range out.Sources {
-					out.Text += source.Title + "\n" + source.URL + "\n"
-				}
-			}
-			out.RetrievedAt = observed.RetrievedAt
-			return out, nil
-		}
-		if !SourceFallbackAllowed(err) {
-			return out, err
-		}
-	}
-	return out, err
-}
-
-func filterSources(sources []llm.WebSource, filters []string, limit int) []llm.WebSource {
-	out := []llm.WebSource{}
-	seen := map[string]bool{}
-	for _, source := range sources {
-		if webcontent.ValidURL(source.URL) != nil || seen[source.URL] {
-			continue
-		}
-		u, _ := url.Parse(source.URL)
-		host := strings.ToLower(u.Hostname())
-		hasInclude, include, exclude := false, false, false
-		for _, filter := range filters {
-			deny := strings.HasPrefix(filter, "-")
-			domain := strings.ToLower(strings.TrimPrefix(filter, "-"))
-			match := host == domain || strings.HasSuffix(host, "."+domain)
-			if deny {
-				exclude = exclude || match
-			} else {
-				hasInclude = true
-				include = include || match
-			}
-		}
-		if exclude || hasInclude && !include {
-			continue
-		}
-		seen[source.URL] = true
-		source.Title = webcontent.Preview(source.Title, 1024)
-		out = append(out, source)
-		if len(out) >= limit {
-			break
-		}
-	}
-	return out
 }
 
 // SearchResultBase supplies mandatory provenance/billing facts. It contains no

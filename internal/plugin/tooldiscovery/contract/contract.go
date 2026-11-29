@@ -4,6 +4,8 @@ package contract
 import (
 	"encoding/binary"
 	"errors"
+
+	"github.com/z-chenhao/assistant/internal/tool/discoveryv1"
 )
 
 const PluginID = "steward.tool-discovery"
@@ -16,7 +18,7 @@ type Request struct {
 }
 
 // No Spec,permissions,scope,credentials,loaded flags or callable object is shared.
-type Candidate struct{ Name, Description, Schema, Namespace, NamespaceDescription string }
+type Candidate = discoveryv1.Candidate
 type Facts struct {
 	Query      string
 	Candidates []Candidate
