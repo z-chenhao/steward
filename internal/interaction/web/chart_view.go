@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -73,17 +71,14 @@ func (s *Server) chartView(w http.ResponseWriter, r *http.Request) {
 }
 
 func renderChartPolicyFrame(w http.ResponseWriter, r *http.Request, view ui.ChartView, readonly bool) {
-	var err error
 	if view.Worker == "" || len(view.Worker) > 16<<10 || !json.Valid(view.Props) {
 		fail(w, 503)
 		return
 	}
-	nonceBytes := make([]byte, 24)
-	if _, err = rand.Read(nonceBytes); err != nil {
-		fail(w, 500)
+	nonce, ok := sandboxFrame(w, frameWorkers)
+	if !ok {
 		return
 	}
-	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
 	display, _ := json.Marshal(struct {
 		Title       string `json:"title"`
 		Description string `json:"description"`
@@ -95,9 +90,5 @@ func renderChartPolicyFrame(w http.ResponseWriter, r *http.Request, view ui.Char
 		Props json.RawMessage `json:"props"`
 	}{view.Name, view.Props})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'nonce-"+nonce+"'; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Origin-Agent-Cluster", "?1")
 	_, _ = fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>Chart policy</title><script nonce="`+nonce+`">(`+chartPolicyBridge+`)(`+string(program)+`,`+string(facts)+`,`+string(display)+`,`+fmt.Sprint(readonly)+`);</script>`)
 }

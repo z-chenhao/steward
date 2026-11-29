@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
-	htmlnode "golang.org/x/net/html"
 )
 
 type tableExportReader interface {
@@ -119,36 +116,11 @@ func renderTableFrame(w http.ResponseWriter, r *http.Request, view ui.TableView,
 		return
 	}
 	markup := tableMarkup(view.HTML)
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		fail(w, 500)
+	nonce, ok := sandboxFrame(w, frameWorkers+frameStyles+frameNoImage)
+	if !ok {
 		return
 	}
-	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'nonce-"+nonce+"'; worker-src blob:; style-src 'unsafe-inline'; font-src data:; img-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()")
-	w.Header().Set("Origin-Agent-Cluster", "?1")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		root, _ := htmlnode.Parse(strings.NewReader(markup))
-		var parts []string
-		var text func(*htmlnode.Node)
-		text = func(n *htmlnode.Node) {
-			if n.Type == htmlnode.ElementNode && n.Data == "template" {
-				return
-			}
-			if n.Type == htmlnode.TextNode && strings.TrimSpace(n.Data) != "" {
-				parts = append(parts, n.Data)
-			}
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				text(c)
-			}
-		}
-		if root != nil {
-			text(root)
-		}
-		_, _ = fmt.Fprint(w, strings.Join(parts, "\n"))
+	if serveFrameText(w, r, markup, true) {
 		return
 	}
 	bodyAttribute := ""
@@ -157,10 +129,7 @@ func renderTableFrame(w http.ResponseWriter, r *http.Request, view ui.TableView,
 		bodyAttribute = " inert"
 		title = "Table preview"
 	}
-	theme := "light"
-	if r.URL.Query().Get("theme") == "dark" {
-		theme = "dark"
-	}
+	theme := frameTheme(r)
 	// json.Marshal escapes <, >, &, U+2028/2029. Candidate source remains a
 	// serialized Blob payload, never a script tag executed in the DOM realm.
 	program, err := json.Marshal(view.Worker)

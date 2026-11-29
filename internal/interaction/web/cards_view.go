@@ -2,18 +2,14 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
-	htmlnode "golang.org/x/net/html"
 )
 
 type cardsViewReader interface {
@@ -71,39 +67,14 @@ func renderCardsView(w http.ResponseWriter, r *http.Request, view ui.CardsView) 
 		return
 	}
 	markup := cardsMarkup(view.HTML)
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		fail(w, 500)
+	nonce, ok := sandboxFrame(w, frameWorkers+frameStyles+frameImages)
+	if !ok {
 		return
 	}
-	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'nonce-"+nonce+"'; worker-src blob:; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()")
-	w.Header().Set("Origin-Agent-Cluster", "?1")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		root, _ := htmlnode.Parse(strings.NewReader(markup))
-		var parts []string
-		var text func(*htmlnode.Node)
-		text = func(n *htmlnode.Node) {
-			if n.Type == htmlnode.TextNode && strings.TrimSpace(n.Data) != "" {
-				parts = append(parts, n.Data)
-			}
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				text(c)
-			}
-		}
-		if root != nil {
-			text(root)
-		}
-		_, _ = fmt.Fprint(w, strings.Join(parts, "\n"))
+	if serveFrameText(w, r, markup, false) {
 		return
 	}
-	theme := "light"
-	if r.URL.Query().Get("theme") == "dark" {
-		theme = "dark"
-	}
+	theme := frameTheme(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprint(w, `<!doctype html><html class="ogui-theme" data-widget-theme="`+theme+`" style="color-scheme:`+theme+`"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cards view</title><script nonce="`+nonce+`">
 (()=>{addEventListener('message',event=>{const value=event.data;if(event.source!==parent||value?.channel!=='steward-cards-view'||value.type!=='theme')return;if(value.theme==='light'||value.theme==='dark'){document.documentElement.style.colorScheme=value.theme;document.documentElement.dataset.widgetTheme=value.theme}if(Number.isFinite(value.viewportWidth)&&value.viewportWidth>0&&value.viewportWidth<=100000)document.documentElement.toggleAttribute('data-host-compact',value.viewportWidth<=`+strconv.Itoa(view.CompactMaxWidth)+`);for(const key of ['--card','--border','--foreground','--muted-foreground','--hover','--font-ui','--font-sans','--control-border']){const token=value.tokens?.[key];if(typeof token==='string'&&token.length<=256)document.documentElement.style.setProperty(key,token)}last=0;if(document.body)report()});let last=0;const report=()=>{const height=Math.ceil(document.body.getBoundingClientRect().height);if(height!==last){last=height;parent.postMessage({channel:'steward-cards-view',type:'height',height},'*')}};addEventListener('DOMContentLoaded',()=>{new ResizeObserver(report).observe(document.body);document.fonts.ready.then(report);report()})})();

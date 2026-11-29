@@ -12,40 +12,27 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"reflect"
 	"strconv"
-	"strings"
 )
 
 func (s *Store) WebFormViewSource(ctx context.Context, ref string) (contract.FormView, ui.Component, string, error) {
-	base, index, ok := strings.Cut(ref, "#")
-	i, err := strconv.Atoi(index)
-	if !ok || err != nil || i < 0 || strconv.Itoa(i) != index || len(ref) > 256 {
-		return contract.FormView{}, ui.Component{}, "", agent.ErrNotFound
-	}
-	var document, receipt, raw, graph string
-	var managed bool
-	err = s.db.QueryRowContext(ctx, `SELECT `+uiStoredColumns+`,p.result_json,p.graph_revision FROM ui_widget w JOIN ui_form_view_snapshot p USING(invocation_id) JOIN run r USING(run_id) JOIN rsi_run b USING(run_id) JOIN tool_invocation t USING(invocation_id) JOIN conversation_intent c ON c.message_id=w.message_id WHERE w.ui_ref=? AND r.kind='main' AND r.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND t.status='succeeded' AND p.graph_revision=b.graph_revision AND EXISTS(SELECT 1 FROM json_each(b.managed_services_json) WHERE value=?)`, base, contract.FormViews).Scan(&document, &managed, &receipt, &raw, &graph)
+	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "form", contract.FormViews)
 	if err != nil {
-		return contract.FormView{}, ui.Component{}, "", agent.ErrNotFound
-	}
-	// Retain the existing accepted-normalizer/privacy boundary. Forget clears
-	// that receipt; a retained view must not make revoked UI visible again.
-	if _, _, err = storedUI(document, managed, receipt); err != nil {
-		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
+		return contract.FormView{}, ui.Component{}, "", err
 	}
 	var result contract.FormViewsResult
-	if err = rsiplugin.DecodeResult(json.RawMessage(raw), &result); err != nil {
+	if err = rsiplugin.DecodeResult([]byte(snapshot.result), &result); err != nil {
 		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
 	}
-	if err = validFormViews(document, result); err != nil {
+	if err = validFormViews(snapshot.document, result); err != nil {
 		return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
 	}
 	for _, view := range result.Views {
-		if view.Component == i {
-			w, err := managedUIDocument(document)
+		if view.Component == snapshot.index {
+			w, err := managedUIDocument(snapshot.document)
 			if err != nil {
 				return contract.FormView{}, ui.Component{}, "", agent.ErrStorage
 			}
-			return view, w.Components[i], graph, nil
+			return view, w.Components[snapshot.index], snapshot.graph, nil
 		}
 	}
 	return contract.FormView{}, ui.Component{}, "", agent.ErrNotFound

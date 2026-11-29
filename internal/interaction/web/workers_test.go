@@ -3,19 +3,24 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/z-chenhao/assistant/internal/observability"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/z-chenhao/assistant/internal/observability"
 )
 
 type workerReader struct {
+	mu      sync.Mutex
 	calls   int
 	running bool
 	err     error
 }
 
 func (r *workerReader) WorkspaceWorkers(_ context.Context, running bool) (observability.WorkerActivityList, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.calls++
 	r.running = running
 	return observability.WorkerActivityList{Items: []observability.WorkerActivity{{ID: "run", Title: "Research", Status: "running"}}}, r.err
