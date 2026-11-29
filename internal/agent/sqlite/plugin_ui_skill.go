@@ -2,14 +2,11 @@ package sqlite
 
 import (
 	"context"
-	"io"
-	"os"
 	"path"
 
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 // uiSkillResource reads only declared Skill files in the original UI package.
@@ -83,38 +80,5 @@ func readUISkillFile(catalog rsi.Catalog, pkg rsi.Package, requested string) ([]
 	if count != 1 {
 		return nil, rsi.ErrInvalid
 	}
-	digest := ""
-	for _, file := range pkg.Manifest.Files {
-		if file.Path == selected {
-			digest = file.Digest
-		}
-	}
-	if digest == "" {
-		return nil, rsi.ErrInvalid
-	}
-	root, err := os.OpenRoot(catalog.Path(pkg.Digest))
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	file, err := root.Open(selected)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 65536 {
-		return nil, rsi.ErrInvalid
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, 65537))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > 65536 || rsiplugin.FileDigest(raw) != digest {
-		return nil, rsi.ErrInvalid
-	}
-	return raw, nil
+	return catalog.ReadDeclaredFile(pkg, selected, "", 65536)
 }
