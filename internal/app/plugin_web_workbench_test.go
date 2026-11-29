@@ -47,7 +47,11 @@ func independentWorkbenchPackage(t *testing.T) string {
 	code = strings.Replace(code, `return contract.Presentation{View:`, `policy.PollMS=1200
     for i:=range policy.Live {if policy.Live[i].Kind=="tasks" {policy.Live[i].Slots=[]string{"ongoing-work"}}}
     return contract.Presentation{View:`, 1)
-	code = strings.Replace(code, `asset(styles)`, `asset(strings.Replace(styles,"font-size:15px;font-weight:550","font-size:17px;font-weight:550",1))`, 1)
+	const originalStyles = `asset(workbenchv1.Stylesheet())`
+	if !strings.Contains(code, originalStyles) {
+		t.Fatal("alternate Workbench stylesheet source missing")
+	}
+	code = strings.Replace(code, originalStyles, `asset(strings.Replace(workbenchv1.Stylesheet(),"font-size:15px;font-weight:550","font-size:17px;font-weight:550",1))`, 1)
 
 	override := filepath.Join(t.TempDir(), "plugin.go")
 	if err = os.WriteFile(override, []byte(code), 0600); err != nil {
