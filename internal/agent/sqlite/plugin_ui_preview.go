@@ -81,22 +81,11 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 	if !preview.MeetingManaged {
 		preview.MeetingViews = nil
 	}
-	planManaged, err := r.managedRunService(ctx, c.RunID(), contract.PlanViews)
+	planManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.PlanViews)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if planManaged {
-		planBinding, e := h.ServiceInstance(ctx, revision, contract.PlanViews)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		previewBinding, e := h.ServiceInstance(ctx, revision, contract.PreviewContract)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		if planBinding.InstanceID != previewBinding.InstanceID || planBinding.PackageDigest != previewBinding.PackageDigest {
-			return ui.Preview{}, false, rsi.ErrInvalid
-		}
 		facts := contract.PlanFacts{Plans: []contract.PlanFact{}}
 		expected := map[int]bool{}
 		for i, component := range preview.Components {
@@ -108,11 +97,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		preview.PlanManaged = true
 		preview.PlanViews = map[int]ui.PlanView{}
 		if len(facts.Plans) > 0 {
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			data, e := h.ReadService(ctx, revision, contract.PlanViews, []byte(`{}`), []rsi.InputData{{ID: contract.PlanInput, Data: input}})
+			data, e := readUIPreviewFacts(ctx, h, revision, contract.PlanViews, contract.PlanInput, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -126,22 +111,11 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		}
 	}
 
-	cardsManaged, err := r.managedRunService(ctx, c.RunID(), contract.CardsViews)
+	cardsManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.CardsViews)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if cardsManaged {
-		binding, e := h.ServiceInstance(ctx, revision, contract.CardsViews)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		owner, e := h.ServiceInstance(ctx, revision, contract.PreviewContract)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		if binding.InstanceID != owner.InstanceID || binding.PackageDigest != owner.PackageDigest {
-			return ui.Preview{}, false, rsi.ErrInvalid
-		}
 		facts := contract.CardsFacts{Cards: []contract.CardsFact{}}
 		expected := map[int]int{}
 		for i, component := range preview.Components {
@@ -160,11 +134,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		preview.CardsManaged = true
 		preview.CardsViews = map[int]ui.CardsView{}
 		if len(facts.Cards) > 0 {
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			data, e := h.ReadService(ctx, revision, contract.CardsViews, []byte(`{}`), []rsi.InputData{{ID: contract.CardsInput, Data: input}})
+			data, e := readUIPreviewFacts(ctx, h, revision, contract.CardsViews, contract.CardsInput, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -180,22 +150,11 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		}
 	}
 
-	tableManaged, err := r.managedRunService(ctx, c.RunID(), contract.TableViews)
+	tableManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.TableViews)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if tableManaged {
-		binding, e := h.ServiceInstance(ctx, revision, contract.TableViews)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		owner, e := h.ServiceInstance(ctx, revision, contract.PreviewContract)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		if binding.InstanceID != owner.InstanceID || binding.PackageDigest != owner.PackageDigest {
-			return ui.Preview{}, false, rsi.ErrInvalid
-		}
 		facts := contract.TableFacts{Tables: []contract.TableFact{}}
 		expected := map[int]int{}
 		for i, component := range preview.Components {
@@ -214,11 +173,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		preview.TableManaged = true
 		preview.TableViews = map[int]ui.TableView{}
 		if len(facts.Tables) > 0 {
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			data, e := h.ReadService(ctx, revision, contract.TableViews, []byte(`{}`), []rsi.InputData{{ID: contract.TableInput, Data: input}})
+			data, e := readUIPreviewFacts(ctx, h, revision, contract.TableViews, contract.TableInput, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -233,22 +188,11 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 			}
 		}
 	}
-	chartManaged, err := r.managedRunService(ctx, c.RunID(), contract.ChartViews)
+	chartManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.ChartViews)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if chartManaged {
-		binding, e := h.ServiceInstance(ctx, revision, contract.ChartViews)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		owner, e := h.ServiceInstance(ctx, revision, contract.PreviewContract)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		if binding.InstanceID != owner.InstanceID || binding.PackageDigest != owner.PackageDigest {
-			return ui.Preview{}, false, rsi.ErrInvalid
-		}
 		facts := contract.ChartFacts{Charts: []contract.ChartFact{}}
 		for i, component := range preview.Components {
 			if isChartComponent(component.Name) {
@@ -258,11 +202,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		preview.ChartManaged = true
 		preview.ChartViews = map[int]ui.ChartView{}
 		if len(facts.Charts) > 0 {
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			data, e := h.ReadService(ctx, revision, contract.ChartViews, []byte(`{}`), []rsi.InputData{{ID: contract.ChartInput, Data: input}})
+			data, e := readUIPreviewFacts(ctx, h, revision, contract.ChartViews, contract.ChartInput, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -280,24 +220,11 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 			}
 		}
 	}
-	formManaged, err := r.managedRunService(ctx, c.RunID(), contract.FormViews)
+	formManaged, err := r.managedUIPreviewService(ctx, c, h, revision, contract.FormViews, contract.FormContract)
 	if err != nil {
 		return ui.Preview{}, false, err
 	}
 	if formManaged {
-		binding, e := h.ServiceInstance(ctx, revision, contract.FormViews)
-		if e != nil {
-			return ui.Preview{}, false, e
-		}
-		for _, service := range []string{contract.PreviewContract, contract.FormContract} {
-			owner, e := h.ServiceInstance(ctx, revision, service)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			if owner.InstanceID != binding.InstanceID || owner.PackageDigest != binding.PackageDigest {
-				return ui.Preview{}, false, rsi.ErrInvalid
-			}
-		}
 		facts := contract.FormViewFacts{Forms: []contract.FormViewFact{}}
 		for i, component := range preview.Components {
 			if component.Name == "steward.form" {
@@ -307,11 +234,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		preview.FormManaged = true
 		preview.FormViews = map[int]ui.FormView{}
 		if len(facts.Forms) > 0 {
-			input, e := json.Marshal(facts)
-			if e != nil {
-				return ui.Preview{}, false, e
-			}
-			data, e := h.ReadService(ctx, revision, contract.FormViews, []byte(`{}`), []rsi.InputData{{ID: contract.FormViewInput, Data: input}})
+			data, e := readUIPreviewFacts(ctx, h, revision, contract.FormViews, contract.FormViewInput, facts)
 			if e != nil {
 				return ui.Preview{}, false, e
 			}
@@ -324,18 +247,9 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 				return ui.Preview{}, false, rsi.ErrInvalid
 			}
 			for _, view := range result.Views {
-				display := ui.FormView{Props: ui.FormProps{Title: view.Title, SubmitLabel: view.SubmitLabel, Fields: []ui.FormField{}}, Defaults: map[string]string{}}
-				for _, field := range view.Fields {
-					item := ui.FormField{Name: field.Name, Label: field.Label, Type: field.Type, Required: field.Required, Min: field.Min, Max: field.Max}
-					for _, option := range field.Options {
-						item.Options = append(item.Options, ui.FormOption{Value: option.Value, Label: option.Label})
-					}
-					display.Props.Fields = append(display.Props.Fields, item)
-					display.Defaults[field.Name] = field.Default
-				}
 				// Static display data is safe on the existing authenticated preview wire.
 				// It contains no code, published identity, ingress or state capability.
-				preview.FormViews[view.Component] = display
+				preview.FormViews[view.Component] = formViewDisplay(view)
 			}
 		}
 	}
@@ -348,6 +262,37 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 		return ui.Preview{}, false, err
 	}
 	return preview, true, nil
+}
+
+// Each optional contribution belongs to the exact package instance selected
+// for preview. Form display also requires the same owner for form actions.
+func (r *Runs) managedUIPreviewService(ctx context.Context, c agent.RunClaim, h rsi.Host, revision, service string, additionalOwners ...string) (bool, error) {
+	managed, err := r.managedRunService(ctx, c.RunID(), service)
+	if err != nil || !managed {
+		return false, err
+	}
+	binding, err := h.ServiceInstance(ctx, revision, service)
+	if err != nil {
+		return false, err
+	}
+	for _, required := range append([]string{contract.PreviewContract}, additionalOwners...) {
+		owner, err := h.ServiceInstance(ctx, revision, required)
+		if err != nil {
+			return false, err
+		}
+		if binding.InstanceID != owner.InstanceID || binding.PackageDigest != owner.PackageDigest {
+			return false, rsi.ErrInvalid
+		}
+	}
+	return true, nil
+}
+
+func readUIPreviewFacts(ctx context.Context, h rsi.Host, revision, service, inputID string, facts any) (json.RawMessage, error) {
+	input, err := json.Marshal(facts)
+	if err != nil {
+		return nil, err
+	}
+	return h.ReadService(ctx, revision, service, []byte(`{}`), []rsi.InputData{{ID: inputID, Data: input}})
 }
 
 // This is the existing inert transport boundary, not catalog/layout policy.

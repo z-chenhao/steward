@@ -148,9 +148,9 @@ func appendWidgets(ctx context.Context, q uiQuerier, message string, spec ui.Spe
 	defer rows.Close()
 	for rows.Next() {
 		var ref, raw, receipt string
-		var planReceipt, cardsReceipt, tableReceipt, chartReceipt, formViewReceipt sql.NullString
+		var views componentViewReceipts
 		var managed bool
-		if err = rows.Scan(&ref, &raw, &managed, &receipt, &planReceipt, &cardsReceipt, &tableReceipt, &chartReceipt, &formViewReceipt); err != nil {
+		if err = rows.Scan(&ref, &raw, &managed, &receipt, &views.planReceipt, &views.cardsReceipt, &views.tableReceipt, &views.chartReceipt, &views.formViewReceipt); err != nil {
 			return spec, err
 		}
 		w, _, decodeErr := storedUI(raw, managed, receipt)
@@ -162,19 +162,7 @@ func appendWidgets(ctx context.Context, q uiQuerier, message string, spec ui.Spe
 			components = ui.ManagedWidgetComponents
 		}
 		bound := components(w, ref, message, len(spec.Components))
-		if err := bindPlanViewRefs(raw, ref, bound, planReceipt); err != nil {
-			return spec, err
-		}
-		if err := bindCardsViewRefs(raw, ref, bound, cardsReceipt); err != nil {
-			return spec, err
-		}
-		if err := bindTableViewRefs(raw, ref, bound, tableReceipt); err != nil {
-			return spec, err
-		}
-		if err := bindChartViewRefs(raw, ref, bound, chartReceipt); err != nil {
-			return spec, err
-		}
-		if err := bindFormViewRefs(raw, ref, bound, formViewReceipt); err != nil {
+		if err := views.bind(raw, ref, bound); err != nil {
 			return spec, err
 		}
 		spec.Components = append(spec.Components, bound...)
@@ -224,30 +212,26 @@ func (s *Store) WebBubbles(ctx context.Context, m conversation.Message, spec ui.
 	}
 	defer rows.Close()
 	type bound struct {
-		ref             string
-		widget          ui.Widget
-		readable        string
-		managed         bool
-		planReceipt     sql.NullString
-		cardsReceipt    sql.NullString
-		tableReceipt    sql.NullString
-		chartReceipt    sql.NullString
-		formViewReceipt sql.NullString
-		document        string
+		ref      string
+		widget   ui.Widget
+		readable string
+		managed  bool
+		views    componentViewReceipts
+		document string
 	}
 	var items []bound
 	for rows.Next() {
 		var ref, raw, receipt string
-		var planReceipt, cardsReceipt, tableReceipt, chartReceipt, formViewReceipt sql.NullString
+		var views componentViewReceipts
 		var managed bool
-		if err := rows.Scan(&ref, &raw, &managed, &receipt, &planReceipt, &cardsReceipt, &tableReceipt, &chartReceipt, &formViewReceipt); err != nil {
+		if err := rows.Scan(&ref, &raw, &managed, &receipt, &views.planReceipt, &views.cardsReceipt, &views.tableReceipt, &views.chartReceipt, &views.formViewReceipt); err != nil {
 			return nil, err
 		}
 		w, readable, decodeErr := storedUI(raw, managed, receipt)
 		if decodeErr != nil {
 			return nil, agent.ErrStorage
 		}
-		items = append(items, bound{ref, w, readable, managed, planReceipt, cardsReceipt, tableReceipt, chartReceipt, formViewReceipt, raw})
+		items = append(items, bound{ref, w, readable, managed, views, raw})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -281,19 +265,7 @@ func (s *Store) WebBubbles(ctx context.Context, m conversation.Message, spec ui.
 			components = ui.ManagedWidgetComponents
 		}
 		expected := components(item.widget, item.ref, m.MessageID, offset)
-		if err := bindPlanViewRefs(item.document, item.ref, expected, item.planReceipt); err != nil {
-			return nil, err
-		}
-		if err := bindCardsViewRefs(item.document, item.ref, expected, item.cardsReceipt); err != nil {
-			return nil, err
-		}
-		if err := bindTableViewRefs(item.document, item.ref, expected, item.tableReceipt); err != nil {
-			return nil, err
-		}
-		if err := bindChartViewRefs(item.document, item.ref, expected, item.chartReceipt); err != nil {
-			return nil, err
-		}
-		if err := bindFormViewRefs(item.document, item.ref, expected, item.formViewReceipt); err != nil {
+		if err := item.views.bind(item.document, item.ref, expected); err != nil {
 			return nil, err
 		}
 		end := offset + len(expected)
@@ -307,7 +279,7 @@ func (s *Store) WebBubbles(ctx context.Context, m conversation.Message, spec ui.
 				spec.Components[offset+j].ActionView = expected[j].ActionView
 			}
 		}
-		if err := bindFormViewDisplay(spec.Components[offset:end], item.formViewReceipt); err != nil {
+		if err := bindFormViewDisplay(spec.Components[offset:end], item.views.formViewReceipt); err != nil {
 			return nil, err
 		}
 		if item.widget.Text != "" {

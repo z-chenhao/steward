@@ -29,10 +29,9 @@ type CardsView struct {
 	CompactMaxWidth int            `json:"compact_max_width"`
 	Contexts        []CardsContext `json:"contexts"`
 }
-type CardsViewsResult struct {
-	Views     []CardsView `json:"views"`
-	ErrorCode string      `json:"error_code"`
-}
+type CardsViewsResult = ComponentViews[CardsView]
+
+func (v CardsView) ComponentIndex() int { return v.Component }
 
 const CardsViewsInputSchema = `{"type":"object","properties":{},"required":[],"additionalProperties":false}`
 const CardsViewsOutputSchema = `{"type":"object","properties":{"views":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"component":{"type":"integer","minimum":0,"maximum":15},"html":{"type":"string","maxLength":524288},"css":{"type":"string","maxLength":16384},"compact_max_width":{"type":"integer","minimum":1,"maximum":4096},"contexts":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"title":{"type":"string","maxLength":300},"visible_item":{"type":"string","minLength":1,"maxLength":300}},"required":["visible_item"],"additionalProperties":false}},"worker":{"type":"string","minLength":1,"maxLength":16384}},"required":["component","html","css","compact_max_width","contexts","worker"],"additionalProperties":false}},"error_code":{"type":"string","enum":["","INVALID_ARGUMENT"]}},"required":["views","error_code"],"additionalProperties":false}`

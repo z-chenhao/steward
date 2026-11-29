@@ -20,7 +20,7 @@
 
 候选 1.3 开始通过已有 `skill` 清单资源封存 `skill/intelligent_ui/` 的方法文档、参考与模板。接纳后的 Skill view 先沿原 Run 图找到 UI 包，再按声明路径、封存摘要、同一文件描述符及 claim／隐私／Guardian 栅栏读取；不调用当前注册表的原生 UI reader，也不新增资源服务协议。Skill Library 仍负责路径选择，Host 不拥有方法正文。索引摘要从同一封存入口的 frontmatter 读取，复用原解析规则，仅为既有保留名称提供内部入口；不放宽用户目录命名。摘要与包身份经现有事务外投影冻结到 capability，旧 Run 的 Skill list 继续使用原索引；停用后新索引移除 UI 条目。声明、文字与正文／摘要的独立换版仍不能替代整个 renderer／默认发行验收。
 
-历史 UI 包 1.0／1.1／1.1.1／1.2 未携带 Skill 资源，原 Run 可继续使用原嵌入 reader；只有这些具名历史版本允许此边界，较新包缺失文件必须失败。原 `internal/skill/builtin/intelligent_ui` 暂为默认30与上述历史消费者保留，删除条件是默认托管接入且没有历史消费者再需要它；不得作为新包的静默后备。新所有者正文位于 `internal/plugin/intelligentui/skill/intelligent_ui`，当前尚未完成旧正文清理；默认三十一包的构建／发现已加入候选分支，仍需真实发行与历史兼容验收。
+历史 UI 包 1.0／1.1／1.1.1／1.2 未携带 Skill 资源，原 Run 可继续使用原嵌入 reader；只有这些具名历史版本允许此边界，较新包缺失文件必须失败。Host 从 `internal/plugin/intelligentui/skill/intelligent_ui` 编译历史 Skill 字节，当前托管包封存同一套原始资源。冻结版本和各资源路径沿用原值。以后托管正文换版应保留该历史资源，直至对应 Run 或引用退役。
 
 插件内部模型也仅保留实际使用的文档字段与组件 `name/props`；删除复制而来的审批、消息、表单、原件、接纳状态以及顶层旧式可执行字段，避免把内部 Delivery 模型继续当作插件数据契约。
 
@@ -186,7 +186,7 @@ UI 是用户交付而非 Task 完成证明。进度只是已知事实摘要；�
 - [持久化与消息绑定](../../internal/agent/sqlite/ui_widgets.go)
 - [Web Sandbox](../../internal/interaction/web/widgets.go)
 - [React Widget](../../web/src/widgets.tsx)
-- [内建 Skill](../../internal/skill/builtin/intelligent_ui/SKILL.md)
+- [内建 Skill](../../internal/plugin/intelligentui/skill/intelligent_ui/SKILL.md)
 - [系统回归](../../tests/system/verify_intelligent_ui.py)
 
 <a id="contract-42-统一的渠道无关输出"></a>

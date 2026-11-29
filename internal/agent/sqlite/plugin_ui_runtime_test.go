@@ -73,7 +73,7 @@ func installUIRuntimeAtFormBoundary(t *testing.T, s *Store, r *Runs, historical,
 			t.Fatal(err)
 		}
 	}
-	if err := os.CopyFS(filepath.Join(source, "skill"), os.DirFS("../../plugin/intelligentui/skill")); err != nil {
+	if err := os.CopyFS(filepath.Join(source, "skill", "intelligent_ui"), os.DirFS("../../plugin/intelligentui/skill/intelligent_ui")); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile("../../../plugins/intelligent-ui/steward.plugin.json")

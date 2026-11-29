@@ -35,10 +35,9 @@ type FormView struct {
 	SubmitLabel string          `json:"submit_label"`
 	Fields      []FormViewField `json:"fields"`
 }
-type FormViewsResult struct {
-	Views     []FormView `json:"views"`
-	ErrorCode string     `json:"error_code"`
-}
+type FormViewsResult = ComponentViews[FormView]
+
+func (v FormView) ComponentIndex() int { return v.Component }
 
 const FormViewsInputSchema = `{"type":"object","properties":{},"required":[],"additionalProperties":false}`
 const formViewFieldSchema = `{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":64},"label":{"type":"string","minLength":1,"maxLength":256},"type":{"type":"string","enum":["text","textarea","number","date","email","select","multiselect","boolean"]},"default":{"type":"string","maxLength":4096},"required":{"type":"boolean"},"options":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":200},"label":{"type":"string","minLength":1,"maxLength":200}},"required":["value","label"],"additionalProperties":false}},"min":{"type":"number","minimum":-1000000000000000,"maximum":1000000000000000},"max":{"type":"number","minimum":-1000000000000000,"maximum":1000000000000000}},"required":["name","label","type","default"],"additionalProperties":false}`

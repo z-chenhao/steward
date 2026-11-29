@@ -61,7 +61,7 @@ def _run_visual_flow(binary, evidence):
                 # message must still fail; only error-less notifications survive.
                 visual('Broken visual','The visual failed; this text remains available.','<p>Visual</p>','throw Error("ResizeObserver loop completed with undelivered notifications.")'),
             ]
-            templates = Path(__file__).resolve().parents[2] / 'internal/skill/builtin/intelligent_ui/templates'
+            templates = Path(__file__).resolve().parents[2] / 'internal/plugin/intelligentui/skill/intelligent_ui/templates'
             for name in ('architecture-diagram', 'scenario-comparison', 'three-dimensional', 'geographic-overview'):
                 server.widgets.append(json.loads((templates / (name + '.json')).read_text()))
             server.widgets[0] = dict(text='First, compare the exact values.\n\n**调用与回传：**用户向 Main 提问。', **server.widgets[0])

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/plugin/webworkbench/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readWebWorkbench(ctx context.Context, reference string) (contract.Presentation, string, bool, error) {
@@ -30,12 +29,8 @@ func (a *App) readWebWorkbenchWithHost(ctx context.Context, h rsi.Host, referenc
 	if revision == "" {
 		return contract.Presentation{}, "", true, rsi.ErrNotFound
 	}
-	raw, err := h.ReadService(ctx, revision, contract.Service, json.RawMessage(`{}`), nil)
+	out, err := readPluginProjection[contract.Presentation](ctx, h, revision, contract.Service, json.RawMessage(`{}`), nil)
 	if err != nil {
-		return contract.Presentation{}, "", true, err
-	}
-	var out contract.Presentation
-	if err = rsiplugin.DecodeResult(raw, &out); err != nil {
 		return contract.Presentation{}, "", true, err
 	}
 	return out, revision, true, nil

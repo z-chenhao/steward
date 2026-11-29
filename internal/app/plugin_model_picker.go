@@ -6,7 +6,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/legacyv1"
 	"github.com/z-chenhao/assistant/internal/rsi"
-	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func (a *App) readModelPicker(ctx context.Context, reference string) (contract.PickerPresentation, error) {
@@ -41,13 +40,5 @@ func (a *App) readModelPickerWithHost(ctx context.Context, host rsi.Host, refere
 		}
 		return contract.PickerPresentation{}, rsi.ErrNotFound
 	}
-	raw, err := host.ReadService(ctx, reference, contract.Picker, json.RawMessage(`{}`), nil)
-	if err != nil {
-		return contract.PickerPresentation{}, err
-	}
-	var out contract.PickerPresentation
-	if err = rsiplugin.DecodeResult(raw, &out); err != nil {
-		return contract.PickerPresentation{}, err
-	}
-	return out, nil
+	return readPluginProjection[contract.PickerPresentation](ctx, host, reference, contract.Picker, json.RawMessage(`{}`), nil)
 }

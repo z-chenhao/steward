@@ -171,10 +171,10 @@ func TestUIPlanViewSnapshotRollbackDoesNotReserveEffect(t *testing.T) {
 func TestUIPlanViewRefBindingRejectsMissingManagedReceipt(t *testing.T) {
 	document := `{"title":"Plan","fallback":"Plan","components":[{"name":"plan_visualization","props":{"approach":"A","technology":"Go","key_elements":[]}}]}`
 	components := []ui.Component{{Name: "plan_visualization"}}
-	if err := bindPlanViewRefs(document, "ui:original", components, sql.NullString{Valid: true}); !errors.Is(err, agent.ErrStorage) {
+	if err := bindComponentViewRefs(document, "ui:original", components, sql.NullString{Valid: true}, validPlanViews); !errors.Is(err, agent.ErrStorage) {
 		t.Fatal("managed view silently fell back", err)
 	}
-	if err := bindPlanViewRefs(document, "ui:original", components, sql.NullString{}); err != nil || components[0].ViewRef != "" {
+	if err := bindComponentViewRefs(document, "ui:original", components, sql.NullString{}, validPlanViews); err != nil || components[0].ViewRef != "" {
 		t.Fatal("historical view was reinterpreted", components, err)
 	}
 }

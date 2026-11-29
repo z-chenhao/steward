@@ -80,7 +80,13 @@ type PlanView struct {
 	CSS             string `json:"css"`
 	CompactMaxWidth int    `json:"compact_max_width"`
 }
-type PlanViewsResult struct {
-	Views     []PlanView `json:"views"`
-	ErrorCode string     `json:"error_code"`
+
+// ComponentViews is the common result envelope for projections of delivered UI slots.
+type ComponentViews[V any] struct {
+	Views     []V    `json:"views"`
+	ErrorCode string `json:"error_code"`
 }
+
+type PlanViewsResult = ComponentViews[PlanView]
+
+func (v PlanView) ComponentIndex() int { return v.Component }

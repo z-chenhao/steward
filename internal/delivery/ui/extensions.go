@@ -20,49 +20,6 @@ type FormField = uidocv1.FormField
 type FormProps = uidocv1.FormProps
 type ActionProps = uidocv1.ActionProps
 
-func extensionSummary(c Component) string {
-	var p struct {
-		Title, Description, Label string
-		Fields                    []FormField
-		Data                      []struct {
-			Label       string
-			Value, X, Y float64
-		}
-		Items []struct{ Title, Text string }
-	}
-	if json.Unmarshal(c.Props, &p) != nil {
-		return ""
-	}
-	lines := []string{p.Title, p.Description, p.Label}
-	if c.Name == "steward.lineChart" {
-		var chart uidocv1.LineProps
-		_ = json.Unmarshal(c.Props, &chart)
-		for _, series := range chart.Series {
-			for i, value := range series.Values {
-				label := chart.Labels[i]
-				if chart.XValues != nil {
-					label = fmt.Sprintf("%s (x=%g)", label, chart.XValues[i])
-				}
-				lines = append(lines, fmt.Sprintf("%s / %s: %g %s", series.Name, label, value, chart.Unit))
-			}
-		}
-	}
-	for _, f := range p.Fields {
-		lines = append(lines, f.Label)
-	}
-	for _, d := range p.Data {
-		if c.Name == "steward.scatterChart" {
-			lines = append(lines, fmt.Sprintf("%s: %g, %g", d.Label, d.X, d.Y))
-		} else {
-			lines = append(lines, fmt.Sprintf("%s: %g", d.Label, d.Value))
-		}
-	}
-	for _, item := range p.Items {
-		lines = append(lines, item.Title, item.Text)
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
-}
-
 func extensionFormAnswer(c Component, values map[string]string) ([]conversation.ContentPart, error) {
 	var p FormProps
 	if !validNative(c) || json.Unmarshal(c.Props, &p) != nil || len(values) > len(p.Fields) {

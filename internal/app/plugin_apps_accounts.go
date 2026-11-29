@@ -66,15 +66,7 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 				if err != nil {
 					return contract.SessionPlan{}, err
 				}
-				raw, err := privateHost.ReadService(c, revision, contract.SessionFlow, input, nil)
-				if err != nil {
-					return contract.SessionPlan{}, err
-				}
-				var plan contract.SessionPlan
-				if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-					return contract.SessionPlan{}, err
-				}
-				return plan, nil
+				return readPluginProjection[contract.SessionPlan](c, privateHost, revision, contract.SessionFlow, input, nil)
 			})
 		}
 	}
@@ -91,15 +83,7 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 				if err != nil {
 					return contract.AccountCheckPlan{}, err
 				}
-				raw, err := privateHost.ReadService(c, revision, contract.AccountCheck, input, nil)
-				if err != nil {
-					return contract.AccountCheckPlan{}, err
-				}
-				var plan contract.AccountCheckPlan
-				if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-					return contract.AccountCheckPlan{}, err
-				}
-				return plan, nil
+				return readPluginProjection[contract.AccountCheckPlan](c, privateHost, revision, contract.AccountCheck, input, nil)
 			})
 		}
 	}
@@ -120,15 +104,7 @@ func (a *App) appsAccountPoliciesWithHost(ctx context.Context, host rsi.Host) (c
 				if err != nil {
 					return contract.ReconnectPlan{}, err
 				}
-				raw, err := privateHost.ReadService(c, revision, contract.Reconnect, input, nil)
-				if err != nil {
-					return contract.ReconnectPlan{}, err
-				}
-				var plan contract.ReconnectPlan
-				if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-					return contract.ReconnectPlan{}, err
-				}
-				return plan, nil
+				return readPluginProjection[contract.ReconnectPlan](c, privateHost, revision, contract.Reconnect, input, nil)
 			})
 		}
 	}
@@ -161,15 +137,7 @@ func (a *App) appsAccountCloseForGraph(ctx context.Context, host rsi.Host, revis
 		if err != nil {
 			return contract.AccountClosePlan{}, err
 		}
-		raw, err := privateHost.ReadService(c, revision, contract.AccountClose, input, nil)
-		if err != nil {
-			return contract.AccountClosePlan{}, err
-		}
-		var plan contract.AccountClosePlan
-		if err := rsiplugin.DecodeResult(raw, &plan); err != nil {
-			return contract.AccountClosePlan{}, err
-		}
-		return plan, nil
+		return readPluginProjection[contract.AccountClosePlan](c, privateHost, revision, contract.AccountClose, input, nil)
 	}), nil
 }
 
