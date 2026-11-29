@@ -1,14 +1,14 @@
-package web
+package legacyv1
 
 import "github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
 
-// legacyModelSettingsV1 serves only installations which have never activated
+// Settings serves only installations which have never activated
 // Settings, including the initial menu-only migration graph. Remove when
 // those retained installations no longer need the historical interpreter.
-func legacyModelSettingsV1(f contract.SettingsFacts) contract.SettingsProjection {
+func Settings(f contract.SettingsFacts) contract.SettingsProjection {
 	out := contract.SettingsProjection{Rows: []contract.SettingsChoice{}}
 	if f.Draft != nil {
-		out.Draft = legacyModelDraftV1(*f.Draft)
+		out.Draft = draft(*f.Draft)
 	}
 	for _, r := range f.Rows {
 		status := r.AuthStatus
@@ -32,7 +32,7 @@ func legacyModelSettingsV1(f contract.SettingsFacts) contract.SettingsProjection
 	return out
 }
 
-func legacyModelDraftV1(f contract.DraftFacts) *contract.DraftProjection {
+func draft(f contract.DraftFacts) *contract.DraftProjection {
 	out := &contract.DraftProjection{Method: f.Method, Endpoint: "https://api.openai.com/v1", Service: "openai", WireAPI: "openai_completions"}
 	if f.HasSource {
 		out.UseSource = true

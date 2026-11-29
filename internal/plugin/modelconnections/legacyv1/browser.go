@@ -1,4 +1,4 @@
-package web
+package legacyv1
 
 import (
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
@@ -9,7 +9,7 @@ import (
 
 // Only selection/retention/order policy lives here. Host binds each reference
 // back to its exact input snapshot, and never accepts activation authority.
-func legacyBrowserOrderV1(f contract.BrowserFacts) []contract.ChoiceRef {
+func BrowserOrder(f contract.BrowserFacts) []contract.ChoiceRef {
 	out := []contract.ChoiceRef{}
 	choices := map[string]int{}
 	appendChoice := func(source string, index int, c contract.BrowserChoice) {
@@ -44,14 +44,14 @@ func legacyBrowserOrderV1(f contract.BrowserFacts) []contract.ChoiceRef {
 		return f.Received[ref.Index]
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		return legacyBrowserStringGreaterV1(choice(out[i]).SortKey, choice(out[j]).SortKey)
+		return browserStringGreater(choice(out[i]).SortKey, choice(out[j]).SortKey)
 	})
 	return out
 }
 
 // The browser supplies its own ECMAScript lowercase strings as display facts.
 // Comparing UTF-16 units preserves native JS order for supplementary characters.
-func legacyBrowserStringGreaterV1(a, b string) bool {
+func browserStringGreater(a, b string) bool {
 	x, y := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
 	for i := 0; i < len(x) && i < len(y); i++ {
 		if x[i] != y[i] {
@@ -61,7 +61,7 @@ func legacyBrowserStringGreaterV1(a, b string) bool {
 	return len(x) > len(y)
 }
 
-func legacyBrowserMenuV1(f contract.BrowserFacts) contract.Projection {
-	order := legacyBrowserOrderV1(f)
+func browserMenu(f contract.BrowserFacts) contract.Projection {
+	order := BrowserOrder(f)
 	return contract.Projection{Choices: []contract.Choice{}, Order: &order}
 }

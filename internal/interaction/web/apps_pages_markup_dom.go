@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"html/template"
 	"strconv"
 	"strings"
@@ -17,11 +15,10 @@ func compileAppPagesMarkup(source string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	var seed [16]byte
-	if _, err = rand.Read(seed[:]); err != nil {
+	n, err := markupProbeNonce()
+	if err != nil {
 		return nil, err
 	}
-	n := hex.EncodeToString(seed[:])
 	value := func(name string) string { return name + ` <&" ` + n }
 	slot := func(name string) template.HTML {
 		return template.HTML(`<span data-page-probe="` + name + n + `">Original child</span>`)
@@ -58,13 +55,9 @@ func validAppPagesMarkup(raw, part string, d appPagesMarkupData) bool {
 	if (part == "detail" || part == "detail-heading" || part == "detail-feedback" || part == "detail-accounts") && !d.Selected || part == "sidebar" && !d.ManagedPresent || part == "page-unavailable" && !d.Unavailable {
 		return strings.TrimSpace(raw) == ""
 	}
-	nodes, err := markupNodes(raw)
-	if err != nil {
+	root := markupContainer(raw)
+	if root == nil {
 		return false
-	}
-	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
-	for _, n := range nodes {
-		root.AppendChild(n)
 	}
 	approved := map[*xhtml.Node]bool{root: true}
 	protected := map[*xhtml.Node]bool{}

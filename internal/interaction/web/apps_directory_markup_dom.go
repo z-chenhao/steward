@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"html/template"
 	"net/url"
 	"strings"
@@ -18,11 +16,10 @@ func compileAppDirectoryMarkup(source string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	var seed [16]byte
-	if _, err = rand.Read(seed[:]); err != nil {
+	n, err := markupProbeNonce()
+	if err != nil {
 		return nil, err
 	}
-	n := hex.EncodeToString(seed[:])
 	d := appDirectoryMarkupData{AppViews: "views_" + n, Discover: "discover_" + n, YourApps: "connected_" + n, AllApps: "all_" + n, BackToApps: "back_" + n, CategoryLabel: "category_" + n, AllCategories: "categories_" + n, Filter: "filter_" + n, MoreApps: "more_" + n, Search: "search &" + n, Category: "category_" + n, NextCursor: "cursor /&" + n, OptionID: "option_" + n, OptionName: "option_name_" + n}
 	d.Options = template.HTML(`<option value="first_` + n + `" data-probe="first_` + n + `">Original first</option><option value="second_` + n + `" data-probe="second_` + n + `" selected>Original selected</option>`)
 	for flags := 0; flags < 4; flags++ {
@@ -50,13 +47,9 @@ func validAppDirectoryMarkup(raw, part string, d appDirectoryMarkupData) bool {
 	}
 	// Parse the fallback with scripting disabled too: noscript is an actual
 	// original form path, so its button must be checked as DOM, not raw text.
-	nodes, err := xhtml.ParseFragmentWithOptions(strings.NewReader(raw), &xhtml.Node{Type: xhtml.ElementNode, Data: "div", DataAtom: atom.Div}, xhtml.ParseOptionEnableScripting(false))
-	if err != nil {
+	root := markupContainer(raw, xhtml.ParseOptionEnableScripting(false))
+	if root == nil {
 		return false
-	}
-	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
-	for _, n := range nodes {
-		root.AppendChild(n)
 	}
 	approved := map[*xhtml.Node]bool{}
 	protected := map[*xhtml.Node]bool{}
@@ -177,26 +170,10 @@ func validAppDirectoryMarkup(raw, part string, d appDirectoryMarkupData) bool {
 	default:
 		return false
 	}
-	var walk func(*xhtml.Node) bool
-	walk = func(n *xhtml.Node) bool {
-		if protected[n] {
-			return true
-		}
-		if n.Type == xhtml.TextNode {
-			return true
-		}
-		if n.Type != xhtml.ElementNode {
-			return false
-		}
+	return validMarkupElements(root, protected, func(n *xhtml.Node) bool {
 		if !approved[n] && !(len(n.Attr) == 0 && (n.Data == "div" || n.Data == "span")) {
 			return false
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if !walk(c) {
-				return false
-			}
-		}
 		return true
-	}
-	return walk(root)
+	})
 }

@@ -1,9 +1,5 @@
 package webaccess
 
-// This is the original web-access-v2 business interpretation for pre-service
-// Runs and explicit unbundled/native carriers. Managed calls never use it.
-// Retain until those consumers/references are gone and migration is accepted;
-// changes to versioned plugin policy must not silently rewrite these Runs.
 import (
 	"context"
 	"errors"
@@ -15,7 +11,9 @@ import (
 	"github.com/z-chenhao/assistant/internal/webcontent"
 )
 
-func legacySearchPolicyV2(ctx context.Context, order []string, q SearchQuery, request func(context.Context, string, SearchQuery) (SourceObservation, error)) (SearchResult, error) {
+// The plugin and the historical caller each supply their own source operation.
+// Retain this policy for historical consumers when a new plugin policy differs.
+func runSearchV2(ctx context.Context, order []string, q SearchQuery, request func(context.Context, string, SearchQuery) (SourceObservation, error)) (SearchResult, error) {
 	out := SearchResultBase(q.Query)
 	if q.Validate() != nil {
 		return out, errors.New("INVALID_ARGUMENT")
@@ -52,7 +50,7 @@ func legacySearchPolicyV2(ctx context.Context, order []string, q SearchQuery, re
 		out.Attempts = append(out.Attempts, Attempt{source, outcome})
 		if err == nil {
 			out.Provider = source
-			out.Sources = legacyFilterSourcesV2(out.Sources, q.DomainFilter, q.NumResults)
+			out.Sources = filterSourcesV2(out.Sources, q.DomainFilter, q.NumResults)
 			if len(q.DomainFilter) > 0 {
 				out.Text = "Source URLs filtered locally; consult originals for evidence.\n"
 				for _, source := range out.Sources {
@@ -69,7 +67,7 @@ func legacySearchPolicyV2(ctx context.Context, order []string, q SearchQuery, re
 	return out, err
 }
 
-func legacyFilterSourcesV2(sources []llm.WebSource, filters []string, limit int) []llm.WebSource {
+func filterSourcesV2(sources []llm.WebSource, filters []string, limit int) []llm.WebSource {
 	out := []llm.WebSource{}
 	seen := map[string]bool{}
 	for _, source := range sources {

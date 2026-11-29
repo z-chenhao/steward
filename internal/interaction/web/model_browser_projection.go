@@ -9,6 +9,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
+	modellegacy "github.com/z-chenhao/assistant/internal/plugin/modelconnections/legacyv1"
 )
 
 // This endpoint projects local display snapshots only. It cannot read credentials,
@@ -39,7 +40,7 @@ func (s *Server) composerModelProjection(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !managed {
-		out = legacyModelMenuV1(input)
+		out = modellegacy.Menu(input)
 	}
 	choices, err := bindBrowserModelOrder(facts, out)
 	if err != nil {

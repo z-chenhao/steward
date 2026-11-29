@@ -100,31 +100,12 @@ func (t *tools) showUI(ctx context.Context, inv tool.Invocation) (tool.Result, e
 		if _, err = tx.ExecContext(ctx, `INSERT INTO ui_widget(invocation_id,run_id,ui_ref,document_json,created_at) VALUES(?,?,?,?,?) ON CONFLICT(invocation_id) DO NOTHING`, inv.ID, t.claim.RunID(), ref, string(document), time.Now().UnixMicro()); err != nil {
 			return err
 		}
-		if prepared.planManaged && len(prepared.planOutput) > 0 {
-			// The view and UI artifact are one accepted fact. A failed commit
-			// leaves neither; staged recovery never reruns the pure formatter.
-			if _, err = tx.ExecContext(ctx, `INSERT INTO ui_plan_view_snapshot VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(prepared.planOutput)); err != nil {
-				return err
-			}
-		}
-		if prepared.cardsManaged && len(prepared.cardsOutput) > 0 {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO ui_cards_view_snapshot VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(prepared.cardsOutput)); err != nil {
-				return err
-			}
-		}
-		if prepared.tableManaged && len(prepared.tableOutput) > 0 {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO ui_table_view_snapshot VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(prepared.tableOutput)); err != nil {
-				return err
-			}
-		}
-		if prepared.chartManaged && len(prepared.chartOutput) > 0 {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO ui_chart_view_snapshot VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(prepared.chartOutput)); err != nil {
-				return err
-			}
-		}
-		if prepared.formViewManaged && len(prepared.formViewOutput) > 0 {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO ui_form_view_snapshot VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(prepared.formViewOutput)); err != nil {
-				return err
+		// A widget and its frozen presentation are committed together.
+		for slot, view := range prepared.views {
+			if view.managed && len(view.raw) > 0 {
+				if _, err = tx.ExecContext(ctx, `INSERT INTO `+uiViewContributions[slot].table+` VALUES(?,?,?)`, inv.ID, prepared.access.pluginGraph, string(view.raw)); err != nil {
+					return err
+				}
 			}
 		}
 		data, _ := json.Marshal(map[string]string{"ui_ref": ref, "status": "staged"})

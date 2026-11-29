@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"html/template"
 	"strings"
 
@@ -15,11 +13,10 @@ func compileAppConnectMarkup(source string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	var seed [16]byte
-	if _, err := rand.Read(seed[:]); err != nil {
+	n, err := markupProbeNonce()
+	if err != nil {
 		return nil, err
 	}
-	n := hex.EncodeToString(seed[:])
 	d := appConnectMarkupData{Slug: "toolkit_" + n, FirstLabel: "first_" + n, AddAccountLabel: "additional_" + n, ConnectLabel: "connect_" + n, AccountLabel: "alias_" + n, ConnectAccountLabel: "submit_" + n}
 	d.Identity = template.HTML(`<input type="hidden" name="interface_revision" value="graph_` + n + `"><input type="hidden" name="action" value="connect"><input type="hidden" name="toolkit" value="` + d.Slug + `">`)
 	d.Help = template.HTML(`<span data-probe="help_` + n + `">Original shared help</span>`)
@@ -36,33 +33,17 @@ func compileAppConnectMarkup(source string) (*template.Template, error) {
 }
 
 func validAppConnectMarkup(raw, part string, d appConnectMarkupData) bool {
-	nodes, err := markupNodes(raw)
-	if err != nil {
+	root := markupContainer(raw)
+	if root == nil {
 		return false
-	}
-	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div"}
-	for _, n := range nodes {
-		root.AppendChild(n)
 	}
 	protected := map[*xhtml.Node]bool{}
 	slot := d.Identity
 	if part == "unavailable" {
 		slot = d.Help
 	}
-	expected, err := markupNodes(string(slot))
-	if err != nil {
+	if !matchMarkupSlot(root, slot, protected) {
 		return false
-	}
-	for _, n := range expected {
-		if n.Type != xhtml.ElementNode {
-			return false
-		}
-		canonical := markupSerialize(n)
-		found := markupOne(root, func(n *xhtml.Node) bool { return markupSerialize(n) == canonical })
-		if found == nil || protected[found] {
-			return false
-		}
-		protected[found] = true
 	}
 	form := markupOne(root, func(n *xhtml.Node) bool { return n.Data == "form" })
 	button := markupOne(root, func(n *xhtml.Node) bool { return n.Data == "button" })
@@ -98,69 +79,54 @@ func validAppConnectMarkup(raw, part string, d appConnectMarkupData) bool {
 			return false
 		}
 	}
-	var walk func(*xhtml.Node) bool
-	walk = func(n *xhtml.Node) bool {
-		if protected[n] {
-			return true
-		}
-		if n.Type != xhtml.TextNode && n.Type != xhtml.ElementNode {
+	if !validMarkupElements(root, protected, func(n *xhtml.Node) bool {
+		if !strings.Contains(" div span section form button details summary label input ", " "+n.Data+" ") {
 			return false
 		}
-		if n.Type == xhtml.ElementNode {
-			if !strings.Contains(" div span section form button details summary label input ", " "+n.Data+" ") {
-				return false
-			}
-			if n.Data == "form" && n != form || n.Data == "button" && n != button || n.Data == "input" && n != input || n.Data == "details" && n != details || n.Data == "summary" && n != summary {
-				return false
-			}
-			for _, a := range n.Attr {
-				if a.Namespace != "" {
-					return false
-				}
-				switch a.Key {
-				case "class":
-					for _, c := range strings.Fields(a.Val) {
-						if !strings.Contains(" app-unavailable-action app-add-account settings-actions secondary ", " "+c+" ") {
-							return false
-						}
-					}
-				case "hidden":
-					if !(part == "first" && n == form && d.FirstHidden || part == "additional" && n == details && d.AdditionalHidden) {
-						return false
-					}
-				case "method", "action", "data-app-action", "data-app-toolkit", "data-app-first", "data-app-additional":
-					if n != form {
-						return false
-					}
-				case "data-app-add-account":
-					if n != details {
-						return false
-					}
-				case "type":
-					if n != button && n != input {
-						return false
-					}
-				case "disabled":
-					if part != "unavailable" || n != button {
-						return false
-					}
-				case "name", "placeholder", "pattern", "maxlength", "required":
-					if n != input {
-						return false
-					}
-				default:
-					return false
-				}
-			}
+		if n.Data == "form" && n != form || n.Data == "button" && n != button || n.Data == "input" && n != input || n.Data == "details" && n != details || n.Data == "summary" && n != summary {
+			return false
 		}
-		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			if !walk(child) {
+		for _, a := range n.Attr {
+			if a.Namespace != "" {
+				return false
+			}
+			switch a.Key {
+			case "class":
+				for _, c := range strings.Fields(a.Val) {
+					if !strings.Contains(" app-unavailable-action app-add-account settings-actions secondary ", " "+c+" ") {
+						return false
+					}
+				}
+			case "hidden":
+				if !(part == "first" && n == form && d.FirstHidden || part == "additional" && n == details && d.AdditionalHidden) {
+					return false
+				}
+			case "method", "action", "data-app-action", "data-app-toolkit", "data-app-first", "data-app-additional":
+				if n != form {
+					return false
+				}
+			case "data-app-add-account":
+				if n != details {
+					return false
+				}
+			case "type":
+				if n != button && n != input {
+					return false
+				}
+			case "disabled":
+				if part != "unavailable" || n != button {
+					return false
+				}
+			case "name", "placeholder", "pattern", "maxlength", "required":
+				if n != input {
+					return false
+				}
+			default:
 				return false
 			}
 		}
 		return true
-	}
-	if !walk(root) {
+	}) {
 		return false
 	}
 	text := markupText(root, protected)

@@ -127,7 +127,7 @@ Web 使用独立的 ScheduleSettings 读写适配。source_id 保留跨未知响
 
 schema74 为计划和已接纳 fire 保存 method_graph。只有新的 schedule_version 可更改计划图，fire 图不可改写；原有 NULL 图不补造版本。授权、权威事实、事务／outbox、版本冻结、隐私撤回和去重接纳留在 Host；日历算法与时区规则归插件。这些是领域所需边界，不引入通用 scheduler framework、任意状态接口或写事务内 RPC。
 
-时区档案取自固定 Go 1.26.10 的 zoneinfo.zip，并直接嵌入插件；来源、哈希和声明见插件的 zoneinfo-NOTICE.md。插件使用 LoadLocationFromTZData，不读取系统时区文件或 ZONEINFO。更新时区数据需要新的插件版本及既有验证／激活流程。拒绝依赖系统文件变化却声称图版本已冻结。
+时区档案取自固定 Go 1.26.10 的 zoneinfo.zip，并直接嵌入插件；来源、哈希和声明见插件的 zoneinfo-NOTICE.md。插件使用 LoadLocationFromTZData，不读取系统时区文件或 ZONEINFO。更新时区数据需要新的插件版本及既有验证／激活流程。 原生历史路径和托管包分别编译 `internal/automation/calendarv1` 的原 cron 求值规则，各自提供原时区解析的数据。拒绝依赖系统文件变化却声称图版本已冻结。
 
 原生解释器隔离为 `internal/automation/calendar_legacy.go` 的 HistoricalNext，仅服务首次激活前所有者、NULL 方法图的旧计划，以及服务清单不含 schedule-next 的历史 Run。对应消费者全部消失后删除，不能作为托管失败的回退。升级／回退只影响新配置；旧计划、旧 fire 和在途 Run 保留原图。
 

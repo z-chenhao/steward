@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/llm"
 	modelsettings "github.com/z-chenhao/assistant/internal/plugin/modelconnections/contract"
+	modellegacy "github.com/z-chenhao/assistant/internal/plugin/modelconnections/legacyv1"
 	"unicode/utf8"
 )
 
@@ -241,5 +242,5 @@ func (s *Server) projectModelSettings(ctx context.Context, facts modelsettings.S
 			return out, err
 		}
 	}
-	return legacyModelSettingsV1(facts), nil
+	return modellegacy.Settings(facts), nil
 }

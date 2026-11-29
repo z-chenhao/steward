@@ -1,3 +1,4 @@
+// Package webhtml owns the versioned simple HTML decoder service.
 package webhtml
 
 import (
@@ -6,6 +7,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/z-chenhao/assistant/internal/webcontent/htmlv1"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -39,7 +41,7 @@ func Service(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error)
 	if !utf8.Valid(data) {
 		return rsiplugin.Result{}, errors.New("invalid HTML encoding")
 	}
-	title, text := parseHTML(string(data))
+	title, text := htmlv1.Parse(string(data))
 	output := Output{Title: []byte(title), Text: []byte(text)}
 	raw, err := json.Marshal(output)
 	if err != nil {

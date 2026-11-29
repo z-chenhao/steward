@@ -175,8 +175,6 @@ func TestModelMenuActualDefaultUpgradeRollbackDeactivationAndCold(t *testing.T) 
 		t.Fatal(e)
 	}
 	code := strings.Replace(string(raw), `Version: "1.1.0"`, `Version: "1.2.0"`, 1)
-	code = strings.ReplaceAll(code, "Label: label", "Label: \"v2 \"+label")
-	code = strings.ReplaceAll(code, "Label: m.Name", "Label: \"v2 \"+m.Name")
 	replacement := filepath.Join(t.TempDir(), "menu.go")
 	if e = os.WriteFile(replacement, []byte(code), 0600); e != nil {
 		t.Fatal(e)
@@ -225,7 +223,7 @@ func TestModelMenuActualDefaultUpgradeRollbackDeactivationAndCold(t *testing.T) 
 	if e = os.WriteFile(copyFile, copyRaw, 0600); e != nil {
 		t.Fatal(e)
 	}
-	settingsCode := strings.Replace(string(settingsRaw), "Status: status", `Status: "v2 "+status`, 1)
+	settingsCode := string(settingsRaw)
 	settingsCode = strings.Replace(settingsCode, "//go:embed view/models.html\nvar modelViewSource string", "var modelViewSource = "+strconv.Quote(variantView), 1)
 	settingsCode = strings.Replace(settingsCode, "//go:embed view/copy.json\nvar modelCopySource string", "var modelCopySource = "+strconv.Quote(variantCopy), 1)
 	settingsReplacement := filepath.Join(t.TempDir(), "settings.go")
@@ -278,7 +276,33 @@ func TestModelMenuActualDefaultUpgradeRollbackDeactivationAndCold(t *testing.T) 
 	if e = os.WriteFile(browserReplacement, []byte(browserCode), 0600); e != nil {
 		t.Fatal(e)
 	}
-	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{source: replacement, settingsSource: settingsReplacement, connectionSource: connectionReplacement, browserSource: browserReplacement}})
+	replacements := map[string]string{source: replacement, settingsSource: settingsReplacement, connectionSource: connectionReplacement, browserSource: browserReplacement}
+	for name, changes := range map[string][][2]string{
+		"legacyv1/menu.go":     {{"Label: label", `Label: "v2 "+label`}, {"Label: m.Name", `Label: "v2 "+m.Name`}},
+		"legacyv1/settings.go": {{"Status: status", `Status: "v2 "+status`}},
+	} {
+		path, err := filepath.Abs(filepath.Join("../plugin/modelconnections", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := string(raw)
+		for _, change := range changes {
+			if !strings.Contains(code, change[0]) {
+				t.Fatal("independent projection marker missing", change[0])
+			}
+			code = strings.ReplaceAll(code, change[0], change[1])
+		}
+		target := filepath.Join(t.TempDir(), filepath.Base(name))
+		if err := os.WriteFile(target, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+		replacements[path] = target
+	}
+	overlay, _ := json.Marshal(map[string]any{"Replace": replacements})
 	overlayFile := filepath.Join(t.TempDir(), "overlay.json")
 	if e = os.WriteFile(overlayFile, overlay, 0600); e != nil {
 		t.Fatal(e)
