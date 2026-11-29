@@ -22,30 +22,18 @@ type Score struct {
 	Value float64
 }
 
-type termFrequency struct {
-	counts  map[string]float64
-	ordered []string
-}
-
-func (f termFrequency) entries() iter.Seq2[string, float64] {
-	if f.ordered == nil {
-		return maps.All(f.counts)
+func entries(counts map[string]float64, order TermOrder) iter.Seq2[string, float64] {
+	if order == NativeOrder {
+		return maps.All(counts)
 	}
+	ordered := slices.Sorted(maps.Keys(counts))
 	return func(yield func(string, float64) bool) {
-		for _, word := range f.ordered {
-			if !yield(word, f.counts[word]) {
+		for _, word := range ordered {
+			if !yield(word, counts[word]) {
 				return
 			}
 		}
 	}
-}
-
-func newFrequency(counts map[string]float64, order TermOrder) termFrequency {
-	out := termFrequency{counts: counts}
-	if order == SortedOrder {
-		out.ordered = slices.Sorted(maps.Keys(counts))
-	}
-	return out
 }
 
 func terms(text string) map[string]float64 {
@@ -69,12 +57,13 @@ func terms(text string) map[string]float64 {
 // Scores captures the shared lexical and co-occurrence calculation. Ordering
 // among retained Task records remains specific to each original caller.
 func Scores(text []string, query string, order TermOrder) []Score {
-	vectors := make([]termFrequency, len(text))
+	vectors := make([]map[string]float64, len(text))
 	df := map[string]float64{}
-	q := newFrequency(terms(query), order)
+	q := terms(query)
+	queryTerms := entries(q, order)
 	for i, document := range text {
-		vectors[i] = newFrequency(terms(document), order)
-		for word := range vectors[i].counts {
+		vectors[i] = terms(document)
+		for word := range vectors[i] {
 			df[word]++
 		}
 	}
@@ -83,22 +72,22 @@ func Scores(text []string, query string, order TermOrder) []Score {
 	expansion := map[string]float64{}
 	for _, v := range vectors {
 		overlap := 0.0
-		for word := range q.entries() {
-			if v.counts[word] > 0 {
+		for word := range queryTerms {
+			if v[word] > 0 {
 				overlap += idf(word)
 			}
 		}
 		if overlap > 0 {
-			norm := math.Sqrt(float64(len(v.counts)))
-			for word := range v.entries() {
+			norm := math.Sqrt(float64(len(v)))
+			for word := range entries(v, order) {
 				expansion[word] += overlap * idf(word) / norm
 			}
 		}
 	}
-	for word := range q.entries() {
+	for word := range queryTerms {
 		expansion[word] += 2 * idf(word)
 	}
-	expanded := newFrequency(expansion, order)
+	expanded := entries(expansion, order)
 	queryNorm := 0.0
 	if order == SortedOrder {
 		queryNorm = normSquared(expanded)
@@ -107,11 +96,11 @@ func Scores(text []string, query string, order TermOrder) []Score {
 	for i, v := range vectors {
 		lexical := 0.0
 		dot, norm := 0.0, 0.0
-		for word, count := range v.entries() {
+		for word, count := range entries(v, order) {
 			weight := (1 + math.Log(count)) * idf(word)
 			norm += weight * weight
 			dot += weight * expansion[word]
-			if q.counts[word] > 0 {
+			if q[word] > 0 {
 				lexical += idf(word)
 			}
 		}
@@ -130,9 +119,9 @@ func Scores(text []string, query string, order TermOrder) []Score {
 	return ranked
 }
 
-func normSquared(v termFrequency) float64 {
+func normSquared(terms iter.Seq2[string, float64]) float64 {
 	var norm float64
-	for _, weight := range v.entries() {
+	for _, weight := range terms {
 		norm += weight * weight
 	}
 	return norm
