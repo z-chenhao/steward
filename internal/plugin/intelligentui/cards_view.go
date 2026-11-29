@@ -32,14 +32,7 @@ type cardsProps struct {
 var cardsCSS string
 
 func cardsViews(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
-	var request struct{}
-	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
-	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.CardsInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 768<<10 {
-		return rsiplugin.Result{}, errors.New("invalid cards facts input")
-	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	data, err := readUIEmptyRequest(ctx, call, contract.CardsInput, 768<<10, "invalid cards facts input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}

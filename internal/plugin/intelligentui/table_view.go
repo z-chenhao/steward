@@ -31,14 +31,7 @@ type tableProps struct {
 }
 
 func tableViews(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
-	var request struct{}
-	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
-	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.TableInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 768<<10 {
-		return rsiplugin.Result{}, errors.New("invalid table facts input")
-	}
-	data, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	data, err := readUIEmptyRequest(ctx, call, contract.TableInput, 768<<10, "invalid table facts input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}

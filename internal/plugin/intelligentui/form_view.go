@@ -3,7 +3,6 @@ package intelligentui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -12,14 +11,7 @@ import (
 // The existing native controls remain a fixed driver. This producer owns form
 // presentation and initial values, without DOM, code, ingress or effect grants.
 func formViews(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
-	var request struct{}
-	if err := rsiplugin.Decode(call.Input, &request); err != nil {
-		return rsiplugin.Result{}, err
-	}
-	if len(call.Inputs) != 1 || call.Inputs[0].ID != contract.FormViewInput || call.Inputs[0].Size < 0 || call.Inputs[0].Size > 128<<10 {
-		return rsiplugin.Result{}, errors.New("invalid form view facts input")
-	}
-	raw, err := rsiplugin.ReadInput(ctx, call.Inputs[0])
+	raw, err := readUIEmptyRequest(ctx, call, contract.FormViewInput, 128<<10, "invalid form view facts input")
 	if err != nil {
 		return rsiplugin.Result{}, err
 	}
