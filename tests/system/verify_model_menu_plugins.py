@@ -154,9 +154,13 @@ def run(binary, evidence, candidate_source=ROOT):
             shutil.copytree(binary.parent / 'plugins/model-connections', package)
             source = candidate_source / 'internal/plugin/modelconnections/menu.go'
             code = source.read_text().replace('Version: "1.1.0"', 'Version: "1.2.0"', 1)
-            code = code.replace('Label: label', 'Label: "v2 "+label').replace('Label: m.Name', 'Label: "v2 "+m.Name')
-            require(code != source.read_text(), 'independent executable not changed')
+            require(code != source.read_text(), 'independent executable version not changed')
             replacement = Path(tmp) / 'menu.go'; replacement.write_text(code)
+            menu_policy = source.parent / 'legacyv1/menu.go'
+            menu_policy_replacement = Path(tmp) / 'menu-policy.go'
+            menu_policy_code = menu_policy.read_text()
+            require('Label: label' in menu_policy_code and 'Label: m.Name' in menu_policy_code, 'independent label markers missing')
+            menu_policy_replacement.write_text(menu_policy_code.replace('Label: label', 'Label: "v2 "+label').replace('Label: m.Name', 'Label: "v2 "+m.Name'))
             settings_source = candidate_source / 'internal/plugin/modelconnections/settings.go'
             settings_replacement = Path(tmp) / 'settings.go'
             view_file = package / 'views/models.html'
@@ -170,7 +174,12 @@ def run(binary, evidence, candidate_source=ROOT):
                     entry['value'] = '独立版本模型'
             variant_copy = json.dumps(translations, ensure_ascii=False, indent=2) + '\n'
             copy_file.write_text(variant_copy)
-            settings_code = settings_source.read_text().replace('Status: status', 'Status: "v2 "+status', 1).replace('Service: "openai"', 'Service: "custom"', 1)
+            settings_policy = settings_source.parent / 'legacyv1/settings.go'
+            settings_policy_replacement = Path(tmp) / 'settings-policy.go'
+            settings_policy_code = settings_policy.read_text()
+            require('Status: status' in settings_policy_code and 'Service: "openai"' in settings_policy_code, 'independent settings markers missing')
+            settings_policy_replacement.write_text(settings_policy_code.replace('Status: status', 'Status: "v2 "+status', 1).replace('Service: "openai"', 'Service: "custom"', 1))
+            settings_code = settings_source.read_text()
             settings_code = settings_code.replace('//go:embed view/models.html\nvar modelViewSource string', 'var modelViewSource = ' + json.dumps(variant_view))
             settings_code = settings_code.replace('//go:embed view/copy.json\nvar modelCopySource string', 'var modelCopySource = ' + json.dumps(variant_copy))
             settings_replacement.write_text(settings_code)
@@ -187,7 +196,14 @@ def run(binary, evidence, candidate_source=ROOT):
             picker_code = picker_source.read_text().replace('t("Model")', '"v2 " + t("Model")', 1).replace('saving || loading', 'saving || (loading && ready)', 1)
             picker_code = picker_code.replace('row.PendingText = t("Loading models…")', 'row.PendingText = t("Loading models…") + " v2"', 1)
             picker_replacement.write_text(picker_code)
-            overlay = Path(tmp) / 'overlay.json'; overlay.write_text(json.dumps(dict(Replace={str(source): str(replacement), str(settings_source): str(settings_replacement), str(connection_source):str(connection_replacement),str(browser_source):str(browser_replacement),str(picker_source):str(picker_replacement)})))
+            overlay = Path(tmp) / 'overlay.json'
+            replacements = {
+                source: replacement, menu_policy: menu_policy_replacement,
+                settings_source: settings_replacement, settings_policy: settings_policy_replacement,
+                connection_source: connection_replacement, browser_source: browser_replacement,
+                picker_source: picker_replacement,
+            }
+            overlay.write_text(json.dumps(dict(Replace={str(src): str(dst) for src, dst in replacements.items()})))
             run_process(['go', 'build', '-trimpath', '-overlay', str(overlay), '-o', str(package / 'plugin'), './cmd/plugins/model-connections'], cwd=candidate_source, check=True, capture_output=True, text=True, timeout=90)
             manifest = json.loads((package / 'steward.plugin.json').read_text()); manifest['version'] = '1.2.0'
             (package / 'steward.plugin.json').write_text(json.dumps(manifest))
