@@ -150,66 +150,30 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 			}
 		}
 	}
-	if d.Context != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, compact.Contract)
-		policy.Cases = append(policy.Cases, contextCases()...)
-	}
-	if d.Recall != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.recall-selection/1", "steward.recall-query/1")
-		policy.Cases = append(policy.Cases, recallCases()...)
-	}
+	addOwnerCases(&policy, d.Context, contextCases, compact.Contract)
+	addOwnerCases(&policy, d.Recall, recallCases, "steward.recall-selection/1", "steward.recall-query/1")
 	if d.Conversation != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.conversation-policy/1")
 		policy.Cases = append(policy.Cases, conversationCase())
 	}
-	if d.Curator != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.memory-curation-policy/1", "steward.memory-dream-schedule/1")
-		policy.Cases = append(policy.Cases, curatorCases()...)
-	}
-	if d.Evidence != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.evidence-text-window/1", "steward.evidence-link-window/1")
-		policy.Cases = append(policy.Cases, evidenceCases()...)
-	}
-	if d.Skills != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.skill-discovery/1", "steward.skill-entry/1")
-		policy.Cases = append(policy.Cases, skillCases()...)
-	}
+	addOwnerCases(&policy, d.Curator, curatorCases, "steward.memory-curation-policy/1", "steward.memory-dream-schedule/1")
+	addOwnerCases(&policy, d.Evidence, evidenceCases, "steward.evidence-text-window/1", "steward.evidence-link-window/1")
+	addOwnerCases(&policy, d.Skills, skillCases, "steward.skill-discovery/1", "steward.skill-entry/1")
 	if d.MeetingPreparation != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.meeting-preparation/1")
 		policy.Cases = append(policy.Cases, meetingPreparationCases(selected["meeting-preparation"].Manifest.Version != "1.0.0")...)
 	}
-	if d.Experience != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
-		policy.Cases = append(policy.Cases, experienceCases()...)
-	}
-	if d.Task != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-discovery/1", "steward.task-label/1")
-		policy.Cases = append(policy.Cases, taskCases()...)
-	}
-	if d.Progress != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-progress-guidance/1", "steward.task-progress-selection/1")
-		policy.Cases = append(policy.Cases, progressCases()...)
-	}
+	addOwnerCases(&policy, d.Experience, experienceCases, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
+	addOwnerCases(&policy, d.Task, taskCases, "steward.task-discovery/1", "steward.task-label/1")
+	addOwnerCases(&policy, d.Progress, progressCases, "steward.task-progress-guidance/1", "steward.task-progress-selection/1")
 	if d.Feedback != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-feedback-policy/1")
 		policy.Cases = append(policy.Cases, feedbackCases(selected["task-feedback"].Manifest.Version)...)
 	}
-	if d.Delegation != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.delegation-policy/1")
-		policy.Cases = append(policy.Cases, delegationCases()...)
-	}
-	if d.CodeMode != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.codemode-limits/1", "steward.codemode-input-type/1")
-		policy.Cases = append(policy.Cases, codeModeCases()...)
-	}
-	if d.Files != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.file-window/1", "steward.file-edit-span/1")
-		policy.Cases = append(policy.Cases, fileCases()...)
-	}
-	if d.Shell != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, "steward.shell-limits/1")
-		policy.Cases = append(policy.Cases, shellCases()...)
-	}
+	addOwnerCases(&policy, d.Delegation, delegationCases, "steward.delegation-policy/1")
+	addOwnerCases(&policy, d.CodeMode, codeModeCases, "steward.codemode-limits/1", "steward.codemode-input-type/1")
+	addOwnerCases(&policy, d.Files, fileCases, "steward.file-window/1", "steward.file-edit-span/1")
+	addOwnerCases(&policy, d.Shell, shellCases, "steward.shell-limits/1")
 	if d.Coding != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.coding-import-limits/1", "steward.coding-report-recipe/1")
 		policy.Cases = append(policy.Cases, codingCases()...)
@@ -262,10 +226,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		}
 	}
 
-	if d.Discovery != "" {
-		policy.AllowedContracts = append(policy.AllowedContracts, discovery.Contract)
-		policy.Cases = append(policy.Cases, toolDiscoveryCases()...)
-	}
+	addOwnerCases(&policy, d.Discovery, toolDiscoveryCases, discovery.Contract)
 	if d.GitHub != "" {
 		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version == "1.0.2")
 		if err != nil {
@@ -418,6 +379,16 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 	}
 	_, err = h.Activate(ctx, rsi.Activation{OperationID: id, Expected: "", Target: g.Revision, DecisionID: decision})
 	return converged(err)
+}
+
+// Add cases only for a selected package. Each owning fixture is evaluated in
+// the order of the original startup policy.
+func addOwnerCases(policy *rsi.Policy, directory string, cases func() []rsi.Case, contracts ...string) {
+	if directory == "" {
+		return
+	}
+	policy.AllowedContracts = append(policy.AllowedContracts, contracts...)
+	policy.Cases = append(policy.Cases, cases()...)
 }
 
 func offers(pkg rsi.Package, contract string) bool {
