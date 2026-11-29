@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,6 +21,24 @@ func validatePassiveStylesheet(source string, slots map[string]string, condition
 
 // Workbench has 270 original rules; other consumers retain their 256-rule cap.
 func validatePassiveStylesheetRules(source string, slots map[string]string, conditionPattern *regexp.Regexp, valueAllowed func(string, string, string) bool, maxRules int) error {
+	return walkPassiveStylesheet(source, conditionPattern, maxRules, func(selector, body string) error {
+		allowed, ok := slots[selector]
+		if !ok {
+			return errPassiveStyle
+		}
+		return walkPassiveDeclarations(body, func(property, value string) error {
+			if !strings.Contains(allowed, " "+property+" ") {
+				return errPassiveStyle
+			}
+			if !valueAllowed(selector, property, value) {
+				return fmt.Errorf("%w: %s / %s", errPassiveStyle, selector, property)
+			}
+			return nil
+		})
+	})
+}
+
+func walkPassiveStylesheet(source string, conditionPattern *regexp.Regexp, maxRules int, rule func(selector, body string) error) error {
 	if len(source) > 32<<10 {
 		return errPassiveStyle
 	}
@@ -83,25 +102,8 @@ func validatePassiveStylesheetRules(source string, slots map[string]string, cond
 				continue
 			}
 			selector := passiveStyleCombinator.ReplaceAllString(strings.Join(strings.Fields(header), " "), "$1")
-			allowed, ok := slots[selector]
-			if !ok {
-				return errPassiveStyle
-			}
-			for _, declaration := range strings.Split(body, ";") {
-				if strings.TrimSpace(declaration) == "" {
-					continue
-				}
-				pair := strings.SplitN(declaration, ":", 2)
-				if len(pair) != 2 {
-					return errPassiveStyle
-				}
-				property, value := strings.TrimSpace(pair[0]), strings.TrimSpace(pair[1])
-				if !strings.Contains(allowed, " "+property+" ") {
-					return errPassiveStyle
-				}
-				if !valueAllowed(selector, property, value) {
-					return fmt.Errorf("%w: %s / %s", errPassiveStyle, selector, property)
-				}
+			if err := rule(selector, body); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -114,6 +116,58 @@ func validatePassiveStylesheetRules(source string, slots map[string]string, cond
 	}
 	return nil
 }
+
+func walkPassiveDeclarations(body string, declaration func(property, value string) error) error {
+	for _, raw := range strings.Split(body, ";") {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		property, value, ok := strings.Cut(raw, ":")
+		if !ok {
+			return errPassiveStyle
+		}
+		if err := declaration(strings.TrimSpace(property), strings.TrimSpace(value)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// These declarations come from original embedded assets. The selected plugin
+// stylesheet still goes through validation against the resulting permissions.
+func originalStyleValues(source string, condition *regexp.Regexp) map[string]string {
+	values := make(map[string]string)
+	err := walkPassiveStylesheet(source, condition, 256, func(selector, body string) error {
+		return walkPassiveDeclarations(body, func(property, value string) error {
+			key := selector + " / " + property
+			if previous := values[key]; previous == "" {
+				values[key] = value
+			} else if !passiveStyleOne(value, previous) {
+				values[key] = previous + "|" + value
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		panic("invalid original embedded stylesheet: " + err.Error())
+	}
+	return values
+}
+
+func passiveStyleSlots(values map[string]string) map[string]string {
+	bySelector := make(map[string][]string)
+	for key := range values {
+		selector, property, _ := strings.Cut(key, " / ")
+		bySelector[selector] = append(bySelector[selector], property)
+	}
+	slots := make(map[string]string, len(bySelector))
+	for selector, properties := range bySelector {
+		slices.Sort(properties)
+		slots[selector] = " " + strings.Join(properties, " ") + " "
+	}
+	return slots
+}
+
 func passiveStyleOne(value, choices string) bool {
 	return value != "" && !strings.Contains(value, "|") && strings.Contains("|"+choices+"|", "|"+value+"|")
 }

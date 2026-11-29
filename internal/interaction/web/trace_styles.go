@@ -1,6 +1,7 @@
 package web
 
 import (
+	_ "embed"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,12 +13,15 @@ import (
 
 var traceStyleCondition = regexp.MustCompile(`^@(?:media|container\s+(?:observation-detail|inspection-layout))\s*\(\s*(?:min|max)-width\s*:\s*([0-9]{1,4})px\s*\)$`)
 
+//go:embed trace-style/original.css
+var originalTraceStylesheet string
+
+// The parser also checks the original Host-owned stylesheet to load the exact
+// vocabulary. Managed CSS is served byte-for-byte after validation.
+var traceStyleNormalization = strings.NewReplacer(`content:""`, `content:normal`, `font-size:var(--text-meta)!important`, `font-size:var(--text-meta)`, `font-size:10px!important`, `font-size:10px`, `color:var(--foreground)!important`, `color:var(--foreground)`)
+
 func validateTraceStylesheet(source string) error {
-	// Only the original empty guide content and three badge declarations need
-	// lexical normalization. Returned CSS remains byte-exact; nonempty content
-	// and every other quoted/important declaration still fail the passive parser.
-	source = strings.NewReplacer(`content:""`, `content:normal`, `font-size:var(--text-meta)!important`, `font-size:var(--text-meta)`, `font-size:10px!important`, `font-size:10px`, `color:var(--foreground)!important`, `color:var(--foreground)`).Replace(source)
-	return validatePassiveStylesheet(source, traceStyleSlots, traceStyleCondition, func(selector, property, value string) bool {
+	return validatePassiveStylesheet(traceStyleNormalization.Replace(source), traceStyleSlots, traceStyleCondition, func(selector, property, value string) bool {
 		if passiveStyleOne(value, traceStyleValues[selector+" / "+property]) {
 			return true
 		}
@@ -62,11 +66,6 @@ func (s *Server) traceStylesheet(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprint(w, bundle.Stylesheet)
 }
 func (s *Server) legacyTraceStylesheet(w http.ResponseWriter, r *http.Request) {
-	source, err := templates.ReadFile("legacy-ui/trace-v1/trace-activity.css")
-	if err != nil {
-		fail(w, http.StatusServiceUnavailable)
-		return
-	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	_, _ = w.Write(source)
+	_, _ = fmt.Fprint(w, originalTraceStylesheet)
 }

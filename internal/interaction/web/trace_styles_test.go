@@ -1,13 +1,58 @@
 package web
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"maps"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/observability"
 )
+
+func TestTraceStylePermissionsMatchOriginal(t *testing.T) {
+	// Independent fingerprint of the previous Host selector, property and
+	// exact-value table. Styling edits require explicit review of permissions.
+	const originalPermissions = "e3859308f7158acbb017a720059c27d864249355e3a88daa41faaf02e79ee7a2"
+	hash := sha256.New()
+	for _, key := range slices.Sorted(maps.Keys(traceStyleValues)) {
+		values := strings.Split(traceStyleValues[key], "|")
+		slices.Sort(values)
+		fmt.Fprintf(hash, "%s\x00%s\n", key, strings.Join(values, "|"))
+	}
+	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != originalPermissions {
+		t.Fatalf("Trace stylesheet permissions changed: %s", got)
+	}
+	legacy := httptest.NewRecorder()
+	languageServer().legacyTraceStylesheet(legacy, httptest.NewRequest("GET", "/trace/legacy-activity-v1.css", nil))
+	const originalStyle = "d86f8747939bf155a2f4bee835bc1690705364aff46bd150aeb6c8cff76bd88d"
+	if legacy.Code != 200 || fmt.Sprintf("%x", sha256.Sum256(legacy.Body.Bytes())) != originalStyle {
+		t.Fatal("original Trace stylesheet response changed")
+	}
+}
+
+func TestAppsAndMemoryStyleSlotsMatchOriginal(t *testing.T) {
+	for _, original := range []struct {
+		name, digest string
+		slots        map[string]string
+	}{
+		{"Apps", "406f3522c6b8fbad257a8c37c9bd6cc8dfc7856c5dcf90cad0e9fe8c7605eaab", appStyleSlots},
+		{"Memory", "edbbbad47b875fa5bae423084b465abc301a444d3a826cb90c7bb13523b75b5b", memoryStyleSlots},
+	} {
+		hash := sha256.New()
+		for _, selector := range slices.Sorted(maps.Keys(original.slots)) {
+			properties := strings.Fields(original.slots[selector])
+			slices.Sort(properties)
+			fmt.Fprintf(hash, "%s\x00%s\n", selector, strings.Join(properties, " "))
+		}
+		if got := fmt.Sprintf("%x", hash.Sum(nil)); got != original.digest {
+			t.Fatalf("%s stylesheet permissions changed: %s", original.name, got)
+		}
+	}
+}
 
 func TestTraceStylesOriginalIndependentLayoutAndPassiveBoundary(t *testing.T) {
 	raw, err := os.ReadFile("../../plugin/traceinspector/view/trace-activity.css")
