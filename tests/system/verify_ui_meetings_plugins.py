@@ -8,7 +8,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -17,6 +16,7 @@ from fixture_pool import run as process, run_cases
 from event_broker import Broker
 from feishu_sandbox import Sandbox
 from provider_endpoint import Endpoint
+from ui_plugin_fixture import activate_ui_variant, prepare_ui_variant
 from verify_channels import ChannelHarness, require
 
 
@@ -42,23 +42,12 @@ class MeetingEndpoint(Endpoint):
   self.wfile.write(b'data: [DONE]\n\n'); self.wfile.flush()
 
 def prepare(h, binary, folder):
- folder.mkdir(parents=True); package = folder / 'ui-package'; shutil.copytree(binary.parent / 'plugins/intelligent-ui', package)
- replacements = {}
- for name in ['plugin.go', 'meeting_view.go']:
-  original = ROOT / 'internal/plugin/intelligentui' / name; code = original.read_text()
-  if name == 'plugin.go': changed = code.replace('Version: "1.27.0"', 'Version: "1.28.0"', 1)
-  else: changed = code.replace('Title: props.Reason', 'Title: "Meeting v126: " + props.Reason', 1).replace('DeclineLabel: "None of these work"', 'DeclineLabel: "Try other times"', 1)
-  require(changed != code, 'independent meeting implementation unchanged')
-  replacement = folder / name; replacement.write_text(changed); replacements[str(original)] = str(replacement)
- overlay = folder / 'overlay.json'; overlay.write_text(json.dumps(dict(Replace=replacements)))
- process(['go', 'build', '-trimpath', '-overlay', str(overlay), '-o', str(package / 'plugin'), './cmd/plugins/intelligent-ui'], cwd=ROOT, check=True, capture_output=True, text=True, timeout=90)
- manifest = json.loads((package / 'steward.plugin.json').read_text()); manifest['version'] = '1.28.0'; (package / 'steward.plugin.json').write_text(json.dumps(manifest))
- h.command('plugin', 'seal', str(package)); installed = h.command('plugin', 'install', str(package))
- with closing(sqlite3.connect(h.root / 'data/state.db')) as db, db:
-  db.execute('BEGIN'); baseline = db.execute('SELECT active_graph FROM rsi_control WHERE singleton=1').fetchone()[0]
-  graph = json.loads(db.execute('SELECT graph_json FROM rsi_graph WHERE revision=?', (baseline,)).fetchone()[0]); policy = json.loads(db.execute('SELECT policy_json FROM rsi_policy ORDER BY rowid DESC LIMIT 1').fetchone()[0])
- next(b for b in graph['bindings'] if b['instance_id'] == 'intelligent-ui')['package_digest'] = installed['digest']
- target = h.command('plugin', 'prepare', text=json.dumps(graph))['revision']; policy['id'] = 'meeting-full-app-owner-126'; changed = 0
+ code=(ROOT/'internal/plugin/intelligentui/meeting_view.go').read_text()
+ variant=code.replace('Title: props.Reason', 'Title: "Meeting v126: " + props.Reason', 1).replace('DeclineLabel: "None of these work"', 'DeclineLabel: "Try other times"', 1)
+ require(variant!=code,'independent meeting variant did not change')
+ baseline,target,policy,digest=prepare_ui_variant(h,binary,folder,'1.28.0',{'meeting_view.go':variant})
+ policy['id']='meeting-full-app-owner-126'
+ changed=0
  for case in policy['cases']:
   expected = case['expected']
   if case.get('contract') == 'steward.ui-document/1':
@@ -66,10 +55,8 @@ def prepare(h, binary, folder):
   if case.get('contract') == 'steward.ui-preview/1' and '"meeting_views"' in expected.get('preview_json', ''):
    expected['preview_json'] = expected['preview_json'].replace('"title":"Review"', '"title":"Meeting v126: Review"', 1).replace('"decline_label":"None of these work"', '"decline_label":"Try other times"', 1); changed += 1
  require(changed == 2, 'independent meeting Owner expectations missing')
- h.command('plugin', 'policy', text=json.dumps(policy)); candidate = 'meeting-full-app-126'
- h.command('plugin', 'propose', text=json.dumps(dict(candidate_id=candidate, baseline=baseline, target=target, policy_id=policy['id'], goal='Verify owning meeting display in real App.')))
- decision = h.command('plugin', 'verify', candidate, timeout=90); h.command('plugin', 'activate', text=json.dumps(dict(operation_id=candidate, expected_graph_revision=baseline, target_graph_revision=target, decision_ref=decision['decision_ref'])), timeout=60)
- return target, installed['digest']
+ activate_ui_variant(h,baseline,target,policy,'meeting-full-app-126','Verify owning meeting display in real App.')
+ return target,digest
 
 def run(binary, evidence):
  evidence.parent.mkdir(parents=True, exist_ok=True)

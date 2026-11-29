@@ -10,7 +10,6 @@ import json
 import re
 from urllib.parse import urlencode
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -19,6 +18,7 @@ from fixture_pool import run as run_process, run_cases
 from event_broker import Broker
 from feishu_sandbox import Sandbox
 from provider_endpoint import Endpoint
+from ui_plugin_fixture import activate_ui_variant, prepare_ui_variant
 from verify_channels import ChannelHarness, require
 
 
@@ -68,34 +68,19 @@ class PlanEndpoint(Endpoint):
   self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush()
 
 def prepare(h,binary,folder,version="1.28.0"):
- folder.mkdir(parents=True,exist_ok=True)
- package=folder/'ui-package';shutil.copytree(binary.parent/'plugins/intelligent-ui',package)
- original=ROOT/'internal/plugin/intelligentui/plugin.go';code=original.read_text();changed=code.replace('Version: "1.27.0"','Version: "'+version+'"',1)
- require(changed!=code and ('Version: "'+version+'"') in changed,'experimental fixture boundary changed')
- replacement=folder/'plugin.go';replacement.write_text(changed);overlay=folder/'overlay.json';replacements={str(original):str(replacement)}
+ overlays={}
  if version=='1.28.0':
-  plan_source=ROOT/'internal/plugin/intelligentui/plan_view.go';plan_code=plan_source.read_text();variant=plan_code.replace('Plan: {{.Technology}}','Plan v124: {{.Technology}}',1);require(variant!=plan_code,'Plan variant template not changed');plan_replacement=folder/'plan_view.go';plan_replacement.write_text(variant);replacements[str(plan_source)]=str(plan_replacement)
- overlay.write_text(json.dumps(dict(Replace=replacements)))
- run_process(['go','build','-trimpath','-overlay',str(overlay),'-o',str(package/'plugin'),'./cmd/plugins/intelligent-ui'],cwd=ROOT,check=True,capture_output=True,text=True,timeout=90)
- manifest=json.loads((package/'steward.plugin.json').read_text());manifest['version']=version
- require(any(service['contract']==CONTRACT for service in manifest['provides']),'default package missing Plan service');(package/'steward.plugin.json').write_text(json.dumps(manifest))
- h.command('plugin','seal',str(package));installed=h.command('plugin','install',str(package))
- with closing(sqlite3.connect(h.root/'data/state.db')) as db,db:
-  db.execute('BEGIN');baseline=db.execute('SELECT active_graph FROM rsi_control WHERE singleton=1').fetchone()[0]
-  graph=json.loads(db.execute('SELECT graph_json FROM rsi_graph WHERE revision=?',(baseline,)).fetchone()[0])
-  policy=json.loads(db.execute('SELECT policy_json FROM rsi_policy ORDER BY rowid DESC LIMIT 1').fetchone()[0])
- binding=next(b for b in graph['bindings'] if b['instance_id']=='intelligent-ui');binding['package_digest']=installed['digest']
- target=h.command('plugin','prepare',text=json.dumps(graph))['revision'];policy['id']='plan-full-app-owner-'+version
- if CONTRACT not in policy['allowed_contracts']:policy['allowed_contracts'].append(CONTRACT)
- policy['cases']=[c for c in policy['cases'] if c['contract']!=CONTRACT]
+  plan_source=ROOT/'internal/plugin/intelligentui/plan_view.go';plan_code=plan_source.read_text();variant=plan_code.replace('Plan: {{.Technology}}','Plan v124: {{.Technology}}',1);require(variant!=plan_code,'Plan variant template not changed')
+  overlays['plan_view.go']=variant
+ baseline,target,policy,digest=prepare_ui_variant(h,binary,folder,version,overlays,contract=CONTRACT)
+ policy['id']='plan-full-app-owner-'+version
  cases=json.loads((ROOT/'internal/plugin/intelligentui/testdata/original-plan.json').read_text());css=(ROOT/'internal/plugin/intelligentui/testdata/original-plan.css').read_text().replace('@media(max-width:760px){.native-plan summary{min-height:44px}}','html[data-host-compact] .native-plan summary{min-height:44px}')
  policy['cases'].append(dict(instance_id='intelligent-ui',contract=CONTRACT,input={},inputs=[dict(id='ui-plan',data=list(json.dumps(dict(plans=[dict(component=0,props=cases[0]['input'])])).encode()))],expected=dict(views=[dict(component=0,html=cases[0]['expected']['html'].replace('Plan: Go','Plan v124: Go' if version=='1.28.0' else 'Plan: Go'),css=css,compact_max_width=760)],error_code='')))
  # InputData.Data is Go []byte on the owner CLI wire, encoded as base64.
  import base64
  policy['cases'][-1]['inputs'][0]['data']=base64.b64encode(bytes(policy['cases'][-1]['inputs'][0]['data'])).decode()
- h.command('plugin','policy',text=json.dumps(policy));candidate='plan-full-app-'+version;h.command('plugin','propose',text=json.dumps(dict(candidate_id=candidate,baseline=baseline,target=target,policy_id=policy['id'],goal='Verify managed Plan in actual App.')))
- decision=h.command('plugin','verify',candidate,timeout=90);h.command('plugin','activate',text=json.dumps(dict(operation_id=candidate,expected_graph_revision=baseline,target_graph_revision=target,decision_ref=decision['decision_ref'])),timeout=60)
- return target,installed['digest']
+ activate_ui_variant(h,baseline,target,policy,'plan-full-app-'+version,'Verify managed Plan in actual App.')
+ return target,digest
 
 def run(binary,evidence):
  evidence.parent.mkdir(parents=True,exist_ok=True)

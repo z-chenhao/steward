@@ -77,7 +77,7 @@ HTML 只使用 Memory 的窄类型视图、原格式化函数和共享原语；A
 
 标准33包构建封存上述四项资源，完整分发缺包则拒绝，不静默使用原生实现。首次安装复用 EnsureDefault 和独立 Owner 原始期望；已有选择、停用和停止优先，不随新分发自动升级或修复。Owner 固定原导航／页面／样式／copy 和审阅后的 Worker 字节；Worker 语义另由原客户端执行捕获案例对照，字节相等不替代行为验证。
 
-从未启用本服务的原32／更早组合，以及显式直接无 bundle 嵌入页面，仍是具名历史消费者；启用后的停用或缺包不恢复原生。历史模板、客户端和函数分别位于 `legacy-ui/memory-v1/`、`web/src/legacy/memory-v1.ts` 和 `memory_legacy_v1.go`。原样式保留在 `internal/plugin/memoryinspector/legacyv1/memory.css`，供历史 URL 和冻结包采用相同字节。托管页仍读取其原包的样式。待历史消费者和使用该文件的包版本退役后可删除归档。共享 Developer 导航独立于历史 Memory 模板。
+从未启用本服务的原32／更早组合，以及显式直接无 bundle 嵌入页面，仍是具名历史消费者；启用后的停用或缺包不恢复原生。历史模板、客户端和函数分别位于 `legacy-ui/memory-v1/`、`web/src/legacy/memory-v1.ts` 和 `memory_legacy_v1.go`。原样式保留在 `internal/plugin/memoryinspector/legacyv1/memory.css`，供历史 URL 和冻结包采用相同字节。Host 从内嵌原样式建立现有选择器和属性表，其中两个组合选择器的各成员保留原有独立用法。托管页仍读取其原包的样式并经原值域验证。原文件同时服务历史读取、采用该资产的包和 Host 验证。共享 Developer 导航独立于历史 Memory 模板。
 
 ### 取舍
 

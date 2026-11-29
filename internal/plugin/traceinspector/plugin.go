@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/z-chenhao/assistant/internal/observability/timingv1"
 	"github.com/z-chenhao/assistant/internal/plugin/traceinspector/contract"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
@@ -187,37 +188,10 @@ func outputRate(f contract.Facts) *float64 {
 	if f.Usage == nil || f.Usage.KnownUsage == 0 || f.SelectedStatus != "completed" {
 		return nil
 	}
-	starts := map[string]int64{}
-	first := map[string]int64{}
-	terminal := map[string]int64{}
-	for _, m := range f.Timings {
-		if m.Phase == "started" {
-			starts[m.Attempt] = m.At
+	return timingv1.OutputRate(f.Timings, f.Usage.OutputTokens, func(mark contract.Timing) timingv1.Mark {
+		return timingv1.Mark{
+			Attempt: mark.Attempt, Phase: mark.Phase, At: mark.At,
+			FirstOutput: mark.Phase == "first_text" || mark.Phase == "first_tool_call",
 		}
-	}
-	for _, m := range f.Timings {
-		at, ok := starts[m.Attempt]
-		if !ok || m.At < at {
-			continue
-		}
-		if m.Phase == "first_text" || m.Phase == "first_tool_call" {
-			if first[m.Attempt] == 0 || m.At < first[m.Attempt] {
-				first[m.Attempt] = m.At
-			}
-		}
-		if m.Phase == "stream_terminal" {
-			terminal[m.Attempt] = m.At
-		}
-	}
-	var last int64
-	var rate *float64
-	for attempt, end := range terminal {
-		begin := first[attempt]
-		if begin > 0 && end > begin && end > last {
-			v := float64(f.Usage.OutputTokens) * 1e6 / float64(end-begin)
-			rate = &v
-			last = end
-		}
-	}
-	return rate
+	})
 }

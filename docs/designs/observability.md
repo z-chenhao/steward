@@ -300,7 +300,7 @@ Provider request 页面实际消费同包私有 `request_reader` 配方，只把
 
 页面通过 `/api/developer/traces/style?reader_revision=...` 获取同图样式，严格单个显式引用，认证及 no-store 语义复用原资源读取；缺失或失效不回退全局默认。Web 复用 Apps／Memory 的被动 CSS parser，只接纳已存在直方图槽位、属性及有界值，不开放网络、导入、任意身份选择器、内容读取、隐藏正文或任意 CSS。字号／图高／间距可在原槽位内独立迭代；不承诺稳定的通用 CSS API。
 
-当前全局 `observability.css` 中直方图规则已移除，Memory 消费的其他共享 `.obs-*` 规则保持原语义；包内同时清理无当前／保留模板消费者的 span 柱条样式及被同一条件／选择器后续声明覆盖的属性。`legacy-ui/trace-v1/trace-activity.css` 只保留原始 1.0.1 与从未启用托管 reader 的直接嵌入快照，由该具名消费者加载，随消费者退役删除。其余 Trace 模板／文案／样式和阅读绑定器仍继续迁移。
+当前全局 `observability.css` 中直方图规则已移除，Memory 消费的其他共享 `.obs-*` 规则保持原语义。Host 的 `trace-style/original.css` 保存原始 1.0.1 和从未启用托管 reader 的嵌入样式字节。被动 CSS parser 从同一个 Host 文件建立原有允许表，排除原始 span 柱条选择器，并保留两项已支持的宽度值。回归检查覆盖原允许表及历史响应的完整摘要。插件交付的样式仍然单独封存、验证并按原字节返回。历史消费者退役后，Host 保留验证仍用到的样式词汇；其余 Trace 模板、文案和阅读绑定器仍继续迁移。
 
 独立编译的 1.2 同时改变分桶窗口和包内柱图高度，实际 Inspector 经升级、旧图读取、精确回退、停用、退役包引用、单独首次冷样式读取及 quarantine 验证封存资源归属；读资源不修改控制状态或账本。此结果不替代整个 UI 的独立版本 App／旧引用及最终全量迁移验收。
 

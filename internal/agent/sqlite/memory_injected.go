@@ -121,20 +121,7 @@ func (r *Runs) injectMemory(ctx context.Context, c agent.RunClaim, run agent.Run
 // Navigation exposes existing authorized links, rather than asking the model to
 // rediscover the wiki named in a summary. It is frozen with the same L4 receipt.
 func (r *Runs) memoryNavigation(ctx context.Context, store memory.Documents, scope recall.Scope, floor int64, index memory.Document, messages []llm.Message, budget int) (string, error) {
-	query := ""
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" && messages[i].Origin != "runtime" {
-			query = messages[i].Text
-			break
-		}
-	}
-	terms := memory.NavigationQueryTerms(query)
-	type entry struct {
-		doc   memory.Document
-		score float64
-	}
-	entries := []entry{}
-	frequency := map[string]int{}
+	nodes := make([]memoryNavigationNode, 0, len(index.Links))
 	for _, ref := range index.Links {
 		doc, err := store.ReadDocument(ctx, scope, floor, ref)
 		if err == recall.ErrConflict {
@@ -143,63 +130,12 @@ func (r *Runs) memoryNavigation(ctx context.Context, store memory.Documents, sco
 		if err != nil {
 			return "", err
 		}
-		entries = append(entries, entry{doc: doc})
-		for _, term := range terms {
-			if lexical.Relevance([]string{term}, doc.Title+"\n"+doc.Content) > 0 {
-				frequency[term]++
-			}
-		}
+		nodes = append(nodes, memoryNavigationNode{ref: doc.Ref, title: doc.Title, searchable: doc.Title + "\n" + doc.Content})
 	}
-	for i := range entries {
-		for _, term := range terms {
-			n := frequency[term]
-			if n > 0 && (n < len(entries) || len(entries) == 1) && lexical.Relevance([]string{term}, entries[i].doc.Title+"\n"+entries[i].doc.Content) > 0 {
-				entries[i].score += 1 / float64(n)
-			}
-		}
-	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].score > entries[j].score })
-	nav := fmt.Sprintf("Memory index: %s (revision %d). Partial topic navigation; summary already loaded. Follow linked references below. Corroborate aggregates in original reports.\n", index.Ref, index.Revision)
-	count := 0
-	for _, e := range entries {
-		if e.score <= 0 || count >= 3 {
-			break
-		}
-		line := fmt.Sprintf("- %s: %s\n", e.doc.Title, e.doc.Ref)
-		if len(nav)+len(line) > budget/2 {
-			continue
-		}
-		nav += line
-		count++
-	}
-	body := memory.InjectedText(index.Content)
-	remaining := max(0, budget-len(nav)-2)
-	if len(body) > remaining {
-		suffix := "\n[Excerpt; read the index for the complete context.]"
-		n := max(0, remaining-len(suffix))
-		for n > 0 && !utf8.RuneStart(body[n]) {
-			n--
-		}
-		body = body[:n] + suffix
-	}
-	return nav + "\n" + body, nil
+	return renderMemoryNavigation(index, messages, nodes, budget), nil
 }
 
 func (r *Runs) memoryMetadataNavigation(ctx context.Context, store memory.Documents, scope recall.Scope, floor int64, index memory.Document, messages []llm.Message, budget int) (string, error) {
-	query := ""
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" && messages[i].Origin != "runtime" {
-			query = messages[i].Text
-			break
-		}
-	}
-	terms := memory.NavigationQueryTerms(query)
-	type entry struct {
-		doc   memory.NavigationEntry
-		score float64
-	}
-	entries := []entry{}
-	frequency := map[string]int{}
 	reader, ok := store.(memory.NavigationReader)
 	if !ok {
 		return "", recall.ErrUnavailable
@@ -208,30 +144,51 @@ func (r *Runs) memoryMetadataNavigation(ctx context.Context, store memory.Docume
 	if err != nil {
 		return "", err
 	}
+	nodes := make([]memoryNavigationNode, 0, len(docs))
 	for _, doc := range docs {
-		entries = append(entries, entry{doc: doc})
+		nodes = append(nodes, memoryNavigationNode{ref: doc.Ref, title: doc.Title, searchable: doc.Title + "\n" + strings.Join(doc.Terms, " ")})
+	}
+	return renderMemoryNavigation(index, messages, nodes, budget), nil
+}
+
+type memoryNavigationNode struct {
+	ref, title, searchable string
+	score                  float64
+}
+
+func renderMemoryNavigation(index memory.Document, messages []llm.Message, nodes []memoryNavigationNode, budget int) string {
+	query := ""
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" && messages[i].Origin != "runtime" {
+			query = messages[i].Text
+			break
+		}
+	}
+	terms := memory.NavigationQueryTerms(query)
+	frequency := map[string]int{}
+	for _, node := range nodes {
 		for _, term := range terms {
-			if lexical.Relevance([]string{term}, doc.Title+"\n"+strings.Join(doc.Terms, " ")) > 0 {
+			if lexical.Relevance([]string{term}, node.searchable) > 0 {
 				frequency[term]++
 			}
 		}
 	}
-	for i := range entries {
+	for i := range nodes {
 		for _, term := range terms {
 			n := frequency[term]
-			if n > 0 && (n < len(entries) || len(entries) == 1) && lexical.Relevance([]string{term}, entries[i].doc.Title+"\n"+strings.Join(entries[i].doc.Terms, " ")) > 0 {
-				entries[i].score += 1 / float64(n)
+			if n > 0 && (n < len(nodes) || len(nodes) == 1) && lexical.Relevance([]string{term}, nodes[i].searchable) > 0 {
+				nodes[i].score += 1 / float64(n)
 			}
 		}
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].score > entries[j].score })
+	sort.SliceStable(nodes, func(i, j int) bool { return nodes[i].score > nodes[j].score })
 	nav := fmt.Sprintf("Memory index: %s (revision %d). Partial topic navigation; summary already loaded. Follow linked references below. Corroborate aggregates in original reports.\n", index.Ref, index.Revision)
 	count := 0
-	for _, e := range entries {
+	for _, e := range nodes {
 		if e.score <= 0 || count >= 3 {
 			break
 		}
-		line := fmt.Sprintf("- %s: %s\n", e.doc.Title, e.doc.Ref)
+		line := fmt.Sprintf("- %s: %s\n", e.title, e.ref)
 		if len(nav)+len(line) > budget/2 {
 			continue
 		}
@@ -248,5 +205,5 @@ func (r *Runs) memoryMetadataNavigation(ctx context.Context, store memory.Docume
 		}
 		body = body[:n] + suffix
 	}
-	return nav + "\n" + body, nil
+	return nav + "\n" + body
 }

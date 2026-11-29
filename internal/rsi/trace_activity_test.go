@@ -36,7 +36,11 @@ func traceActivityAlternatePackage(t *testing.T) string {
 			code = strings.Replace(code, `Version: "1.1.0"`, `Version: "1.2.0"`, 1)
 			code = strings.Replace(code, `o.Name == "Prepare context" || `, ``, 1)
 			code = strings.ReplaceAll(code, `(mark.Phase == "first_text" || mark.Phase == "first_tool_call")`, `mark.Phase == "first_text"`)
-			code = strings.ReplaceAll(code, `m.Phase == "first_text" || m.Phase == "first_tool_call"`, `m.Phase == "first_text"`)
+			before := `FirstOutput: mark.Phase == "first_text" || mark.Phase == "first_tool_call"`
+			if !strings.Contains(code, before) {
+				t.Fatal("alternate timing policy source missing")
+			}
+			code = strings.Replace(code, before, `FirstOutput: mark.Phase == "first_text"`, 1)
 
 			code = strings.ReplaceAll(code, `width := float64(4)`, `width := float64(8)`)
 			code = strings.ReplaceAll(code, `max(4, min(1000-x`, `max(8, min(1000-x`)
