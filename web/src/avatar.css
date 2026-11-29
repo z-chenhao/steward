@@ -26,3 +26,6 @@
 
 .message-label .steward-avatar,.topbar-start .steward-avatar{width:40px;height:40px;min-width:40px}
 .avatar-slot{display:inline-flex;align-items:center;vertical-align:middle}.avatar-fallback{display:block;width:40px;height:40px;background:url('/brand/ghost-charcoal-96.webp') 0 0/800% 700% no-repeat}.dark .avatar-fallback{background-image:url('/brand/ghost-ivory-96.webp')}.welcome>.avatar-slot{display:flex;justify-content:center;margin:0 auto 16px}.welcome>.avatar-slot>.steward-avatar,.welcome>.avatar-slot>.avatar-fallback{width:120px;height:120px;min-width:120px}
+.welcome>.welcome-avatar{--welcome-avatar-size:104px;margin-bottom:14px}
+.welcome>.welcome-avatar>:is(.steward-avatar,.avatar-fallback){width:var(--welcome-avatar-size);min-width:var(--welcome-avatar-size);height:var(--welcome-avatar-size);--ghost-drift:3px}
+@media(max-width:760px),(max-height:560px){.welcome>.welcome-avatar{--welcome-avatar-size:78px;margin-bottom:10px}}

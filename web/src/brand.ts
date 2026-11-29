@@ -3,7 +3,7 @@ import {StewardGhost} from './avatar.js';
 export function enhanceBrandMotion(){
  const enhance=()=>{
   for(const slot of document.querySelectorAll<HTMLElement>('.avatar-slot')){
-   if(!slot.querySelector('.steward-avatar')){
+   if(!slot.querySelector('.steward-avatar')&&slot.getClientRects().length&&getComputedStyle(slot).visibility==='visible'){
     slot.removeAttribute('aria-hidden');
     slot.innerHTML=StewardGhost.markup();
    }

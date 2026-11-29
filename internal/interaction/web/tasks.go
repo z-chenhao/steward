@@ -98,7 +98,14 @@ func taskListURL(v *taskView, field, value string) string {
 			q.Set("needs_me", "1")
 		}
 	}
-	q.Set(field, value)
+	if value == "" {
+		q.Del(field)
+	} else {
+		q.Set(field, value)
+	}
+	if field == "needs_me" && q.Get("view") == "attention" {
+		q.Set("view", "all")
+	}
 	if field != "cursor" {
 		q.Del("cursor")
 	}
@@ -133,8 +140,29 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 			return err
 		}
 		v.Execution = &detail
+		// Only references in this Root's accepted Main deliveries qualify.
+		// Ordinary delivery links still expose the remaining files.
+		var featured map[string]bool
+		if p.Workbench != nil && p.Workbench.Presentation.Policy.ExecutionFiles {
+			seen := make(map[string]bool)
+			featured = make(map[string]bool)
+			for _, m := range detail.Messages {
+				for _, part := range m.Content {
+					ref := part.ArtifactRef
+					if ref == "" || seen[ref] || len(seen) >= 20 {
+						continue
+					}
+					seen[ref] = true
+					descriptor, err := s.Core.DescribeArtifact(ctx, ref)
+					if err == nil {
+						v.Artifacts = append(v.Artifacts, shownArtifact{Ref: ref, Name: descriptor.Name, Previewable: artifactPreviewType(descriptor) != ""})
+						featured[ref] = true
+					}
+				}
+			}
+		}
 		for _, m := range detail.Messages {
-			shown, e := s.showMessage(ctx, m, nil)
+			shown, e := s.showMessageWithFeaturedFiles(ctx, m, nil, featured)
 			if e != nil {
 				return e
 			}

@@ -27,6 +27,7 @@
 .workspace-panel-open:not(.workspace-panel-expanded) #new-messages{right:480px}}
 .tasks-page{max-width:none;margin:0;padding:0}
 .task-list-toolbar{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+.execution-list-toolbar .control-list-search{flex:1;min-width:0;margin:0}
 .tasks-page #ongoing-work{display:flex;flex-direction:column;min-height:calc(100dvh - 184px)}
 .task-table-scroll{position:relative;max-width:100%;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
 .task-table-scroll::-webkit-scrollbar{display:none}
@@ -121,6 +122,12 @@
 .execution-actions>.control-icon-button{margin-left:auto}
 .execution-metadata .execution-actions{margin:8px 0 12px}
 .execution-main{min-width:0;max-width:76ch}
+.execution-files-heading{margin:0 0 8px;font-size:14px;font-weight:600}
+.execution-file{margin:0 0 8px;overflow-wrap:anywhere}
+.execution-file-content pre{margin:8px 0 0;max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.execution-file-content img{max-width:100%;max-height:420px;object-fit:contain}
+.execution-file-links{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 12px}
+.execution-file+.task-delivery{margin-top:20px}
 .execution-progress>h2{font-size:13px;line-height:1.5;margin:0 0 8px;font-weight:500;color:var(--muted-foreground)}
 .execution-empty{margin:0;color:var(--muted-foreground);font-size:14px;line-height:1.7}
 .execution-progress{margin:0 0 20px;max-width:76ch}
@@ -144,8 +151,9 @@
 .execution-facts time{font:inherit;color:inherit}
 .control-sheet .execution-page{padding:20px 24px;margin:0;max-width:none}
 .control-sheet .execution-page>.back-link{display:none}
-.task-table tr[data-execution-row]:hover{background:var(--hover)}
 @media(max-width:760px){.execution-actions>.text-link{display:inline-flex;align-items:center;min-height:44px}
+.execution-file-links>.text-link{display:inline-flex;align-items:center;min-height:44px}
+.execution-list-toolbar .control-list-search{flex-basis:100%}
 .control-sheet .execution-page{padding:20px}
 .execution-heading{padding-bottom:12px;margin-bottom:20px}
 .execution-actions{margin-top:8px}}
@@ -167,7 +175,7 @@
 .task-delivery .semantic{font-family:var(--font-ui);font-size:14px;line-height:1.6}
 .task-delivery .markdown table{font:inherit}
 .reply-draft-label{color:var(--muted-foreground);font-size:12px;margin-bottom:4px}
-.conversation-footer{position:fixed;bottom:0;left:var(--sidebar-width);right:0;padding:14px 32px 12px;background:var(--background);z-index:6}
+.conversation-footer{position:fixed;bottom:0;left:var(--sidebar-width);right:0;padding:14px 32px 12px;background:var(--surface-workspace);z-index:6}
 .composer{max-width:768px;margin:auto;border:1px solid var(--control-border);background:var(--card);border-radius:18px;padding:10px 12px 6px}
 .composer textarea{display:block;width:100%;border:0;resize:none;margin:0;padding:0 3px 4px;background:transparent;color:var(--foreground);font-size:16px;line-height:1.5;min-height:36px;max-height:180px;field-sizing:content;outline:none}
 .composer textarea::placeholder{color:var(--muted-foreground)}
@@ -204,9 +212,10 @@
 #new-messages{bottom:calc(var(--composer-height,220px) + 12px);min-height:40px;font-size:13px}
 @media(max-width:760px){.composer .send-button,.attachment-picker{width:44px;height:44px;min-height:44px}
 .composer-actions{gap:8px}}
-.message{scroll-margin-top:176px}
+.message{scroll-margin-top:88px}
 .message,.reply-draft{width:fit-content;max-width:90%;margin:14px 0;padding:14px 18px;border-radius:18px}
-.message.assistant,.reply-draft{margin-right:auto;background:var(--muted)}
+.message.assistant,.reply-draft{margin-right:auto;background:transparent}
+.message.assistant:not(.message-split){padding-inline:0}
 .message.user{margin-left:auto;background:var(--chat-accent);color:#fff}
 .message:has(.approval){width:100%;max-width:100%;padding:0;background:transparent}
 .composer textarea{font-size:14px;line-height:1.6}

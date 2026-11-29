@@ -155,10 +155,14 @@ export async function composerModelLoading(page,context,url,evidence){
  for(const language of ['en','zh-CN']){
   await context.request.post(url+'/settings/language',{form:{language}});
   for(const theme of ['light','dark'])for(const width of [1400,320]){
-   await page.setViewportSize({width,height:980});await page.reload();await picker.waitFor();
+   await page.setViewportSize({width,height:980});
+   // This matrix measures the settled menu. The initial loading and
+   // background-refresh interactions are exercised separately above.
+   await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/models/project'&&response.ok()),page.reload()]);
+   await picker.and(page.locator('[aria-busy="false"]')).waitFor();
    await page.evaluate(theme=>{localStorage.setItem('steward-theme',theme);document.documentElement.classList.toggle('dark',theme==='dark')},theme);
-   await picker.click();await page.getByRole('option',{name:'fixture-model-13',exact:true}).waitFor();
    await page.evaluate(()=>document.fonts.ready);
+   await picker.click();await page.getByRole('option',{name:'fixture-model-13',exact:true}).waitFor();
    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('model picker overflowed');
    await page.screenshot({path:`${evidence}/model-picker-${language}-${theme}-${width}.png`});await page.keyboard.press('Escape');
   }

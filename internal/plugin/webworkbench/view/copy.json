@@ -1188,5 +1188,70 @@
     "key": "github_check_conclusion_mismatch",
     "en": "Check result did not meet the failure condition",
     "zh_cn": "检查结果未达到失败条件"
+  },
+  {
+    "key": "Clear Needs me filter",
+    "en": "Clear Needs me filter",
+    "zh_cn": "清除待我处理筛选"
+  },
+  {
+    "key": "Clear status filter",
+    "en": "Clear status filter",
+    "zh_cn": "清除状态筛选"
+  },
+  {
+    "key": "Needs approval",
+    "en": "Needs approval",
+    "zh_cn": "待你批准"
+  },
+  {
+    "key": "Needs your answer",
+    "en": "Needs your answer",
+    "zh_cn": "待你回答"
+  },
+  {
+    "key": "Check action outcome",
+    "en": "Check action outcome",
+    "zh_cn": "查看动作结果"
+  },
+  {
+    "key": "Review failed run",
+    "en": "Review failed run",
+    "zh_cn": "查看失败记录"
+  },
+  {
+    "key": "Open preview",
+    "en": "Open preview",
+    "zh_cn": "打开预览"
+  },
+  {
+    "key": "Download",
+    "en": "Download",
+    "zh_cn": "下载"
+  },
+  {
+    "key": "Loading preview…",
+    "en": "Loading preview…",
+    "zh_cn": "正在加载预览…"
+  },
+  {
+    "key": "Preview unavailable",
+    "en": "Preview unavailable",
+    "zh_cn": "暂时无法预览"
+  },
+  {
+    "key": "Clear search",
+    "en": "Clear search",
+    "zh_cn": "清除搜索"
+  },
+  {
+    "key": "Close file preview",
+    "en": "Close file preview",
+    "zh_cn": "关闭文件预览"
+  },
+  {
+    "key": "What’s on your mind?",
+    "en": "What’s on your mind?",
+    "zh_cn": "今天想做点什么？"
   }
 ]

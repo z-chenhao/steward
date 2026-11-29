@@ -4,7 +4,7 @@ import {legacyWorkbenchRegions,legacyWorkbenchText,legacyWorkbenchTiming} from '
 const kind=z.enum(['conversation','attention','tasks','configurations','execution','task','settings']);
 const schema=z.object({
  revision:z.string().regex(/^sha256:[a-f0-9]{64}$/),
- policy:z.object({live:z.array(z.object({kind,slots:z.array(z.string()).max(7)})).max(7),page_live:z.array(kind).max(7),poll_ms:z.number().int().min(200).max(60000),max_poll_ms:z.number().int().max(60000),read_timeout_ms:z.number().int().min(100).max(10000),execution_sheet:z.boolean(),row_open:z.boolean(),history:z.array(z.object({kind:z.string(),key:z.string()})).max(8)}),
+ policy:z.object({live:z.array(z.object({kind,slots:z.array(z.string()).max(7)})).max(7),page_live:z.array(kind).max(7),poll_ms:z.number().int().min(200).max(60000),max_poll_ms:z.number().int().max(60000),read_timeout_ms:z.number().int().min(100).max(10000),execution_sheet:z.boolean(),row_open:z.boolean(),artifact_preview:z.boolean().optional(),history:z.array(z.object({kind:z.string(),key:z.string()})).max(8)}),
  copy:z.array(z.object({key:z.string(),en:z.string(),zh_cn:z.string()})).max(512),
 });
 // No node identifies the explicit unbundled/v0 consumer. A present but invalid

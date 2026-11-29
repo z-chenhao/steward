@@ -1,3 +1,11 @@
 {{define "worker-panel"}}
-<dialog class="computer-drawer workspace-panel" id="worker-panel" aria-labelledby="worker-title"><header><h2 id="worker-title">{{template "icon-progress"}}{{tr "Worker progress"}}</h2><div><button class="plain-button" type="button" data-panel-close aria-label="{{tr "Close Worker progress"}}">×</button></div></header><div class="computer-panel-body"><p class="muted">{{tr "Latest execution first · running and finished work"}}</p><p role="status" data-worker-status>{{tr "Loading Worker activity…"}}</p><div data-worker-list></div><a class="text-link" href="/developer/observability">{{tr "Open execution history"}} →</a></div></dialog>
+<dialog class="computer-drawer workspace-panel" id="worker-panel" aria-labelledby="worker-title"><header><h2 id="worker-title">{{template "icon-progress"}}{{tr "Worker progress"}}</h2><div><button class="control-icon-button" type="button" data-panel-close aria-label="{{tr "Close Worker progress"}}">{{template "icon-close"}}</button></div></header><div class="computer-panel-body">{{template "agent-panel-controls" .}}<p role="status" data-worker-status>{{tr "Loading Worker activity…"}}</p><ul class="control-activity-list" role="list" data-worker-list></ul><a class="text-link" href="/developer/observability">{{tr "Open execution history"}} →</a></div></dialog>
+{{end}}
+
+{{define "agent-panel-controls"}}
+{{if not (workbenchLegacyStyles .)}}<div class="control-agent-panel-nav" role="group" aria-label="{{tr "Agent views"}}">
+ <button type="button" class="button control-quick-action" data-panel-open="worker-panel" data-panel-switch aria-controls="worker-panel" aria-pressed="false">{{template "icon-progress"}}{{tr "Activity"}}</button>
+ <button type="button" class="button control-quick-action" data-panel-open="computer-panel" data-panel-switch aria-controls="computer-panel" aria-pressed="false">{{template "icon-computer"}}{{tr "Computer"}}</button>
+ <a class="control-icon-button" title="{{tr "Agent controls"}}" aria-label="{{tr "Agent controls"}}" href="/settings/capabilities">{{template "icon-configuration"}}</a>
+</div>{{end}}
 {{end}}

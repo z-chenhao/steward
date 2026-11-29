@@ -27,10 +27,16 @@ export async function assertDataList(page){
   if(document.documentElement.scrollWidth>innerWidth+1)issues.push('document overflows');
   if(innerWidth>760&&visible(secondary)){
    const p=primary.getBoundingClientRect(),s=secondary.getBoundingClientRect(),m=main.getBoundingClientRect();
-   if(Math.abs(p.right-s.left)>1||Math.abs(s.right-m.left)>1)issues.push('navigation overlaps content');
-   if(!document.documentElement.classList.contains('sidebar-collapsed')&&Math.abs(p.width-s.width)>1)issues.push('primary and secondary navigation widths differ');
+   const single=!!secondary.closest('[data-single-sidebar]'),gap=m.left-p.right;
+   if(single){
+    if(!primary.contains(secondary)||s.left<p.left||s.right>p.right||gap<0||gap>16)issues.push('module categories escape the workspace sidebar');
+   }else{
+    if(Math.abs(p.right-s.left)>1||Math.abs(s.right-m.left)>1)issues.push('navigation overlaps content');
+    if(!document.documentElement.classList.contains('sidebar-collapsed')&&Math.abs(p.width-s.width)>1)issues.push('primary and secondary navigation widths differ');
+   }
    const title=secondary.querySelector('.section-navigation-heading span'),bounds=title.getBoundingClientRect();
-   if(bounds.left-s.left<16||s.right-bounds.right<16)issues.push('secondary title has no breathing room');
+   const titleInset=single?8:16;
+   if(bounds.left-s.left<titleInset||s.right-bounds.right<titleInset)issues.push('secondary title has no breathing room');
    for(const label of secondary.querySelectorAll('.section-navigation a span'))if(label.scrollWidth>label.clientWidth+1)issues.push('navigation label clips');
   }
   const svg=selector=>document.querySelector(selector)?.innerHTML;
@@ -38,7 +44,11 @@ export async function assertDataList(page){
   if(location.pathname.startsWith('/developer/')&&(symbols.some(symbol=>!symbol)||new Set(symbols).size!==3))issues.push('Developer, Traces and Memory reuse an icon');
   const row=document.querySelector('.control-list-table tbody tr:not(:has(.task-table-empty))');
   // Visible ID copy controls retain their 44px touch target plus cell padding.
-  if(row&&!row.querySelector('.empty-state')){if(row.getBoundingClientRect().height>(innerWidth<=760?58:38))issues.push('list rows lost compact density');if(parseFloat(getComputedStyle(row.querySelector('td')).fontSize)>13)issues.push('list text became oversized')}
+  if(row&&!row.querySelector('.empty-state')){
+   const maximum=innerWidth<=760?58:38;
+   if(row.getBoundingClientRect().height>maximum)issues.push('list rows lost compact density');
+   if(parseFloat(getComputedStyle(row.querySelector('td')).fontSize)>13)issues.push('list text became oversized');
+  }
   for(const input of document.querySelectorAll('.control-list-search input')){
    const box=input.closest('.control-search').getBoundingClientRect(),style=getComputedStyle(input);
    if(innerWidth>760&&box.height>36)issues.push('search control became oversized');
@@ -52,8 +62,12 @@ export async function assertDataList(page){
    if(visible(refresh)&&Math.abs(bar.getBoundingClientRect().right-refresh.getBoundingClientRect().right-(innerWidth<=760?12:16))>1)issues.push('Refresh is not right aligned');
    const toggle=document.querySelector('[data-list-filter-toggle]:not([hidden]),[data-task-filter-mount] button');
    if(visible(toggle)){
-    const search=document.querySelector('.control-list-search').getBoundingClientRect(),toolbar=toggle.closest('.control-list-toolbar').getBoundingClientRect(),b=toggle.getBoundingClientRect();
-    if(Math.abs(search.left-b.left)>1||b.top<toolbar.top||b.bottom>toolbar.bottom)issues.push('Filters is not left aligned below search');
+    const search=document.querySelector('.control-list-search').getBoundingClientRect(),group=toggle.closest('.control-list-toolbar'),toolbar=group.getBoundingClientRect(),b=toggle.getBoundingClientRect();
+    if(b.top<toolbar.top||b.bottom>toolbar.bottom)issues.push('Filters escapes the toolbar');
+    if(group.classList.contains('execution-list-toolbar')){
+     if(innerWidth>760&&Math.abs(search.top+search.height/2-b.top-b.height/2)>2)issues.push('Execution search and Filters do not share a baseline');
+     if(innerWidth<=760&&(search.top<b.bottom||search.width<toolbar.width-48))issues.push('Execution search lost its full-width mobile row');
+    }else if(Math.abs(search.left-b.left)>1)issues.push('Filters is not left aligned below search');
     if(b.height<(innerWidth<=760?44:32))issues.push('Filters lost the shared target size');
    }
   }

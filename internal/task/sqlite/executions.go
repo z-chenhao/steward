@@ -13,18 +13,30 @@ import (
 // history when a Task starts a later epoch; old results never become current.
 const executionsCTE = `WITH executions AS (
  SELECT r.run_id,t.task_ref,t.title,t.completion_policy,r.status,r.created_at,r.updated_at,r.task_epoch,t.anchor_task,
- (EXISTS(SELECT 1 FROM task_feedback f LEFT JOIN memory_privacy p ON p.agent_id=t.agent_id WHERE f.task_id=t.task_id AND f.task_epoch=r.task_epoch AND f.task_epoch=t.task_epoch AND t.status IN ('active','completed') AND f.status='pending' AND f.expires_at>unixepoch('subsec')*1000000 AND f.privacy_epoch=coalesce(p.epoch,0) AND t.created_at>coalesce(p.updated_at,0)) OR (t.status='active' AND t.task_epoch=r.task_epoch AND (r.status='failed' OR EXISTS(
- SELECT 1 FROM run w WHERE (w.run_id=r.run_id OR w.root_run_id=r.run_id) AND w.status='waiting' AND w.wait_reason IN ('approval','user_input')
- ) OR EXISTS(SELECT 1 FROM tool_invocation i JOIN run w USING(run_id) WHERE (w.run_id=r.run_id OR w.root_run_id=r.run_id) AND i.status='unknown') OR EXISTS(SELECT 1 FROM spend_approval a WHERE a.root_run_id=r.run_id AND a.status='pending')))) needs_attention
+ CASE WHEN t.task_epoch=r.task_epoch THEN
+   coalesce(
+     CASE WHEN t.status='active' AND (EXISTS(SELECT 1 FROM run w WHERE (w.run_id=r.run_id OR w.root_run_id=r.run_id) AND w.status='waiting' AND w.wait_reason='approval')
+       OR EXISTS(SELECT 1 FROM spend_approval a WHERE a.root_run_id=r.run_id AND a.status='pending')) THEN 'approval' END,
+     (SELECT f.kind FROM task_feedback f LEFT JOIN memory_privacy p ON p.agent_id=t.agent_id
+      WHERE f.task_id=t.task_id AND f.task_epoch=r.task_epoch AND t.status IN ('active','completed') AND f.status='pending'
+        AND f.expires_at>unixepoch('subsec')*1000000 AND f.privacy_epoch=coalesce(p.epoch,0) AND t.created_at>coalesce(p.updated_at,0)
+      ORDER BY f.kind LIMIT 1),
+     CASE WHEN t.status='active' THEN CASE
+       WHEN EXISTS(SELECT 1 FROM run w WHERE (w.run_id=r.run_id OR w.root_run_id=r.run_id) AND w.status='waiting' AND w.wait_reason='user_input') THEN 'input'
+       WHEN EXISTS(SELECT 1 FROM tool_invocation i JOIN run w USING(run_id) WHERE (w.run_id=r.run_id OR w.root_run_id=r.run_id) AND i.status='unknown') THEN 'unknown'
+       WHEN r.status='failed' THEN 'failed' END END,
+     '')
+ ELSE '' END attention_reason
  FROM run r JOIN task t ON t.task_id=r.task_id AND t.agent_id=r.agent_id
  WHERE r.worker_position='root' AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1)
 ) `
-const executionColumns = `run_id,task_ref,title,completion_policy,status,created_at,updated_at,task_epoch,needs_attention`
+const executionColumns = `run_id,task_ref,title,completion_policy,status,created_at,updated_at,task_epoch,attention_reason`
 
 func scanExecution(row scanner) (task.Execution, int64, error) {
 	var v task.Execution
 	var created, updated int64
-	err := row.Scan(&v.ID, &v.TaskRef, &v.Title, &v.CompletionPolicy, &v.Status, &created, &updated, &v.Epoch, &v.NeedsAttention)
+	err := row.Scan(&v.ID, &v.TaskRef, &v.Title, &v.CompletionPolicy, &v.Status, &created, &updated, &v.Epoch, &v.AttentionReason)
+	v.NeedsAttention = v.AttentionReason != ""
 	v.CreatedAt = stamp(created)
 	v.UpdatedAt = stamp(updated)
 	return v, created, err
@@ -56,10 +68,10 @@ func (r *Reader) Executions(ctx context.Context, q task.ListQuery) (task.Executi
 	case "closed":
 		query += ` AND status IN ('completed','failed','cancelled')`
 	case "attention":
-		query += ` AND needs_attention`
+		query += ` AND attention_reason<>''`
 	}
 	if q.NeedsMe && q.View != "attention" {
-		query += ` AND needs_attention`
+		query += ` AND attention_reason<>''`
 	}
 	if q.Query != "" {
 		query += ` AND (instr(steward_task_fold(title),steward_task_fold(?))>0 OR instr(steward_task_fold(anchor_task),steward_task_fold(?))>0)`

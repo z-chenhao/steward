@@ -1477,5 +1477,9 @@
   "Calendar only": "仅使用日历",
   "Connect Gmail to include related email": "连接 Gmail 以加入相关邮件",
   "Use an IANA time zone. Steward reads up to 20 timed events on your primary calendar. Choosing a mailbox also allows reading the mailbox address and subjects from up to 10 threads from the last seven days.": "请输入 IANA 时区名。Steward 最多读取主日历中的 20 项定时会议。选择邮箱后，还会读取邮箱地址及最近七天最多 10 个会话的主题。",
-  "Connect Google Calendar to prepare a meeting": "连接 Google 日历以准备会议"
+  "Connect Google Calendar to prepare a meeting": "连接 Google 日历以准备会议",
+  "Personal settings": "个人设置",
+  "Agent controls": "Agent 控制",
+  "Agent views": "Agent 视图",
+  "Activity": "活动"
 }

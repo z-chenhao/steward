@@ -4,6 +4,32 @@ import {writeFile} from 'node:fs/promises';
 
 // One scenario module for the maintained channels browser driver; no runner,
 // browser lifecycle, fake DOM or alternate product endpoint lives here.
+const primaryEntries='.primary-navigation-top > a, .primary-settings';
+const activeModule='.primary-navigation-top > [aria-current="page"], .primary-settings[aria-current="page"]';
+
+async function navigationGeometry(page){
+ return page.evaluate(()=>{
+  const container=document.querySelector('.workspace-navigation');
+  const sidebar=container.querySelector('.app-sidebar'),sections=container.querySelector('.section-sidebar');
+  const rect=node=>node?.getBoundingClientRect().toJSON();
+  return {single:container.hasAttribute('data-single-sidebar'),nested:sidebar.contains(sections),
+   primary:rect(sidebar),secondary:rect(sections),main:rect(document.querySelector('.workspace-main')),
+   settings:rect(container.querySelector('.primary-settings')),height:innerHeight};
+ });
+}
+
+function assertNavigationGeometry(geometry,width){
+ const {single,nested,primary,secondary,main,settings,height}=geometry;
+ if(primary.left<0||settings.bottom>height||height-settings.bottom>32)throw Error('navigation or Settings out of view: '+JSON.stringify(geometry));
+ if(single){
+  if(!nested||secondary.width<=0||secondary.left<primary.left||secondary.right>primary.right||secondary.bottom>settings.top||primary.right>width)throw Error('module categories escape their sidebar: '+JSON.stringify(geometry));
+  const gap=main.left-primary.right;
+  if(width>760&&(gap<0||gap>16))throw Error('content overlaps the workspace sidebar: '+JSON.stringify(geometry));
+ }else if(Math.abs(primary.right-secondary.left)>1||secondary.right>width+1||width>760&&Math.abs(secondary.right-main.left)>1){
+  throw Error('archived two-column navigation overlaps content: '+JSON.stringify(geometry));
+ }
+}
+
 async function navigationViewports(page,evidence){
  const original=page.viewportSize();
  const measurements=[];
@@ -13,13 +39,9 @@ async function navigationViewports(page,evidence){
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error(`settings overflowed at ${width}px`);
   const mobile=width<=760;
   if(mobile)await page.locator('.sidebar-open').click();
-  const geometry=await page.evaluate(()=>{
-   const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,right:r.right,bottom:r.bottom}};
-   return {primary:rect('.app-sidebar'),secondary:rect('.section-sidebar'),main:rect('.workspace-main'),settings:rect('.primary-settings'),viewport:innerWidth,height:innerHeight};
-  });
-  if(geometry.primary.left<0||Math.abs(geometry.primary.right-geometry.secondary.left)>1||geometry.secondary.right>width+1||geometry.height-geometry.settings.bottom>32||geometry.settings.bottom>geometry.height)throw Error(`navigation overlap or misplaced Settings at ${width}px: ${JSON.stringify(geometry)}`);
-  if(!mobile&&Math.abs(geometry.secondary.right-geometry.main.left)>1)throw Error(`content overlaps navigation at ${width}px`);
-  if(!await page.locator('.app-sidebar [aria-current="page"]').isVisible()||!await page.locator('.section-sidebar [aria-current="page"]').isVisible())throw Error(`navigation lost the selected module/category at ${width}px`);
+  const geometry=await navigationGeometry(page);
+  assertNavigationGeometry(geometry,width);
+  if(!await page.locator(activeModule).isVisible()||!await page.locator('.section-sidebar [aria-current="page"]').isVisible())throw Error(`navigation lost the selected module/category at ${width}px`);
   // The rail owns module links and its collapse control; personal preferences
   // have a single home in Settings, even if their old selectors are renamed.
   if(await page.locator('.app-sidebar').getByRole('button').count()!==1)throw Error(`primary rail acquired extra preference controls at ${width}px`);
@@ -42,8 +64,9 @@ export async function pageTransitions(page,context,url,evidence){
  const widths=[];
  for(const path of ['/', '/tasks', '/settings/preferences', '/developer/observability']){
   await page.goto(url+path);
-  const sizes=await page.evaluate(()=>({primary:document.querySelector('.app-sidebar').getBoundingClientRect().width,secondary:document.querySelector('.section-sidebar')?.getBoundingClientRect().width}));
-  widths.push(sizes.primary);if(sizes.secondary&&Math.abs(sizes.primary-sizes.secondary)>1)throw Error('primary and secondary navigation widths differ across modules');
+  const geometry=await navigationGeometry(page);
+  widths.push(geometry.primary.width);
+  if(geometry.secondary)assertNavigationGeometry(geometry,1400);
  }
  if(Math.max(...widths)-Math.min(...widths)>1)throw Error('primary navigation resizes when switching modules');
 
@@ -106,12 +129,13 @@ export async function pageTransitions(page,context,url,evidence){
  await context.request.post(url+'/settings/language',{form:{language:'en'}});
  await page.setViewportSize({width:1400,height:980});await page.goto(url+'/settings/capabilities');
  // Collapse once, then cross every module and reload. The shared preference
- // must be respected even when the destination has two navigation rails.
+ // must be respected on destinations with categories.
  await page.locator('.brand-row [data-sidebar-toggle]').click();
  for(const path of ['/settings/preferences','/settings/models','/developer/observability','/developer/memory','/tasks','/']){
   await page.goto(url+path);await page.reload();
-  const state=await page.evaluate(()=>({path:location.pathname,main:document.querySelector('main').getBoundingClientRect().x,secondary:document.querySelector('.section-sidebar')?.getBoundingClientRect().width??0,sidebar:getComputedStyle(document.querySelector('.app-sidebar')).display}));
-  if((path.startsWith('/settings')||path.startsWith('/developer'))&&state.secondary===0)throw Error('collapsing primary navigation hid secondary navigation');
+  const state=await page.evaluate(()=>({path:location.pathname,single:!!document.querySelector('[data-single-sidebar]'),main:document.querySelector('main').getBoundingClientRect().x,secondary:document.querySelector('.section-sidebar')?.getBoundingClientRect().width??0,sidebar:getComputedStyle(document.querySelector('.app-sidebar')).display}));
+  if(state.single&&state.secondary!==0)throw Error('collapsed sidebar left categories visible');
+  if(!state.single&&(path.startsWith('/settings')||path.startsWith('/developer'))&&state.secondary===0)throw Error('archived sidebar lost its separate categories');
   if(Math.abs(state.main-(64+state.secondary))>1||state.sidebar==='none'||!await page.locator('.brand-row [data-sidebar-toggle]').isVisible())throw Error('collapsed navigation reset: '+JSON.stringify(state));
   measurements.collapse.push(state);
   if(path==='/settings/preferences'||path==='/developer/observability')await page.screenshot({path:evidence+'/navigation-collapsed-'+(path.includes('settings')?'settings':'developer')+'.png'});
@@ -126,8 +150,10 @@ export async function pageTransitions(page,context,url,evidence){
    await page.waitForFunction(()=>document.querySelector('link[rel=stylesheet]')?.sheet);await settle();
    if(await page.locator('[data-sidebar-toggle],[data-sidebar-close]').evaluateAll(buttons=>buttons.some(button=>!button.disabled)))throw Error('navigation became actionable before its event handlers loaded');
    const geometry=()=>{
-    const selectors=['.workspace-main','.page-heading','.settings-group','.settings-footer','[data-appearance-setting]','[data-avatar-setting]',...Array.from({length:5},(_,i)=>`.settings-navigation a:nth-child(${i+1})`)];
-    return {dark:document.documentElement.classList.contains('dark'),boxes:Object.fromEntries(selectors.map(selector=>{const node=document.querySelector(selector);return [selector,node?.getBoundingClientRect().toJSON()??null]}))};
+    const selectors=['.workspace-main','.page-heading','.settings-group','.settings-footer','[data-appearance-setting]','[data-avatar-setting]'];
+    const boxes=selectors.map(selector=>[selector,document.querySelector(selector)?.getBoundingClientRect().toJSON()??null]);
+    for(const link of document.querySelectorAll('.settings-navigation a'))boxes.push([link.getAttribute('href'),link.getBoundingClientRect().toJSON()]);
+    return {dark:document.documentElement.classList.contains('dark'),boxes:Object.fromEntries(boxes)};
    };
    if(path==='/settings/preferences'&&width===320){
     // Exercise the native/enhanced shrink boundary with every platform font.
@@ -215,13 +241,12 @@ export async function capabilityDefaults(page,context,url,evidence){
  await page.goto(url+'/');
  await page.evaluate(()=>document.fonts.ready);
  const primary=page.getByRole('navigation',{name:'Workspace',exact:true});
- const primaryLinks=await primary.getByRole('link').evaluateAll(links=>links.map(link=>({href:link.getAttribute('href'),top:link.getBoundingClientRect().top,bottom:link.getBoundingClientRect().bottom})));
+ const primaryLinks=await primary.locator(primaryEntries).evaluateAll(links=>links.map(link=>({href:link.getAttribute('href'),top:link.getBoundingClientRect().top,bottom:link.getBoundingClientRect().bottom})));
  if(primaryLinks.map(link=>link.href).join(',')!=='/,/tasks,/developer/observability,/settings/preferences'||await page.evaluate(()=>innerHeight)-primaryLinks[3].bottom>32)throw Error('primary navigation lost module order or bottom Settings entry');
  await primary.getByRole('link',{name:'Settings',exact:true}).click();
- const stableLinks=await primary.getByRole('link').evaluateAll(links=>links.map(link=>link.getBoundingClientRect().top));
+ const stableLinks=await primary.locator(primaryEntries).evaluateAll(links=>links.map(link=>link.getBoundingClientRect().top));
  if(stableLinks.some((top,i)=>Math.abs(top-primaryLinks[i].top)>1))throw Error('opening Settings moved the primary navigation');
- const rails=await page.evaluate(()=>{const primary=document.querySelector('.app-sidebar').getBoundingClientRect(),secondary=document.querySelector('.section-sidebar').getBoundingClientRect(),main=document.querySelector('.workspace-main').getBoundingClientRect();return {primary:primary.right,secondaryLeft:secondary.left,secondaryRight:secondary.right,mainLeft:main.left}});
- if(rails.primary!==rails.secondaryLeft||rails.secondaryRight!==rails.mainLeft)throw Error('secondary navigation replaced or overlaps the primary rail/content');
+ assertNavigationGeometry(await navigationGeometry(page),page.viewportSize().width);
  await primary.getByRole('link',{name:'Developer',exact:true}).click();
  await page.getByRole('navigation',{name:'Developer sections'}).getByRole('link',{name:'Memory',exact:true}).click();
  await page.screenshot({path:evidence+'/developer-navigation.png',fullPage:true});
@@ -310,9 +335,10 @@ export async function capabilityDefaults(page,context,url,evidence){
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Memory settings overflowed on mobile');
  await page.screenshot({path:evidence+'/memory-mobile.png',fullPage:true});
  await page.getByRole('button',{name:'打开导航',exact:true}).click();
- const bothRails=await page.evaluate(()=>{const first=document.querySelector('.app-sidebar').getBoundingClientRect(),second=document.querySelector('.section-sidebar').getBoundingClientRect();return first.left>=0&&first.right<=second.left&&second.right<=innerWidth});
- if(!bothRails||!await page.locator('.app-sidebar [aria-current="page"]').isVisible()||!await page.locator('.settings-navigation [aria-current="page"]').isVisible())throw Error('mobile navigation did not preserve both levels');
- const last=page.locator('.settings-navigation a').last();await last.focus();await page.keyboard.press('Tab');
+ const geometry=await navigationGeometry(page);
+ assertNavigationGeometry(geometry,390);
+ if(!await page.locator(activeModule).isVisible()||!await page.locator('.settings-navigation [aria-current="page"]').isVisible())throw Error('mobile navigation did not preserve both levels');
+ const last=geometry.single?page.locator('.primary-settings'):page.locator('.settings-navigation a').last();await last.focus();await page.keyboard.press('Tab');
  if(!await page.locator('.app-sidebar .brand').evaluate(node=>node===document.activeElement))throw Error('two-level drawer did not wrap keyboard focus');
  await page.screenshot({path:evidence+'/settings-navigation-mobile.png',fullPage:true});
  await page.keyboard.press('Escape');
@@ -444,12 +470,12 @@ export async function taskNavigation(page,url,evidence){
  const settle=async()=>{await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))};
  for(const route of ['/settings/preferences','/tasks?view=all','/tasks/configurations']){
   await page.goto(url+route);await settle();
-  const geometry=await page.evaluate(()=>{const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,right:r.right,width:r.width}};return {primary:rect('.app-sidebar'),secondary:rect('.section-sidebar'),main:rect('.workspace-main')}});
-  if(Math.abs(geometry.primary.right-geometry.secondary.left)>1||Math.abs(geometry.secondary.right-geometry.main.left)>1)throw Error('Task rails overlap content: '+JSON.stringify({route,geometry}));
+  const geometry=await navigationGeometry(page);
+  assertNavigationGeometry(geometry,1440);
   measurements.push({route,...geometry});
  }
  if(measurements.some(item=>item.primary.width!==measurements[0].primary.width||item.secondary.width!==measurements[0].secondary.width))throw Error('Tasks did not reuse Settings/Developer rail dimensions');
- await page.goto(url+'/tasks?view=all');const execution=await page.locator('.task-list-title[href^="/tasks/executions/"]').first().getAttribute('href');
+ await page.goto(url+'/tasks?view=all');const execution=await page.locator('[data-execution-open][href^="/tasks/executions/"]').first().getAttribute('href');
  await page.goto(url+'/tasks/configurations');
  if(await page.locator('.primary-settings svg').innerHTML()===await page.locator('.section-navigation a[href="/tasks/configurations"] svg').innerHTML())throw Error('Task configuration reuses the Settings icon');
  const configuration=await page.locator('.task-list-title[href^="/tasks/task:"]').first().getAttribute('href');
@@ -470,7 +496,7 @@ export async function taskNavigation(page,url,evidence){
   }
  }
  await context.request.post(url+'/settings/language',{form:{language:'zh-CN'}});await page.goto(url+'/tasks/configurations');await page.locator('.sidebar-open').click();await page.getByRole('navigation',{name:'任务分类',exact:true}).getByRole('link',{name:'任务配置',exact:true}).and(page.locator('[aria-current=page]')).waitFor();await page.keyboard.press('Escape');
- await page.setViewportSize({width:1440,height:1000});await page.goto(url+'/tasks?view=all');await page.locator('.brand-row .sidebar-toggle').click();await page.goto(url+'/tasks/configurations');if(!await page.evaluate(()=>document.documentElement.classList.contains('sidebar-collapsed'))||!await page.locator('.section-sidebar').isVisible())throw Error('Task category navigation lost collapse preference');await page.locator('.brand-row .sidebar-toggle').click();await page.getByRole('navigation',{name:'任务分类',exact:true}).getByRole('link',{name:'任务配置',exact:true}).and(page.locator('[aria-current=page]')).waitFor();
+ await page.setViewportSize({width:1440,height:1000});await page.goto(url+'/tasks?view=all');await page.locator('.brand-row .sidebar-toggle').click();await page.goto(url+'/tasks/configurations');if(!await page.evaluate(()=>document.documentElement.classList.contains('sidebar-collapsed'))||await page.locator('.section-sidebar').isVisible()===!!await page.locator('[data-single-sidebar]').count())throw Error('Task category navigation lost collapse preference');await page.locator('.brand-row .sidebar-toggle').click();await page.getByRole('navigation',{name:'任务分类',exact:true}).getByRole('link',{name:'任务配置',exact:true}).and(page.locator('[aria-current=page]')).waitFor();
  const plain=await context.browser().newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});try{await plain.addCookies(await context.cookies());const p=await plain.newPage();await p.goto(url+'/tasks');await p.getByRole('navigation',{name:'任务分类',exact:true}).getByRole('link',{name:'任务配置',exact:true}).click();await p.waitForURL('**/tasks/configurations');if(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('native Task rails overflowed')}finally{await plain.close()}
  await context.request.post(url+'/settings/language',{form:{language:'en'}});await page.goto(url+'/tasks?view=all');
  await writeFile(evidence+'/task-navigation.json',JSON.stringify({sharedRails:measurements,categoryDetails:true,mobileFocus:true,collapse:true,native:true},null,2));
@@ -514,14 +540,27 @@ export async function settingsConsistency(page,context,url,evidence){
   await native.waitForURL(url+'/settings/notifications?notice=saved',{waitUntil:'load'});
   await native.reload();
   assert.equal(await native.locator('#notification-target').inputValue(),'tui:','native preference save lost');
-  await native.goto(url+'/tasks');await native.locator('[data-task-filter-fallback]>summary').click();await native.locator('select[name=view]').selectOption('closed');await native.locator('[name=needs_me]').check();await native.getByRole('button',{name:'Apply filters',exact:true}).click();if(new URL(native.url()).searchParams.get('needs_me')!=='1')throw Error('native filter lost attention');
+  await native.goto(url+'/tasks');
+  const quick=await native.locator('[data-task-status-only]').count();
+  if(quick)await native.getByRole('link',{name:'Needs me',exact:true}).click();
+  await native.locator('[data-task-filter-fallback]>summary').click();
+  await native.locator('select[name=view]').selectOption('closed');
+  if(!quick)await native.locator('[name=needs_me]').check();
+  await native.getByRole('button',{name:'Apply filters',exact:true}).click();
+  const filters=new URL(native.url()).searchParams;
+  if(filters.get('needs_me')!=='1'||filters.get('view')!=='closed')throw Error('native filter lost attention or status');
  }finally{await plain.close()}
  await page.goto(url+'/tasks');
  if(await page.locator('.task-status-filters').count()||await page.getByRole('link',{name:'All tasks',exact:true}).count())throw Error('permanent filters remain');
  await page.getByRole('button',{name:'Filters',exact:true}).press('Enter');
  await page.getByRole('menuitemradio',{name:'All statuses',exact:true}).and(page.locator('[aria-checked=true]')).waitFor();
  await page.getByRole('menuitemradio',{name:'Finished',exact:true}).click();await page.waitForURL(u=>u.searchParams.get('view')==='closed');
- await page.getByRole('button',{name:'Filters',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Needs me',exact:true}).click();await page.waitForURL(u=>u.searchParams.get('needs_me')==='1'&&u.searchParams.get('view')==='closed');
+ if(await page.locator('[data-task-status-only]').count())await page.getByRole('link',{name:'Needs me',exact:true}).click();
+ else{
+  await page.getByRole('button',{name:'Filters',exact:true}).click();
+  await page.getByRole('menuitemcheckbox',{name:'Needs me',exact:true}).click();
+ }
+ await page.waitForURL(u=>u.searchParams.get('needs_me')==='1'&&u.searchParams.get('view')==='closed');
  await page.locator('#task-search').fill('report');await page.getByRole('button',{name:'Search',exact:true}).click();await page.waitForURL(u=>u.searchParams.get('q')==='report');
  if(new URL(page.url()).searchParams.get('needs_me')!=='1'||new URL(page.url()).searchParams.get('view')!=='closed')throw Error('search discarded filters');
  const measurements=[];

@@ -13,7 +13,8 @@
 </main>
 {{else}}
 <button type="button" class="sidebar-backdrop" aria-label="{{tr "Close navigation"}}" data-sidebar-close disabled></button>
-<div class="workspace-navigation" id="workspace-navigation">
+{{$legacySidebar := workbenchLegacyStyles .}}
+<div class="workspace-navigation" id="workspace-navigation"{{if not $legacySidebar}} data-single-sidebar{{end}}>
  <aside class="app-sidebar" aria-label="{{tr "Workspace navigation"}}">
   <div class="brand-row">{{template "brand"}}<button type="button" class="sidebar-toggle" data-sidebar-toggle disabled aria-label="{{tr "Close navigation"}}" aria-controls="workspace-navigation" aria-expanded="true">{{template "icon-sidebar"}}</button></div>
   <nav class="primary-navigation" aria-label="{{tr "Workspace"}}">
@@ -22,15 +23,14 @@
     <a href="/tasks" title="{{tr "Tasks"}}" {{if eq .Tab "/tasks"}}aria-current="page"{{end}}>{{template "icon-tasks"}}<span>{{tr "Tasks"}}</span></a>
     <a href="/developer/observability" title="{{tr "Developer"}}" {{if or (eq .Tab "/developer/observability") (eq .Tab "/developer/memory") (eq .View "teaching")}}aria-current="page"{{end}}>{{template "icon-developer"}}<span>{{tr "Developer"}}</span></a>
    </div>
+   {{if not $legacySidebar}}{{template "module-navigation" .}}{{end}}
    <a class="primary-settings" href="/settings/preferences" title="{{tr "Settings"}}" {{if eq .Tab "/settings"}}aria-current="page"{{end}}>{{template "icon-settings"}}<span>{{tr "Settings"}}</span></a>
   </nav>
  </aside>
- {{if eq .Tab "/settings"}}<aside class="section-sidebar" aria-label="{{tr "Settings navigation"}}">{{template "settings-navigation" .}}</aside>
- {{else if eq .Tab "/tasks"}}<aside class="section-sidebar" aria-label="{{tr "Task navigation"}}">{{template "tasks-navigation" .}}</aside>
- {{else if or (eq .Tab "/developer/observability") (eq .Tab "/developer/memory") (eq .View "teaching")}}<aside class="section-sidebar" aria-label="{{tr "Developer navigation"}}">{{template "developer-navigation" .}}</aside>{{end}}
+ {{if $legacySidebar}}{{template "module-navigation" .}}{{end}}
 </div>
 <main class="workspace-main" id="workspace-main" data-live-view="{{.Live}}" data-live-before="{{.Cursor}}" data-live-latest="{{.Latest}}">
- {{if eq .Tab "/settings"}}<header class="workspace-topbar settings-topbar"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button><span>{{tr "Settings"}}</span><a href="/" class="settings-exit" aria-label="{{tr "Back to chat"}}">×</a></header>{{else if eq .Tab "/"}}<header class="workspace-topbar chat-topbar"><div class="topbar-start"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button></div><div class="chat-identity"><span class="agent-name">Ghost</span>{{template "agent-avatar"}}<div id="workspace-status" class="chat-status">{{template "status" .}}</div></div><div class="topbar-actions"><button class="button secondary" type="button" data-panel-open="computer-panel" aria-label="{{tr "Open Computer"}}" aria-controls="computer-panel" aria-expanded="false">{{template "icon-computer"}}<span>{{tr "Computer"}}</span></button><button class="button secondary worker-trigger" type="button" data-panel-open="worker-panel" aria-label="{{tr "Worker progress"}}" aria-controls="worker-panel" aria-expanded="false">{{template "icon-progress"}}<span data-worker-current>{{tr "Worker"}}</span></button><div id="conversation-attention" class="conversation-attention">{{template "attention-summary" .}}</div></div></header>{{else}} <header class="workspace-topbar"><div class="topbar-start"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button>{{template "workspace-breadcrumb" .}}</div><div class="topbar-actions">{{template "trace-list-time-controls" .}}{{template "list-refresh" .}}<div id="workspace-status">{{template "status" .}}</div></div></header>{{end}}
+ {{if eq .Tab "/settings"}}<header class="workspace-topbar settings-topbar"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button><span>{{tr "Settings"}}</span><a href="/" class="settings-exit" aria-label="{{tr "Back to chat"}}">×</a></header>{{else if eq .Tab "/"}}<header class="workspace-topbar chat-topbar"><div class="topbar-start"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button></div><div class="chat-identity"><span class="agent-name">Ghost</span>{{template "agent-avatar"}}<div id="workspace-status" class="chat-status">{{template "status" .}}</div></div><div class="topbar-actions"><button class="button secondary control-quick-action" type="button" data-panel-open="computer-panel" aria-label="{{tr "Open Computer"}}" title="{{tr "Open Computer"}}" aria-controls="computer-panel" aria-expanded="false">{{template "icon-computer"}}<span>{{tr "Computer"}}</span></button><button class="button secondary control-quick-action worker-trigger" type="button" data-panel-open="worker-panel" aria-label="{{tr "Worker progress"}}" title="{{tr "Worker progress"}}" aria-controls="worker-panel" aria-expanded="false">{{template "icon-progress"}}<span data-worker-current>{{tr "Worker"}}</span></button><div id="conversation-attention" class="conversation-attention">{{template "attention-summary" .}}</div></div></header>{{else}} <header class="workspace-topbar"><div class="topbar-start"><button type="button" class="sidebar-toggle sidebar-open" data-sidebar-toggle disabled aria-label="{{tr "Open navigation"}}" aria-controls="workspace-navigation" aria-expanded="false">{{template "icon-sidebar"}}</button>{{template "workspace-breadcrumb" .}}</div><div class="topbar-actions">{{template "trace-list-time-controls" .}}{{template "list-refresh" .}}<div id="workspace-status">{{template "status" .}}</div></div></header>{{end}}
  <div id="unsent-form-drafts" hidden></div>
  <div id="live-update-status" class="connection-feedback" role="status" aria-live="polite"></div>
  {{if .Error}}{{if not (and .Settings (eq .Settings.Section "preferences"))}}<div class="page-feedback feedback error" role="alert"{{if .Schedule}} id="schedule-page-error"{{end}}>{{appPageText . .Error}}</div>{{end}}{{end}}
@@ -56,6 +56,12 @@
 {{end}}
 </body></html>
 
+{{define "module-navigation"}}
+ {{if eq .Tab "/settings"}}<aside class="section-sidebar" aria-label="{{tr "Settings navigation"}}">{{template "settings-navigation" .}}</aside>
+ {{else if eq .Tab "/tasks"}}<aside class="section-sidebar" aria-label="{{tr "Task navigation"}}">{{template "tasks-navigation" .}}</aside>
+ {{else if or (eq .Tab "/developer/observability") (eq .Tab "/developer/memory") (eq .View "teaching")}}<aside class="section-sidebar" aria-label="{{tr "Developer navigation"}}">{{template "developer-navigation" .}}</aside>{{end}}
+{{end}}
+
 {{define "status"}}<span hidden data-can-send="{{canSend .Status}}"></span>
 {{if eq .Status.Readiness "setup_required"}}{{if eq .Tab "/"}}<span class="status-pill warning">{{tr "Setup required"}}</span>{{else}}<a class="status-pill warning" href="/settings/models">{{tr "Setup required"}}</a>{{end}}
 {{else if eq .Status.Readiness "degraded"}}{{if eq .Tab "/"}}<span class="status-pill warning degraded">{{tr "Setup needs attention"}}</span>{{else}}<a class="status-pill warning degraded" href="/settings/models">{{tr "Setup needs attention"}}</a>{{end}}
@@ -77,4 +83,4 @@
 {{end}}
 
 {{define "list-refresh"}}{{if eq .View "tasks"}}{{template "list-refresh-link" (taskListURL .Tasks "cursor" "")}}{{else if .Memory}}{{if not .Memory.Selected}}{{template "list-refresh-link" (memoryURL .Memory.Query "cursor" "")}}{{end}}{{else if .Trace}}{{if and (not .Trace.Tree) (not .Trace.Task)}}{{template "list-refresh-link" (traceClearURL .Trace "cursor")}}{{end}}{{end}}{{end}}
-{{define "list-refresh-link"}}<a class="button secondary control-toolbar-button" data-list-refresh href="{{.}}">{{template "icon-refresh"}}<span>{{tr "Refresh"}}</span></a>{{end}}
+{{define "list-refresh-link"}}<a class="button secondary control-toolbar-button control-toolbar-quiet" data-list-refresh href="{{.}}">{{template "icon-refresh"}}<span>{{tr "Refresh"}}</span></a>{{end}}
