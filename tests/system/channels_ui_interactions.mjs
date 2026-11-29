@@ -151,8 +151,13 @@ export async function uiInteractions(page,context,browser,url,evidence,restart=f
  if(await action.getByRole('alert').count())throw Error('late acknowledgement failure replaced a confirmed action result');
  await page.unroute(actionURL);
  await frame.locator('#value').getByText('Refreshed',{exact:true}).waitFor();await menu(table,'Reset');
+ const checkFormOption=async(label)=>{
+  const input=form.getByLabel(label,{exact:true});
+  await input.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+  await input.check();
+ };
  // Native required validation focuses the visible selector, not its hidden value.
- await form.getByLabel('Departure',{exact:true}).fill('2026-11-09');await form.getByLabel('Travelers',{exact:true}).fill('3');await form.getByLabel('Confirmed',{exact:true}).check();
+ await form.getByLabel('Departure',{exact:true}).fill('2026-11-09');await form.getByLabel('Travelers',{exact:true}).fill('3');await checkFormOption('Confirmed');
  await form.getByRole('button',{name:'Send',exact:true}).click();await form.getByLabel('Travel mode',{exact:true}).and(page.locator('[aria-invalid=true]')).waitFor();
  await form.getByLabel('Travel mode',{exact:true}).and(page.locator(':focus')).waitFor();
  // Host controls remain interactive inside the browser's modal top layer.
@@ -166,7 +171,7 @@ export async function uiInteractions(page,context,browser,url,evidence,restart=f
  await activate(form.getByRole('button',{name:'Close expanded view',exact:true}));
  // Draft values survive a full navigation; selection is submitted only once.
  await form.getByLabel('Departure',{exact:true}).fill('2026-11-09');await form.getByLabel('Travelers',{exact:true}).fill('3');
- await form.getByLabel('Travel mode',{exact:true}).click();await page.getByRole('listbox',{name:'Options',exact:true}).getByRole('option',{name:'Train',exact:true}).click();await form.getByLabel('Meal',{exact:true}).check();await form.getByRole('textbox',{name:'Notes',exact:true}).fill('Keep this draft.');await form.getByLabel('Confirmed',{exact:true}).check();
+ await form.getByLabel('Travel mode',{exact:true}).click();await page.getByRole('listbox',{name:'Options',exact:true}).getByRole('option',{name:'Train',exact:true}).click();await checkFormOption('Meal');await form.getByRole('textbox',{name:'Notes',exact:true}).fill('Keep this draft.');await checkFormOption('Confirmed');
  // A normal composer acceptance flushes all changed UI state before freezing.
  await page.getByLabel('Message Ghost',{exact:true}).fill('');await form.getByRole('textbox',{name:'Notes',exact:true}).blur();
  await page.waitForResponse(r=>r.url().endsWith('/api/ui/state')&&r.request().method()==='POST'&&r.status()===200);
