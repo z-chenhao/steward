@@ -76,33 +76,29 @@ func capturedNativeWorkbenchLayout(t *testing.T, r *http.Request) *template.Temp
 	}
 	return out
 }
-func normalizedWorkbenchDOM(t *testing.T, source string) string {
+func normalizedWorkbenchContent(t *testing.T, source string) string {
 	t.Helper()
 	node, err := html.Parse(strings.NewReader(source))
 	if err != nil {
 		t.Fatal(err)
 	}
+	var main *html.Node
+	for candidate := range node.Descendants() {
+		if candidate.Type == html.ElementNode && candidate.Data == "main" {
+			main = candidate
+			break
+		}
+	}
+	if main == nil {
+		t.Fatal("workbench content is missing")
+	}
+	// The captured producer owns the workbench content. The shared Host
+	// navigation can differ between a managed reader and a native embedding.
 	var clean func(*html.Node, bool)
 	clean = func(n *html.Node, preserve bool) {
 		preserve = preserve || n.Data == "pre" || n.Data == "textarea" || n.Data == "code"
 		for c := n.FirstChild; c != nil; {
 			next := c.NextSibling
-
-			// Transport configuration and versioned stylesheet URLs are Host
-			// additions, not visible template content. CSS is checked in-browser.
-			transport := false
-			if c.Type == html.ElementNode {
-				for _, a := range c.Attr {
-					if c.Data == "script" && a.Key == "id" && a.Val == "web-workbench-config" || c.Data == "link" && a.Key == "rel" && a.Val == "stylesheet" {
-						transport = true
-					}
-				}
-			}
-			if transport {
-				n.RemoveChild(c)
-				c = next
-				continue
-			}
 
 			if c.Type == html.TextNode && !preserve && strings.TrimSpace(c.Data) == "" {
 				n.RemoveChild(c)
@@ -112,9 +108,9 @@ func normalizedWorkbenchDOM(t *testing.T, source string) string {
 			c = next
 		}
 	}
-	clean(node, false)
+	clean(main, false)
 	var out bytes.Buffer
-	if err = html.Render(&out, node); err != nil {
+	if err = html.Render(&out, main); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -145,13 +141,13 @@ func TestWorkbenchOriginalOwnedViewsKeepNativeDOMAndFacts(t *testing.T) {
 				if err = owned.Execute(&got, p); err != nil {
 					t.Fatal(err)
 				}
-				if normalizedWorkbenchDOM(t, got.String()) != normalizedWorkbenchDOM(t, native.String()) {
-					a, b := normalizedWorkbenchDOM(t, got.String()), normalizedWorkbenchDOM(t, native.String())
+				a, b := normalizedWorkbenchContent(t, got.String()), normalizedWorkbenchContent(t, native.String())
+				if a != b {
 					i := 0
 					for i < len(a) && i < len(b) && a[i] == b[i] {
 						i++
 					}
-					t.Fatalf("managed default changed DOM at %d: got %q want %q", i, a[i:min(i+180, len(a))], b[i:min(i+180, len(b))])
+					t.Fatalf("captured producer changed content at %d: got %q want %q", i, a[i:min(i+180, len(a))], b[i:min(i+180, len(b))])
 				}
 			})
 		}

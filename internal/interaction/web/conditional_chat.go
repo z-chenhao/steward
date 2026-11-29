@@ -65,11 +65,21 @@ func (s *Server) loadConditionalChat(r *http.Request, p *page, c *conditionalCha
 	if !ok {
 		return false, s.loadConversation(r.Context(), p)
 	}
+	project := s.conversationProjector(p)
+	checkArtifacts := false
 	err := s.loadConversationUsing(r.Context(), p, func(ctx context.Context, m conversation.Message, a map[string]interaction.Approval) (shownMessage, error) {
 		// Host approvals also feed attention and must be projected before the
 		// validator can be computed.
 		if m.Source == "security" {
 			return s.showMessage(ctx, m, a)
+		}
+		if conversationFilesEnabled(p) && m.Role == "assistant" {
+			for _, part := range m.Content {
+				if part.ArtifactRef != "" {
+					checkArtifacts = true
+					break
+				}
+			}
 		}
 		c.ids = append(c.ids, m.MessageID)
 		c.messages = append(c.messages, deferredChatMessage{len(p.Messages), m})
@@ -78,9 +88,13 @@ func (s *Server) loadConditionalChat(r *http.Request, p *page, c *conditionalCha
 	if err != nil {
 		return false, err
 	}
-	c.versions, c.eligible, err = reader.StaticWebProjectionVersions(r.Context(), c.ids)
-	if err != nil {
-		return false, err
+	// Descriptors are authorized on every read and may change independently of
+	// the immutable conversation. Do not skip their authorization on a 304.
+	if !checkArtifacts {
+		c.versions, c.eligible, err = reader.StaticWebProjectionVersions(r.Context(), c.ids)
+		if err != nil {
+			return false, err
+		}
 	}
 	if c.eligible {
 		location := requestLocation(r)
@@ -99,7 +113,7 @@ func (s *Server) loadConditionalChat(r *http.Request, p *page, c *conditionalCha
 		}
 	}
 	for _, entry := range c.messages {
-		msg, err := s.showMessage(r.Context(), entry.Message, nil)
+		msg, err := project(r.Context(), entry.Message, nil)
 		if err != nil {
 			return false, err
 		}

@@ -73,6 +73,8 @@
   "execution_sheet": true,
   "row_open": true,
   "artifact_preview": true,
+  "conversation_files": true,
+  "execution_files": true,
   "github_rules": true,
   "history": [
     {

@@ -78,11 +78,14 @@ try{
   await page.waitForFunction(()=>{const message=document.querySelector('.message:last-child');return !message||message.getBoundingClientRect().bottom<=innerHeight});
  }
  if(!await page.getByRole('link',{name:'Steward home',exact:true}).isVisible())throw Error('Steward wordmark unavailable');
- if(await page.locator('.chat-identity .agent-name').innerText()!=='Ghost')throw Error('Chat agent identity is not Ghost');
- if(await page.locator('#conversation-messages .avatar-slot,#conversation-messages .steward-avatar').count())throw Error('conversation repeated the header avatar');
+ const welcome=page.locator('.welcome-avatar');
+ const expectedAvatar=await welcome.count()?welcome:page.locator('.chat-identity');
+ if(!await welcome.count()&&await page.locator('.chat-identity .agent-name').innerText()!=='Ghost')throw Error('Chat agent identity is not Ghost');
+ if(await page.locator('#conversation-messages .message .avatar-slot,#conversation-messages .message .steward-avatar').count())throw Error('conversation repeated the Agent avatar');
  if(await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link').count()!==4)throw Error('workspace navigation must have four entries');
- const avatar=page.locator('.chat-identity .steward-avatar');
+ const avatar=expectedAvatar.getByRole('button',{name:'Say hello to Ghost',exact:true});
  await avatar.waitFor();
+ if(await page.getByRole('button',{name:'Say hello to Ghost',exact:true}).count()!==1)throw Error('Chat must expose one interactive Ghost avatar');
  await page.waitForFunction(()=>document.querySelector('.steward-avatar')?.dataset.renderer==='prerendered');
  const canvas=await avatar.locator('canvas').elementHandle();
  const avatarSize=element=>{
@@ -224,9 +227,17 @@ try{
    await work.evaluate(value=>localStorage.setItem('steward-theme',value),theme);
    for(const width of [1400,390,320]){
     await work.setViewportSize({width,height:980});await work.goto(url+'/tasks');await work.evaluate(()=>document.fonts.ready);
-    if(!await work.locator('.task-table .sr-only').count())throw Error('attention fixture has no pending execution marker');
+    const managed=await work.locator('.execution-list-toolbar').count();
+    if(managed){
+     const review=work.locator('[data-execution-row]').filter({hasText:'Review the product research'});
+     await review.getByText('Review result',{exact:true}).waitFor();
+     if(!await work.locator('[data-execution-row]').filter({hasText:'Prepare the quarterly report'}).getByText('Needs your answer',{exact:true}).isVisible())throw Error('pending question has no visible execution reason');
+    }else if(!await work.locator('.task-table .sr-only').count())throw Error('attention fixture has no pending execution marker');
     if(await work.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('attention execution markers widened the page');
-    if(width<=390){
+    if(width<=390&&await work.locator('.control-activity-list').count()){
+     const rowsFit=await work.locator('[data-execution-row]').evaluateAll(rows=>rows.length>0&&rows.every(row=>row.getBoundingClientRect().right<=innerWidth));
+     if(!rowsFit)throw Error('attention activities need sideways scrolling');
+    }else if(width<=390){
      const region=work.locator('.task-table-scroll');await region.focus();await work.keyboard.press('ArrowRight');
      await work.waitForFunction(()=>document.querySelector('.task-table-scroll').scrollLeft>0);
     }
@@ -386,9 +397,14 @@ try{
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const group=await page.evaluate(()=>{
     const title=document.querySelector('.welcome h1').getBoundingClientRect(),composer=document.querySelector('.composer').getBoundingClientRect(),header=document.querySelector('.chat-topbar').getBoundingClientRect();
-    return {top:title.top,titleBottom:title.bottom,titleCenter:(title.top+title.bottom)/2,groupCenter:(title.top+composer.bottom)/2,composerTop:composer.top,bottom:composer.bottom,header:header.bottom,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};
+    const avatar=document.querySelector('.welcome-avatar .steward-avatar')?.getBoundingClientRect();
+    const avatars=[...document.querySelectorAll('.steward-avatar')].filter(node=>node.getClientRects().length&&getComputedStyle(node).visibility==='visible');
+    const top=avatar?.top??title.top;
+    return {top,avatar:avatar?.width??0,avatars:avatars.length,titleBottom:title.bottom,titleCenter:(title.top+title.bottom)/2,groupCenter:(top+composer.bottom)/2,composerTop:composer.top,bottom:composer.bottom,header:header.bottom,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};
    });
-   if(group.overflow||group.top<group.header||group.bottom>group.height||group.titleCenter>=group.height/2||group.height>=600&&Math.abs(group.groupCenter-group.height/2)>24||group.composerTop-group.titleBottom<20||group.composerTop-group.titleBottom>36)throw Error('Empty Chat lost its centered welcome/composer group: '+JSON.stringify({viewport,group}));
+   const single=await page.locator('[data-single-sidebar]').count();
+   if(single&&(group.avatar<72||group.avatars!==1))throw Error('Empty Chat must show one interactive Ghost avatar: '+JSON.stringify(group));
+   if(group.overflow||group.top<group.header||group.bottom>group.height||!group.avatar&&group.titleCenter>=group.height/2||group.height>=600&&Math.abs(group.groupCenter-group.height/2)>24||group.composerTop-group.titleBottom<20||group.composerTop-group.titleBottom>36)throw Error('Empty Chat lost its centered welcome/composer group: '+JSON.stringify({viewport,group}));
    welcomeGeometry.push({viewport,...group});
   }
   await writeFile(evidence+'/welcome-layout.json',JSON.stringify(welcomeGeometry,null,2));
@@ -901,8 +917,12 @@ try{
   await page.locator('#workspace-status').filter({hasText:'Working'}).waitFor();
   await checkDraft();
   const pending=page.locator('[data-pending-jump]');await pending.waitFor();
-  const stack=await page.locator('.chat-topbar .topbar-actions').evaluate(node=>Array.from(node.querySelectorAll('[data-panel-open],[data-pending-jump]')).map(item=>({top:item.getBoundingClientRect().top,bottom:item.getBoundingClientRect().bottom,left:item.getBoundingClientRect().left})));
-  if(stack.length!==3||stack[1].top<stack[0].bottom||stack[2].top<stack[1].bottom||stack.some(item=>Math.abs(item.left-stack[0].left)>1))throw Error('approval entry is not below Computer and Worker');
+  const quickActions=await page.locator('.chat-topbar .topbar-actions').evaluate(node=>Array.from(node.querySelectorAll('[data-panel-open],[data-pending-jump]')).map(item=>item.getBoundingClientRect().toJSON()));
+  const currentSurface=await page.locator('link[href="/style-base.css"]').count();
+  if(quickActions.length!==3||quickActions.some((item,index)=>{
+   const first=quickActions[0],previous=quickActions[index-1];
+   return currentSurface?Math.abs(item.top-first.top)>2||previous&&item.left<previous.right:Math.abs(item.left-first.left)>1||previous&&item.top<previous.bottom;
+  }))throw Error('approval, Computer and Worker lost their respective toolbar placement');
   await pending.click();await checkDraft(false);
   if(!await page.locator('.approval').first().evaluate(node=>document.activeElement===node))throw Error('pending entry did not focus its approval');
   await editor.focus();

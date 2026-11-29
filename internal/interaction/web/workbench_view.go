@@ -78,6 +78,9 @@ func validWorkbenchPresentation(p contract.Presentation) bool {
 		seen[e.Key] = true
 	}
 	policy := p.Policy
+	if (policy.ExecutionFiles || policy.ConversationFiles) && !policy.ArtifactPreview {
+		return false
+	}
 	if policy.PollMS < 200 || policy.PollMS > 60000 || policy.MaxPollMS < policy.PollMS || policy.MaxPollMS > 60000 || policy.ReadTimeoutMS < 100 || policy.ReadTimeoutMS > 10000 || len(policy.Live) > 7 || len(policy.PageLive) > 7 || len(policy.History) > 8 {
 		return false
 	}

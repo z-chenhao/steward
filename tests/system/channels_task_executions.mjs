@@ -9,7 +9,8 @@ export async function executionDetails(page,context,browser,url,evidence,facts){
  if(await page.locator('[data-execution-open]').count()<2)throw Error('execution navigation needs two real Roots');
  const navigationCount=await page.evaluate(()=>performance.getEntriesByType('navigation').length);
  const update=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/updates'&&new URL(response.url()).searchParams.get('view')==='/tasks/executions/'+facts.root);
- await row.locator('td').nth(2).click();
+ const activityMeta=row.locator('.control-activity-meta');
+ await (await activityMeta.count()?activityMeta:row.locator('td').nth(2)).click();
  const sheet=page.getByRole('dialog',{name:'Execution details',exact:true});
  await sheet.waitFor();await update;
  if(await sheet.evaluate(node=>node.matches(':modal'))||Math.abs((await sheet.boundingBox()).width-700)>2)throw Error('execution did not use the half-width non-modal Trace shell');

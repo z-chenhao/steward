@@ -20,6 +20,7 @@ type workbenchMessage struct {
 	Projection                              workbenchProjection
 	Bubbles                                 []workbenchProjection
 	Approval                                *workbenchApprovalRef
+	Files                                   []shownArtifact
 }
 type workbenchProgress struct{ Children, Queued, Running, Succeeded, Failed, Waiting int }
 type workbenchSchedule struct {
@@ -54,6 +55,7 @@ type workbenchExecution struct {
 	ID, TaskRef, Title, CompletionPolicy, Status, CreatedAt, UpdatedAt string
 	Epoch                                                              int64
 	NeedsAttention                                                     bool
+	AttentionReason                                                    task.ExecutionAttention
 }
 type workbenchExecutionDetail struct {
 	workbenchExecution
@@ -141,7 +143,7 @@ func (b *workbenchBindings) approval(v approvalView) workbenchApprovalRef {
 func (b *workbenchBindings) messages(in []shownMessage) []workbenchMessage {
 	out := make([]workbenchMessage, 0, len(in))
 	for _, v := range in {
-		m := workbenchMessage{Role: v.Role, Sequence: v.Sequence, ReplyKey: v.ReplyKey, ClientSource: v.ClientSource, CreatedAt: v.CreatedAt, Projection: workbenchProjection{HTML: b.fragment(v.Projection.HTML), Spec: v.Projection.Spec, Fallback: v.Projection.Fallback}}
+		m := workbenchMessage{Role: v.Role, Sequence: v.Sequence, ReplyKey: v.ReplyKey, ClientSource: v.ClientSource, CreatedAt: v.CreatedAt, Files: v.Files, Projection: workbenchProjection{HTML: b.fragment(v.Projection.HTML), Spec: v.Projection.Spec, Fallback: v.Projection.Fallback}}
 		for _, bubble := range v.Bubbles {
 			m.Bubbles = append(m.Bubbles, workbenchProjection{HTML: b.fragment(bubble.HTML), Spec: bubble.Spec, Fallback: bubble.Fallback})
 		}
@@ -170,7 +172,7 @@ func workbenchEntryOf(v task.Entry, language string) workbenchEntry {
 	return workbenchEntry{TaskRef: v.TaskRef, Title: v.Title, GoalSummary: v.GoalSummary, Status: v.Status, Stage: v.Stage, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, CompletionPolicy: v.CompletionPolicy, ProgressSummary: v.ProgressSummary, NeedsAttention: v.NeedsAttention, Epoch: v.Epoch, Schedule: workbenchScheduleOf(v.Schedule, language), Progress: workbenchProgress{Children: v.Progress.Children(), Queued: v.Progress.Queued, Running: v.Progress.Running, Succeeded: v.Progress.Succeeded, Failed: v.Progress.Failed, Waiting: v.Progress.Waiting}}
 }
 func workbenchExecutionOf(v task.Execution) workbenchExecution {
-	return workbenchExecution{ID: v.ID, TaskRef: v.TaskRef, Title: v.Title, CompletionPolicy: v.CompletionPolicy, Status: v.Status, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Epoch: v.Epoch, NeedsAttention: v.NeedsAttention}
+	return workbenchExecution{ID: v.ID, TaskRef: v.TaskRef, Title: v.Title, CompletionPolicy: v.CompletionPolicy, Status: v.Status, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Epoch: v.Epoch, NeedsAttention: v.NeedsAttention, AttentionReason: v.AttentionReason}
 }
 func workbenchData(p page, language string) (workbenchViewData, *workbenchBindings) {
 	b := &workbenchBindings{opaque: map[string]template.HTML{}, approvals: map[string]approvalView{}}

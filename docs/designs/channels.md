@@ -379,7 +379,7 @@ Chat 顶部居中两行显示名称与动态头像。Computer 与 Worker 为互�
 
 ### 设置页布局与交互
 
-Settings 保留一级导航，在旁边展开二级侧栏，直接呈现 Preferences、Notifications、Models、Apps、Capabilities 五个分类，不设置分类搜索。正文居中，单列窄宽度；移动端在同一抽屉中并排保留两级导航，可关闭、可键盘退出并还原焦点。
+Settings 在统一侧栏展开个人设置和 Agent 控制分类。正文采用居中单列；移动端从同一抽屉进入模块和分类，可键盘退出并还原焦点。
 
 | 参考组件 | 当前设置页的映射 |
 |---|---|
@@ -394,9 +394,9 @@ Settings 保留一级导航，在旁边展开二级侧栏，直接呈现 Prefere
 界面语言使用浏览器 Cookie，确认不同值后自动保存；无脚本或初始化失败时保留原生表单与保存按钮。外观在当前浏览器立即应用，可选择浅色、深色、跟随系统并持久化；不改变模型配置。模型切换继续要求显式授权，通知继续携带版本，能力 Save 继续由服务端测试最终候选后原子保存。前端不持久化凭据，不引入第二条配置管线。所有控件由本地资源构建，继续遵守现有 CSP。
 
 
-### 两级导航实现
+### 工作区导航实现
 
-公共规则维护在根目录 [design.md](../../design.md#两级导航)。共享 shell 使用 `workspace-navigation` 容纳一级栏与可选的 `section-sidebar`，`has-section-navigation` 负责内容占宽。Settings、Developer 与 Tasks 的分类共用这一结构；Tasks 提供执行记录和任务配置两个入口。导航使用原生链接，焦点约束与 inert 以整个容器为边界，没有新增运行时路由或数据查询。
+公共规则维护在根目录 [design.md](../../design.md#工作区导航)。共享 shell 使用 `workspace-navigation` 容纳工作区侧栏与当前模块分类。Settings、Developer 与 Tasks 共用这一结构。导航使用原生链接，整个容器作为手机抽屉的焦点边界，显式原生旧载体保留历史导航；托管版本继续使用所属内容和样式。
 
 一级栏底部仅保留 Settings，外观和头像动效集中在 Preferences；不再渲染宣传语或重复的主题按钮。头像动效开关调用已有 `StewardGhost.pause`，继续使用原浏览器存储键；系统 reduced-motion 优先时禁用开关并显示原因，不改变既有动画帧与状态呈现。
 

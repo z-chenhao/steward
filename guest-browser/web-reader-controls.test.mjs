@@ -42,7 +42,7 @@ test('unchanged fallback-hour instant and keyboard pane geometry survive a round
 });
 test('computer and worker activity clear on denied access and reload after authentication',async t=>{
  let denied=false;
- const controls='<button data-panel-open="worker-panel">Workers</button><button data-panel-open="computer-panel">Computer</button><span data-worker-current></span><dialog id="worker-panel"><button data-panel-close>Close workers</button><div data-worker-status></div><div data-worker-list></div></dialog><dialog id="computer-panel"><button data-panel-close>Close computer</button><div data-computer-screen></div><div data-computer-placeholder></div><div data-computer-status></div><div data-computer-caption></div><ol data-computer-activity></ol></dialog>';
+ const controls='<button data-panel-open="worker-panel">Workers</button><button data-panel-open="computer-panel">Computer</button><span data-worker-current></span><dialog id="worker-panel"><button data-panel-close>Close workers</button><div data-worker-status></div><ul data-worker-list></ul></dialog><dialog id="computer-panel"><button data-panel-close>Close computer</button><div data-computer-screen></div><div data-computer-placeholder></div><div data-computer-status></div><div data-computer-caption></div><ol data-computer-activity></ol></dialog>';
  const worker={id:'one',title:'Bound worker',role:'child',status:'running',created_at:'2026-01-01T00:00:00Z'};
  const page=await open(t,controls,async(path,req)=>{
   if(!path.startsWith('/api/'))return;
@@ -54,6 +54,9 @@ test('computer and worker activity clear on denied access and reload after authe
  });
  await page.evaluate(()=>{ui.enhanceWorkers();ui.enhanceComputerView()});
  await page.getByRole('button',{name:'Workers'}).click();await page.locator('.worker-row').waitFor();
+ await page.locator('.worker-row').focus();worker.status='completed';
+ await page.locator('.worker-row').getByText('completed',{exact:true}).waitFor();
+ assert.ok(await page.locator('.worker-row').evaluate(node=>node===document.activeElement));
  denied=true;await page.getByText('Sign in to view Worker activity.',{exact:true}).waitFor();assert.equal(await page.locator('.worker-row').count(),0);
  await page.getByText('Close workers').click();denied=false;await page.getByRole('button',{name:'Workers'}).click();await page.locator('.worker-row').waitFor();assert.match(await page.locator('.worker-row').innerText(),/Bound worker/);
  await page.getByRole('button',{name:'Computer',exact:true}).click();await page.locator('[data-computer-screen] img').waitFor();assert.equal(await page.locator('[data-computer-activity] strong').textContent(),'Click');

@@ -92,6 +92,7 @@ var workbenchStyleSlots = map[string]string{
 	".message-time time:focus-visible": " outline outline-offset ",
 	".message.assistant .semantic,.reply-draft .semantic":        " font-family font-optical-sizing font-size line-height ",
 	".message.assistant,.reply-draft":                            " background margin-right ",
+	".message.assistant:not(.message-split)":                     " padding-inline ",
 	".message.message-split":                                     " background display flex-direction gap max-width padding width ",
 	".message.user":                                              " background border-radius color margin margin-left max-width padding width ",
 	".message.user>.message-time":                                " left right ",
@@ -209,6 +210,15 @@ var workbenchStyleSlots = map[string]string{
 	".workspace-panel-open:not(.workspace-panel-expanded) #new-messages":        " right ",
 	".workspace-panel-open:not(.workspace-panel-expanded) .conversation-footer": " right ",
 	":root": " --chat-accent ",
+
+	".execution-file":                              " border-bottom margin overflow-wrap ",
+	".execution-file+.task-delivery":               " margin-top ",
+	".execution-file-content img":                  " max-height max-width object-fit ",
+	".execution-file-content pre":                  " margin max-height overflow overflow-wrap white-space ",
+	".execution-file-links":                        " display flex-wrap gap margin ",
+	".execution-file-links>.text-link":             " align-items display min-height ",
+	".execution-files-heading":                     " font-size font-weight margin ",
+	".execution-list-toolbar .control-list-search": " flex flex-basis margin min-width ",
 }
 
 var workbenchStyleOriginalValues = map[string]map[string]bool{

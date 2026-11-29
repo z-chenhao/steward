@@ -1,6 +1,5 @@
 /* Every Settings route shares one content frame and value-column size. */
-.settings-workspace{--settings-width:1048px;--settings-gutter:36px;--settings-value-width:12.5rem;--settings-action-width:12.5rem;background:var(--card)}
-.settings-workspace .workspace-main{background:var(--card)}
+.settings-workspace{--settings-width:816px;--settings-gutter:36px;--settings-value-width:12.5rem;--settings-action-width:12.5rem;background:var(--surface-workspace)}
 /* Reserve client-only rows before enhancement. No-script pages retain their
    native forms and omit settings that require local browser scripting. */
 html:not(.js) [data-client-pending]{display:none}
@@ -8,9 +7,12 @@ html:not(.js) [data-client-pending]{display:none}
 .js [data-language-preference]:not([data-language-ready]) .preference-controls{visibility:hidden}
 .js [data-language-preference]:not([data-language-ready]) .preference-save{display:none}
 .settings-nav-heading{font-size:12px;color:var(--muted-foreground);margin:0 8px 6px}
+.settings-nav-group{display:grid;gap:2px}
+.settings-nav-group+.settings-nav-group{margin-top:16px}
+.settings-nav-group>span{font-size:12px;color:var(--muted-foreground);padding:0 9px;margin-bottom:4px}
 .settings-topbar{display:none}
-.settings-workspace .settings-page{max-width:var(--settings-width);padding:40px var(--settings-gutter) 64px;margin:0 auto}
-.settings-page h1{font-size:var(--text-page);font-weight:600;line-height:1.4;margin:0}
+.settings-workspace .settings-page{max-width:var(--settings-width);padding:54px var(--settings-gutter) 64px;margin:0 auto}
+.settings-page h1{font-size:28px;font-weight:600;line-height:1.4;margin:0}
 .settings-page .page-heading{margin-bottom:36px;gap:16px;align-items:flex-start}
 .settings-page .page-heading p{font-size:13px;line-height:1.6;margin-top:6px}
 .settings-page .settings-section-title{font-size:14px;font-weight:600;margin:0 0 14px}
@@ -18,16 +20,18 @@ html:not(.js) [data-client-pending]{display:none}
 .settings-page .panel h2{font-size:14px;margin-bottom:16px}
 .settings-page .form-panel{max-width:none}
 .settings-page .settings-group{padding:0;margin:0 0 24px}
+.settings-page .settings-group:has(>.setting-row,>.object-row,>.object-list,>[data-language-preference]){position:relative;isolation:isolate}
+.settings-page .settings-group:has(>.setting-row,>.object-row,>.object-list,>[data-language-preference])::before{content:"";position:absolute;inset:-6px -12px;background:var(--surface-panel);border-radius:16px;z-index:-1;pointer-events:none}
 .settings-page .settings-group h2{margin:16px 0 0}
 .settings-page .object-list{border:0;padding:0}
 .settings-page .object-row{padding:16px 0;gap:12px;min-height:64px}
-.settings-page .object-row:hover{background:transparent}.settings-page .object-row:hover strong{text-decoration:underline;text-underline-offset:3px}
+.settings-page .object-row:hover{background:var(--surface-control);border-radius:8px}
 .settings-page .object-row>div>span{margin-top:2px;line-height:1.5}
 .settings-page .row-badges{gap:8px;flex-wrap:nowrap}
 .settings-page .status-pill{background:transparent;border:0;font-size:12px;padding:0;white-space:normal;text-align:right;line-height:1.5}
 .settings-page .status-pill[data-status=unavailable]{color:var(--danger)}
 .settings-chevron{font-size:22px!important;color:var(--muted-foreground)}
-.setting-row{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:62px;padding:13px 0;border-bottom:1px solid var(--border)}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:62px;padding:13px 0;border-bottom:1px solid var(--surface-line)}
 .setting-row:last-child{border-bottom:0}
 .setting-row label,.setting-copy label{margin:0;color:var(--foreground);font-size:14px;font-weight:500}
 .setting-copy{min-width:0}.setting-copy p{font-size:12px;line-height:1.5;margin:2px 0 0;color:var(--muted-foreground)}
@@ -35,7 +39,7 @@ html:not(.js) [data-client-pending]{display:none}
 .settings-page button,.settings-page .button{font-size:13px}
 .settings-page .danger-text{color:var(--danger);background:var(--danger-surface)}
 .settings-save{display:flex;justify-content:flex-end;padding:10px 0}
-.settings-group form:not(:last-child){border-bottom:1px solid var(--border)}
+.settings-group form:not(:last-child){border-bottom:1px solid var(--surface-line)}
 .settings-save button{font-size:12px;min-height:30px;padding:4px 12px}
 .settings-page .settings-footer{margin-top:36px;font-size:11px;color:var(--muted-foreground)}
 .settings-page .settings-footer a{text-decoration:none}.settings-page .settings-footer a:hover{text-decoration:underline}

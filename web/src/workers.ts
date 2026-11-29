@@ -13,15 +13,24 @@ export function enhanceWorkers(){
  function stop(){generation++;clearTimeout(timer);request?.abort();request=null}
  function rows(items:Worker[],more:boolean){
   say(!items.length?'No Worker executions yet.':more?'Showing the latest 50 executions.':'');
-  const key=JSON.stringify(items);if(key===previous)return;previous=key;list.replaceChildren();
+  const key=JSON.stringify(items);if(key===previous)return;previous=key;
+  const active=document.activeElement;
+  const focused=active instanceof HTMLAnchorElement&&list.contains(active)?active.href:null;
+  const next=document.createDocumentFragment();
+  let restore:HTMLAnchorElement|undefined;
   for(const item of items){
-   const row=document.createElement('a');row.className='worker-row';row.href='/developer/observability/'+encodeURIComponent(item.id);
-   const body=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('p'),state=document.createElement('span');
-   title.textContent=item.title||t('Worker');state.className='status-pill';state.dataset.status=item.status;state.textContent=t(item.status);
-   meta.textContent=t(item.role);const at=item.started_at||item.created_at;meta.append(' · ',localTimeElement(at));
-   body.append(title,meta);row.append(body,state);list.append(row);
+   const entry=document.createElement('li'),row=document.createElement('a');
+   row.className='worker-row control-activity-link';row.href='/developer/observability/'+encodeURIComponent(item.id);
+   const body=document.createElement('span'),title=document.createElement('strong'),meta=document.createElement('span'),state=document.createElement('span'),role=document.createElement('span');
+   body.className='control-activity-copy';title.className='control-activity-title';meta.className='control-activity-meta';
+   title.textContent=item.title||t('Worker');row.title=title.textContent;
+   state.className='control-status-text';state.dataset.status=item.status;state.textContent=t(item.status);
+   role.textContent=t(item.role);
+   const at=item.started_at||item.created_at;meta.append(state,role,localTimeElement(at));
+   body.append(title,meta);row.append(body);entry.append(row);next.append(entry);
+   if(row.href===focused)restore=row;
   }
-  say(!items.length?'No Worker executions yet.':more?'Showing the latest 50 executions.':'');
+  list.replaceChildren(next);restore?.focus({preventScroll:true});
  }
  async function refresh(){
   if(document.hidden||denied)return;

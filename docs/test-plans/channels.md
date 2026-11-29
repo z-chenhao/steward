@@ -29,7 +29,15 @@
 
 `task_feedback_web_test.go` 以真实 SQLite/Actor 验证 CLI/Web 首次顺序、callback aliases、不同回答冲突、真实 Main 交付与绑定撤销先于去重；`attention_test.go` 验证转义、确切 Task/消息/文件定位和认证入口；51 个 Main 当前审批的有界投影保留50条并将更多入口指向Chat中第51条真实审批，而非无关Task列表。原冻结审批与对话 live 浏览器场景继续覆盖 approval-only 原定位。确定性模型证明协议和交互，真实模型何时提问及意见理解质量仍需外部评测。
 
+执行记录参照 Linear 的可见筛选条件与 Manus 同任务文件预览。用户筛到「待我处理」，打开指定执行并展开成果，返回后保持原筛选和焦点。待办原因和已完成执行状态同时可见；文件限定于当前所选 Root 的 Main 已确认交付，并沿冻结版本重新授权。浏览器门禁 `TestWorkbenchBrowserActionableTasksAndInlinePreview` 核对有效行、工具栏实测对齐、桌面／窄屏及明暗、预览字面文本、实时刷新和键盘返回。独立的执行详情场景验证抽屉打开时仍能操作列表左侧筛选，改变筛选会关闭旧详情。现有原始工作台兼容检查仍使用独立的历史样本。
+
 ## 层级与关键路径
+
+Chat 的交付物借鉴 [Manus 公开任务回放](https://manus.im/share/3zvs5smekSmn4lS14n9QNg?replay=1) 中的「点击文件 → 对话旁出现预览 → 在同一任务文件间切换」。Claude 也将长成果放在对话旁。Steward 用同一回复作为切换范围，保留草稿、当前滚动位置和键盘返回，服务端仍按冻结 Workbench 版本与现有文件访问规则授权。[Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them)
+
+Agent 侧栏借鉴 Dot 在 Agent 内查看活动与电脑的入口关系。Settings 将日常偏好与 Agent 控制分组，各项仍使用原有读取和提交规则。专项浏览器场景覆盖 320px、明暗、减少动效、原窗口内切换及焦点返回，并核对文件预览身份和切换后的下载地址。[Dot 官方指南](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+共享工作台同时检查桌面与 320px Chat 顶栏是否遮挡身份或操作，以及 Worker 侧栏关闭后是否保留草稿、恢复焦点并尊重减少动态效果。Worker 轮询更换活动列表时，浏览器回归核对对应行仍持有键盘焦点。任务活动列表在 320px 下用真实标题、结果状态、时间和待办原因验证没有横向溢出。清除搜索保留待办筛选，打开与切换详情将选中态留在对应活动行。任务抽屉、共享筛选菜单和交付文件披露通过同一浏览器门禁分别检查默认动效与系统减少动态效果。上下条切换核对正文位移方向、抽屉身份和返回焦点，文件实时更新保留已打开的预览节点。
 
 实际浏览器/PTY/签名回调分别驱动；输入草稿、附件与焦点必须在后台更新时保留。飞书失效 token、撤销绑定和发送结果未知单独验证；本地回执不冒充远端核实。
 
@@ -257,7 +265,7 @@ Chat / Worker：`workers_test.go` 验证认证与绑定撤销、只读字段和�
 channels gate 的 `default_capability_settings` 使用真实 HTTP、受控 SecretStore 和 Chromium 验证五个设置分类直接可见且无导航搜索、两项语言下拉无搜索、紧凑尺寸、原生方向键／Enter、点击外部与 Escape 关闭、外观保存与刷新、默认 Memory 单入口、自动／自定义字段切换、390px 导航及无 JS 语言保存。输出偏好、下拉、通知、模型输入、能力和明暗／移动端截图。`account_presentation` 经原有真实 Manager/Bridge 和自有 OAuth fixture 验证账户退出确认：取消和 Escape 零 POST、取消焦点归还、确认一次 POST；原有凭据扫描与重启校验保留。
 
 
-两级导航回归复用 `default_capability_settings`：从 Chat 点击左下 Settings，断言一级入口次序／位置不变、二级栏位于一级与内容之间；切换 Dev → Database 复用同一二级栏，Tasks 不创建空分类；显式折叠后可原页展开。390px 抽屉同时保留两级选中态且不越界，Tab 在整个抽屉内循环，Escape 归还焦点；保留无 JS 表单验证。完整 channels gate 继续覆盖 Developer、数据库导航、320px 布局与聊天面板。
+工作区导航回归复用 `default_capability_settings`：从 Chat 点击底部 Settings，测量一级入口位置，确认设置分类包含在同一侧栏；切到 Developer 和 Tasks 验证同一几何。桌面收起时图标可直接进入模块，展开恢复当前分类；此前的封存样本仍检查其历史双栏。390px 抽屉同时保留模块和分类选中态且不越界，Tab 在整个抽屉内循环，Escape 归还焦点。保留无 JS 表单验证。空对话参考 ChatGPT 新对话的居中输入，实际测量一次可互动 Ghost、标题和输入框的布局，再继续验证提交与草稿保留。完整 channels gate 覆盖 320px、聊天面板和设置交互。
 
 
 侧栏清理与个人偏好：默认设置场景验证一级栏没有宣传语或重复偏好按钮；在 Preferences 开关头像动效，验证返回 Chat、刷新后的持久化和系统 reduced-motion 优先。原头像完整帧与问候检查继续在维护中的浏览器驱动运行。公共设计规范入口为 [design.md](../../design.md)。
@@ -271,7 +279,7 @@ channels gate 的 `default_capability_settings` 使用真实 HTTP、受控 Secre
 
 [PR CI](../../.github/workflows/ci.yml) → `make test-e2e` → [core](../../tests/system/runner.py) → `channels` → `default_capability_settings` 是现有执行链；原有 `make test lint` 检查构建资源一致性。无需另建相同 job。公共规则与人工视觉评审边界见 [design.md](../../design.md#自动回归与评审分工)。
 
-Settings 切页回归复用 `page_transitions`：真实点击 Preferences／Notifications，逐帧检查字体就绪与字标宽度稳定，并读取 Resource Timing 确认关键字体来自缓存。连接页检查账户信息不重复、图片开关／技术性选用说明／许可证页脚不存在；桌面、320px、明暗主题检查按钮无重叠。`settings_account` 验证首个账户模型添加后 ready，OAuth peer 的生成请求计数仍为零，重新登录后直接选用而无需测试生成。
+Settings 切页回归在启用默认托管 Workbench 后运行 `page_transitions`，以正式导航检查跨模块宽度。真实点击 Preferences／Notifications，逐帧检查字体就绪与字标宽度稳定，并读取 Resource Timing 确认关键字体来自缓存。连接页检查账户信息不重复、图片开关／技术性选用说明／许可证页脚不存在；桌面、320px、明暗主题检查按钮无重叠。`settings_account` 验证首个账户模型添加后 ready，OAuth peer 的生成请求计数仍为零，重新登录后直接选用而无需测试生成。
 
 Chat 输入框焦点回归在真实浏览器中检查鼠标点击和 Tab 导航：容器不出现向外扩张的 outline，焦点仍通过既有边界的颜色／内侧描边呈现，明暗主题和窄屏一致。
 
@@ -355,7 +363,7 @@ Trace 列表回归验证状态前置、Name／Input 合并、无伪排序箭头�
 
 这些保护不替代整项验收。客户端、样式和兼容清理完成后，仍须完成实际浏览器的桌面／手机、明暗主题、草稿／审批／反馈／安排保存、实时区域及旧引用验证，以及固定源码的跨模块门禁。
 
-`TestWorkbenchBrowserOriginalStylesAndPinnedUpdates` 纳入必需 browser 门禁，以原封存完整样式和同一有内容事实对照四类页面，覆盖桌面／手机和明暗主题的实际计算字体／字号／间距／布局／颜色，检查真实同 Reader 更新请求、CSS 与执行侧栏前进／后退。传输配置和版本化样式链接不参与纯 DOM 内容比较，真实样式由上述浏览器比较证明。独立 App 生命周期同时修改文案、真实字号、轮询间隔和区域集合，并在原图／回退／退役／停用／首次冷读验证页面、配置、CSS 和实时片段的原版本一致性。原安排冲突草稿、长 UTF-8 回答、来源绑定与提交、转义／审批及 ETag 回归已改用托管视图路径。
+`TestWorkbenchBrowserOriginalStylesAndPinnedUpdates` 纳入必需 browser 门禁，以原封存完整样式和同一有内容事实对照四类页面，覆盖桌面／手机和明暗主题的实际计算字体／字号／间距／布局／颜色，检查真实同 Reader 更新请求、CSS 与执行侧栏前进／后退。原生与原版托管的 DOM 对照以工作台内容为边界，Host 导航由工作区导航回归单独覆盖。真实样式由上述浏览器比较证明。独立 App 生命周期同时修改文案、真实字号、轮询间隔和区域集合，并在原图／回退／退役／停用／首次冷读验证页面、配置、CSS 和实时片段的原版本一致性。原安排冲突草稿、长 UTF-8 回答、来源绑定与提交、转义／审批及 ETag 回归已改用托管视图路径。
 
 共享列表对齐仍按 `assertDataList` 检查实际 Search／Filters 矩形；错误诊断保留矩形、布局属性与所用样式引用，不记录用户内容。当前非工作台页面使用当前共享基础样式；保留的旧 Memory 页面也使用同一共享搜索／工具栏 gutter，不能被旧私有12px布局覆盖。
 

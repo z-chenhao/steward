@@ -26,6 +26,24 @@ func validateWorkbenchStylesheet(source string) error {
 	source = strings.ReplaceAll(source, `content:""`, `content:none`)
 	source = strings.ReplaceAll(source, `"`, ``)
 	return validatePassiveStylesheetRules(source, workbenchStyleSlots, workbenchStyleCondition, func(selector, property, value string) bool {
+		switch selector {
+		case ".conversation-footer":
+			if property == "background" && value == "var(--surface-workspace)" {
+				return true
+			}
+		case ".message.assistant:not(.message-split)":
+			if property == "padding-inline" && value == "0" {
+				return true
+			}
+		case ".execution-file-content pre", ".execution-file-content img":
+			if property == "max-height" && (value == "280px" || value == "420px") {
+				return true
+			}
+		case ".execution-list-toolbar .control-list-search":
+			if property == "flex-basis" && value == "100%" {
+				return true
+			}
+		}
 		return workbenchStyleOriginalValues[property][value] || appStyleValue(selector, property, value)
 	}, 320)
 }

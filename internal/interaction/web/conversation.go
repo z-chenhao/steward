@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,12 @@ import (
 )
 
 func (s *Server) showMessage(ctx context.Context, m conversation.Message, approvals map[string]interaction.Approval) (shownMessage, error) {
+	return s.showMessageWithFeaturedFiles(ctx, m, approvals, nil)
+}
+
+// Managed Chat and execution views can render confirmed attachments beside
+// their original delivery. Remove their duplicate download components.
+func (s *Server) showMessageWithFeaturedFiles(ctx context.Context, m conversation.Message, approvals map[string]interaction.Approval, featured map[string]bool) (shownMessage, error) {
 	out := shownMessage{Role: m.Role, Sequence: m.Sequence}
 	if !m.CreatedAt.IsZero() {
 		out.CreatedAt = m.CreatedAt.Format(time.RFC3339Nano)
@@ -38,7 +45,7 @@ func (s *Server) showMessage(ctx context.Context, m conversation.Message, approv
 	for _, c := range m.Content {
 		if c.Type == "text" {
 			fallback += c.Text + "\n"
-		} else if c.ArtifactRef != "" {
+		} else if c.ArtifactRef != "" && !featured[c.ArtifactRef] {
 			fallback += c.Type + ": " + c.ArtifactRef + "\n"
 		}
 	}
@@ -52,6 +59,9 @@ func (s *Server) showMessage(ctx context.Context, m conversation.Message, approv
 	}
 	if json.Unmarshal(raw, &grouped) == nil && len(grouped.Bubbles) > 0 {
 		for _, bubble := range grouped.Bubbles {
+			if omitFeaturedFiles(&bubble, featured) && len(bubble.Components) == 0 {
+				continue
+			}
 			data, err := json.Marshal(bubble)
 			if err != nil {
 				return out, err
@@ -63,6 +73,7 @@ func (s *Server) showMessage(ctx context.Context, m conversation.Message, approv
 	var spec ui.Spec
 	clientRaw := raw
 	if json.Unmarshal(raw, &spec) == nil && spec.SchemaVersion == ui.Version {
+		omitFeaturedFiles(&spec, featured)
 		clientRaw, err = json.Marshal(spec)
 		if err != nil {
 			return out, err
@@ -70,6 +81,56 @@ func (s *Server) showMessage(ctx context.Context, m conversation.Message, approv
 	}
 	out.Projection = shownProjection{HTML: ui.HTMLWithFormDisplays(clientRaw, fallback, grouped.FormDisplays), Spec: string(clientRaw), Fallback: fallback}
 	return out, nil
+}
+
+func omitFeaturedFiles(spec *ui.Spec, featured map[string]bool) bool {
+	if len(featured) == 0 {
+		return false
+	}
+	before := len(spec.Components)
+	spec.Components = slices.DeleteFunc(spec.Components, func(c ui.Component) bool {
+		return c.Type == "artifact" && featured[c.ArtifactRef]
+	})
+	return len(spec.Components) != before
+}
+
+func conversationFilesEnabled(p *page) bool {
+	return p.Workbench != nil && p.Workbench.Presentation.Policy.ConversationFiles
+}
+
+func (s *Server) conversationProjector(p *page) func(context.Context, conversation.Message, map[string]interaction.Approval) (shownMessage, error) {
+	if !conversationFilesEnabled(p) {
+		return s.showMessage
+	}
+	descriptors := make(map[string]shownArtifact)
+	return func(ctx context.Context, m conversation.Message, approvals map[string]interaction.Approval) (shownMessage, error) {
+		if m.Role != "assistant" {
+			return s.showMessage(ctx, m, approvals)
+		}
+		var files []shownArtifact
+		featured := make(map[string]bool)
+		for _, part := range m.Content {
+			ref := part.ArtifactRef
+			if ref == "" || featured[ref] {
+				continue
+			}
+			file, seen := descriptors[ref]
+			if !seen && len(descriptors) < 20 {
+				d, err := s.Core.DescribeArtifact(ctx, ref)
+				if err == nil {
+					file = shownArtifact{Ref: ref, Name: d.Name, Previewable: artifactPreviewType(d) != ""}
+				}
+				descriptors[ref] = file
+			}
+			if file.Ref != "" {
+				files = append(files, file)
+				featured[ref] = true
+			}
+		}
+		message, err := s.showMessageWithFeaturedFiles(ctx, m, approvals, featured)
+		message.Files = files
+		return message, err
+	}
 }
 func messageApprovalID(m conversation.Message) (string, bool) {
 	if m.Source != "security" {
@@ -90,7 +151,7 @@ func (s *Server) pageApprovals(ctx context.Context, ids []string, includePending
 }
 
 func (s *Server) loadConversation(ctx context.Context, p *page) error {
-	return s.loadConversationUsing(ctx, p, s.showMessage)
+	return s.loadConversationUsing(ctx, p, s.conversationProjector(p))
 }
 func (s *Server) loadConversationUsing(ctx context.Context, p *page, show func(context.Context, conversation.Message, map[string]interaction.Approval) (shownMessage, error)) error {
 	messages, err := s.Core.Conversation(ctx, p.Cursor)

@@ -922,6 +922,9 @@ def page_transitions(binary, evidence, report):
     with tempfile.TemporaryDirectory(prefix='steward-page-transitions-') as temp, Sandbox() as platform:
         h = ChannelHarness(binary, Path(temp), platform)
         try:
+            # Cross-module geometry belongs to the shipped Web Workbench.
+            # The historical native shell is covered by its own compatibility check.
+            h.enable_default_plugins()
             h.setup()
             h.command('model', 'add', 'http://127.0.0.1:1/v1', 'candidate-model')
             h.start()

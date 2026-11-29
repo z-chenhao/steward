@@ -25,6 +25,7 @@ type shownMessage struct {
 	Bubbles      []shownProjection
 	Projection   shownProjection
 	Approval     *approvalView
+	Files        []shownArtifact
 }
 type shownProjection struct {
 	Key            string
