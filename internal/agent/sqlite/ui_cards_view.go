@@ -64,20 +64,8 @@ func validCardsViewSlots(expected map[int]int, result contract.CardsViewsResult)
 // WebCardsViewSource reads a delivered, account-owned component's accepted pure
 // output. No candidate, active selection, credential or arbitrary path is read.
 func (s *Store) WebCardsViewSource(ctx context.Context, ref string) (contract.CardsView, string, error) {
-	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "cards", contract.CardsViews)
-	if err != nil {
-		return contract.CardsView{}, "", err
-	}
-	views, err := decodeComponentViews(snapshot.document, snapshot.result, validCardsViews)
-	if err != nil {
-		return contract.CardsView{}, "", agent.ErrStorage
-	}
-	for _, view := range views {
-		if view.Component == snapshot.index {
-			return view, snapshot.graph, nil
-		}
-	}
-	return contract.CardsView{}, "", agent.ErrNotFound
+	view, snapshot, err := loadComponentView(ctx, s, ref, "cards", contract.CardsViews, validCardsViews)
+	return view, snapshot.graph, err
 }
 
 // NULL is an explicit historical boundary. Empty managed receipts are corrupt,

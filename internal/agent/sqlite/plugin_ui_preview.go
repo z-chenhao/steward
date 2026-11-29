@@ -233,7 +233,7 @@ func (r *Runs) UIPreview(ctx context.Context, c agent.RunClaim, raw string) (ui.
 			for _, view := range result.Views {
 				// Static display data is safe on the existing authenticated preview wire.
 				// It contains no code, published identity, ingress or state capability.
-				preview.FormViews[view.Component] = formViewDisplay(view)
+				preview.FormViews[view.Component] = ui.FormDisplay(view)
 			}
 		}
 	}

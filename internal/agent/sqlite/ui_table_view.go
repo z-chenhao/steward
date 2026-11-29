@@ -112,20 +112,8 @@ func tableExportRows(document string, component int, rows []int) (ui.TableExport
 }
 
 func (s *Store) tableViewSource(ctx context.Context, ref string) (contract.TableView, string, string, error) {
-	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "table", contract.TableViews)
-	if err != nil {
-		return contract.TableView{}, "", "", err
-	}
-	views, err := decodeComponentViews(snapshot.document, snapshot.result, validTableViews)
-	if err != nil {
-		return contract.TableView{}, "", "", agent.ErrStorage
-	}
-	for _, view := range views {
-		if view.Component == snapshot.index {
-			return view, snapshot.document, snapshot.graph, nil
-		}
-	}
-	return contract.TableView{}, "", "", agent.ErrNotFound
+	view, snapshot, err := loadComponentView(ctx, s, ref, "table", contract.TableViews, validTableViews)
+	return view, snapshot.document, snapshot.graph, err
 }
 
 // NULL is an explicit historical boundary. Empty managed receipts are corrupt,

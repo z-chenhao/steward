@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
@@ -60,24 +59,7 @@ func validChartViews(document string, result contract.ChartViewsResult) error {
 }
 
 func (s *Store) WebChartViewSource(ctx context.Context, ref string) (contract.ChartView, ui.Component, string, error) {
-	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "chart", contract.ChartViews)
-	if err != nil {
-		return contract.ChartView{}, ui.Component{}, "", err
-	}
-	views, err := decodeComponentViews(snapshot.document, snapshot.result, validChartViews)
-	if err != nil {
-		return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
-	}
-	for _, view := range views {
-		if view.Component == snapshot.index {
-			w, err := managedUIDocument(snapshot.document)
-			if err != nil {
-				return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
-			}
-			return view, w.Components[snapshot.index], snapshot.graph, nil
-		}
-	}
-	return contract.ChartView{}, ui.Component{}, "", agent.ErrNotFound
+	return loadComponentViewFacts(ctx, s, ref, "chart", contract.ChartViews, validChartViews)
 }
 
 const uiChartColumn = `CASE WHEN EXISTS(SELECT 1 FROM rsi_run r,json_each(r.managed_services_json) s WHERE r.run_id=w.run_id AND s.value='steward.ui-chart-view/1') THEN coalesce((SELECT p.result_json FROM ui_chart_view_snapshot p JOIN rsi_run b ON b.run_id=w.run_id WHERE p.invocation_id=w.invocation_id AND p.graph_revision=b.graph_revision),'') ELSE NULL END`

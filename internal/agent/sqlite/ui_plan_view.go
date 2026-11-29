@@ -5,7 +5,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
 )
@@ -43,20 +42,8 @@ func validPlanViewSlots(expected map[int]bool, result contract.PlanViewsResult) 
 // WebPlanViewSource reads a delivered, account-owned component's accepted pure
 // output. No candidate, active selection, credential or arbitrary path is read.
 func (s *Store) WebPlanViewSource(ctx context.Context, ref string) (contract.PlanView, string, error) {
-	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "plan", contract.PlanViews)
-	if err != nil {
-		return contract.PlanView{}, "", err
-	}
-	views, err := decodeComponentViews(snapshot.document, snapshot.result, validPlanViews)
-	if err != nil {
-		return contract.PlanView{}, "", agent.ErrStorage
-	}
-	for _, view := range views {
-		if view.Component == snapshot.index {
-			return view, snapshot.graph, nil
-		}
-	}
-	return contract.PlanView{}, "", agent.ErrNotFound
+	view, snapshot, err := loadComponentView(ctx, s, ref, "plan", contract.PlanViews, validPlanViews)
+	return view, snapshot.graph, err
 }
 
 // NULL is an explicit historical boundary. Empty managed receipts are corrupt,
