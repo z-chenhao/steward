@@ -1,13 +1,11 @@
-package web
+// Package legacyv1 holds the original Apps presentation rules.
+package legacyv1
 
 import "github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
 
-// Exact pre-composition/default23/direct and explicitly retained profile-only
-// pages. Never used after an opted-in current graph loses its composition
-// service. Delete when those concrete compositions/references have retired.
-func appCompositionLegacyV1() contract.Composition {
+func Composition() contract.Composition {
 	return contract.Composition{
-		Copy:      appCopyLegacyV1(),
+		Copy:      Copy(),
 		Page:      []string{"heading", "unavailable", "feedback", "inventory", "body", "dialog"},
 		Directory: []string{"tabs", "collection-back", "categories", "groups", "pagination"},
 		Detail:    []string{"heading", "feedback", "connect", "accounts", "additional"},
@@ -16,7 +14,7 @@ func appCompositionLegacyV1() contract.Composition {
 	}
 }
 
-func appCopyLegacyV1() contract.Copy {
+func Copy() contract.Copy {
 	return contract.Copy{
 		AppsTitle:              "Apps",
 		AppSettings:            "App settings",

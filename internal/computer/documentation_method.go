@@ -2,6 +2,7 @@ package computer
 
 import (
 	"context"
+	"github.com/z-chenhao/assistant/internal/plugin/computeruse/legacyv1"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
 
@@ -27,9 +28,9 @@ func (r UseRuntime) documentation(ctx context.Context, kind string) (tool.Result
 	// Only pre-contract Runs and explicit unbundled carriers retain facade v1.
 	switch kind {
 	case "core":
-		return useResult(nativeCoreDocumentationV1), nil
+		return useResult(legacyv1.CoreDocumentation), nil
 	case "browser":
-		return useResult(nativeBrowserDocumentationV1), nil
+		return useResult(legacyv1.BrowserDocumentation), nil
 	}
 	return tool.Failure("INVALID_ARGUMENT"), nil
 }

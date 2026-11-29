@@ -199,11 +199,10 @@ func interfacePackage(t *testing.T, version string) string {
 			code = string(read("../../tests/fixtures/plugins/apps-interface-pre-localization-v1/composition.go.txt"))
 		}
 		if version == "1.2.0" {
-			code = mustReplace(code, `[]string{"heading", "back", "project"}`, `[]string{"heading", "project", "back"}`)
-			code = mustReplace(code, `"App connection service"`, `"Connection service"`)
+			code = mustReplace(code, "return legacyv1.Composition()", `c := legacyv1.Composition();c.Service = []string{"heading", "project", "back"};c.Copy.ServiceTitle = "Connection service";return c`)
 		}
 		if version == "1.3.0" {
-			code = mustReplace(code, `"App connection service"`, `"Connection workspace"`)
+			code = mustReplace(code, "return legacyv1.Composition()", `c := legacyv1.Composition();c.Copy.ServiceTitle = "Connection workspace";return c`)
 		}
 		replaceFile(path, code)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/legacyv1"
 )
 
 func ManagedAppComposition(p AppInterfacePolicy, c contract.Composition) (AppInterfacePolicy, error) {
@@ -39,7 +40,7 @@ func appParts(view *appsView, section string) []string {
 	var c contract.Composition
 	p := view.Interface
 	if p == nil || p.native || p.available() && p.composition == nil {
-		c = appCompositionLegacyV1()
+		c = legacyv1.Composition()
 	} else if p.available() {
 		c = *p.composition
 	} else {
@@ -84,7 +85,7 @@ func (view *appsView) Copy() contract.Copy {
 	}
 	p := view.Interface
 	if p == nil || p.native || p.available() && p.composition == nil {
-		return appCopyLegacyV1()
+		return legacyv1.Copy()
 	}
 	if p.available() {
 		return p.composition.Copy

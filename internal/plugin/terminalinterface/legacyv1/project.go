@@ -1,4 +1,4 @@
-// Package legacyv1 retains the original never-managed terminal policy only.
+// Package legacyv1 holds the original terminal policy.
 package legacyv1
 
 import (

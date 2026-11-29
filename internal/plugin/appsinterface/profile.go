@@ -3,6 +3,7 @@ package appsinterface
 import (
 	"context"
 	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/appsinterface/legacyv1"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -12,10 +13,10 @@ func Handlers() rsiplugin.Handlers {
 func profile() contract.Profile {
 	p := contract.Profile{Notices: contract.Notices{AccountSaved: "App settings updated.", ServiceSaved: "App connection service saved.", Unsaved: "Unsaved changes."}, Accounts: make([]contract.Account, contract.AccountCount), Cards: make([]contract.Card, contract.CardCount), Advanced: []bool{false, true, true, true}}
 	for i := range p.Accounts {
-		p.Accounts[i] = account(i)
+		p.Accounts[i] = legacyv1.Account(i)
 	}
 	for i := range p.Cards {
-		p.Cards[i] = card(i)
+		p.Cards[i] = legacyv1.Card(i)
 	}
 	p.Errors = []string{
 		"This app requires your own OAuth app. Ask the installation owner to configure it in Composio, then reconnect.",
@@ -39,49 +40,4 @@ func profile() contract.Profile {
 		LinkExpired:         "This authorization link has expired. Reconnect the account to continue.",
 	}}
 	return p
-}
-
-// The five real status classes and four original boolean facts make a public
-// compilation axis. No actual account/alias/ID/source or credentials are inputs.
-func account(i int) contract.Account {
-	status := i / 16
-	public := i&8 != 0
-	confirmed := i&4 != 0
-	outside := i&2 != 0
-	link := i&1 != 0
-	p := contract.Account{Visible: !outside && !(status == 4 && confirmed), StatusLabel: "Disconnected", Warning: status == 4 && !confirmed, Pending: status == 2, AuthorizationLink: status == 2 && link, Actions: []string{}}
-	if public {
-		if status == 1 {
-			p.StatusLabel = "Enabled public service"
-		}
-	} else {
-		switch status {
-		case 1:
-			p.StatusLabel = "Connected"
-		case 2:
-			p.StatusLabel = "Awaiting authorization"
-		case 3:
-			p.StatusLabel = "Authorization expired"
-		}
-	}
-	if status != 4 {
-		if status != 1 && !public {
-			p.Actions = append(p.Actions, "reconnect")
-		}
-		p.Actions = append(p.Actions, "check", "disconnect")
-	}
-	return p
-}
-func card(i int) contract.Card {
-	suggested := i&1 != 0
-	noAuth := i&2 != 0
-	active := i&4 != 0
-	public := i&8 != 0
-	managed := i&16 != 0
-	alias := i&32 != 0
-	label := "Connect"
-	if noAuth {
-		label = "Enable app"
-	}
-	return contract.Card{Unavailable: suggested, FirstLabel: label, FirstHidden: active || alias, Additional: !suggested, AdditionalHidden: (!active && !alias) || public, EmptyHidden: managed, ManageHidden: !managed, AddHidden: managed}
 }

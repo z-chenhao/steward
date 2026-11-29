@@ -649,7 +649,7 @@ flowchart LR
 
 说明修订属于可变业务；读取与提交授权是必要机制。内部 DocumentationReceipt 只携带原 lease／instance，在原事务中重检 Forget、Guardian 和 Computer 归属，不进入候选协议或模型消息、不建立另一份 effect ledger、不改变 AX／截图引用。不能仅在 RPC 返回前检查授权；Stop 或 Forget 发生在返回与 Tool commit 之间时仍须拒绝。
 
-旧默认导出已移除，`documentation_legacy.go` 仅保留 facade-v1 原文本；唯一消费者是明确未冻结说明服务的 Run／未打包载体分支。受管路径没有 native 回退。删除条件是这些保留执行和明确载体均无依赖且完成快照迁移；这份保留不是第二套新业务默认。未开放文件挂载、任意文档路径、UseState／Driver 或通用资源加载器；后续资源贡献仍由 F-070 单独完成。
+facade-v1 原文本由 `internal/plugin/computeruse/legacyv1/documentation.go` 保留，供明确未冻结说明服务的 Run、未打包载体和仍采用原文的包版本使用。托管路径继续从原图指定的包读取。需等历史执行和载体完成迁移且包版本退出使用后，才能删除这份原文本。未开放文件挂载、任意文档路径、UseState／Driver 或通用资源加载器；后续资源贡献仍由 F-070 单独完成。
 
 
 ### 原生选区算法与固定输入原语
