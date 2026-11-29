@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -45,26 +43,17 @@ func (s *Server) previewWidget(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404)
 		return
 	}
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		fail(w, 500)
+	nonce, ok := sandboxFrame(w, frameStyles+frameNoImage)
+	if !ok {
 		return
 	}
-	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; font-src data:; img-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()")
-	w.Header().Set("Origin-Agent-Cluster", "?1")
-	w.Header().Set("Referrer-Policy", "no-referrer")
 	if r.Header.Get("Sec-Fetch-Dest") == "document" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = fmt.Fprint(w, title)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	theme := "light"
-	if r.URL.Query().Get("theme") == "dark" {
-		theme = "dark"
-	}
+	theme := frameTheme(r)
 
 	markup := ""
 	if visual.CSSComplete {

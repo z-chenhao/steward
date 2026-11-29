@@ -67,32 +67,20 @@ func validCardsViewSlots(expected map[int]int, result contract.CardsViewsResult)
 // WebCardsViewSource reads a delivered, account-owned component's accepted pure
 // output. No candidate, active selection, credential or arbitrary path is read.
 func (s *Store) WebCardsViewSource(ctx context.Context, ref string) (contract.CardsView, string, error) {
-	base, index, ok := strings.Cut(ref, "#")
-	i, err := strconv.Atoi(index)
-	if !ok || err != nil || i < 0 || strconv.Itoa(i) != index || len(ref) > 256 {
-		return contract.CardsView{}, "", agent.ErrNotFound
-	}
-	var document, receipt, raw, graph string
-	var managed bool
-	err = s.db.QueryRowContext(ctx, `SELECT `+uiStoredColumns+`,p.result_json,p.graph_revision FROM ui_widget w JOIN ui_cards_view_snapshot p USING(invocation_id) JOIN run r USING(run_id) JOIN rsi_run b USING(run_id) JOIN tool_invocation t USING(invocation_id) JOIN conversation_intent c ON c.message_id=w.message_id WHERE w.ui_ref=? AND r.kind='main' AND r.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND t.status='succeeded' AND p.graph_revision=b.graph_revision AND EXISTS(SELECT 1 FROM json_each(b.managed_services_json) WHERE value=?)`, base, contract.CardsViews).Scan(&document, &managed, &receipt, &raw, &graph)
+	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "cards", contract.CardsViews)
 	if err != nil {
-		return contract.CardsView{}, "", agent.ErrNotFound
-	}
-	// Retain the existing accepted-normalizer/privacy boundary. Forget clears
-	// that receipt; a retained view must not make revoked UI visible again.
-	if _, _, err = storedUI(document, managed, receipt); err != nil {
-		return contract.CardsView{}, "", agent.ErrStorage
+		return contract.CardsView{}, "", err
 	}
 	var result contract.CardsViewsResult
-	if err = rsiplugin.DecodeResult(json.RawMessage(raw), &result); err != nil {
+	if err = rsiplugin.DecodeResult([]byte(snapshot.result), &result); err != nil {
 		return contract.CardsView{}, "", agent.ErrStorage
 	}
-	if err = validCardsViews(document, result); err != nil {
+	if err = validCardsViews(snapshot.document, result); err != nil {
 		return contract.CardsView{}, "", agent.ErrStorage
 	}
 	for _, view := range result.Views {
-		if view.Component == i {
-			return view, graph, nil
+		if view.Component == snapshot.index {
+			return view, snapshot.graph, nil
 		}
 	}
 	return contract.CardsView{}, "", agent.ErrNotFound

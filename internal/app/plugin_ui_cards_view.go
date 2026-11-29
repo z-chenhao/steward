@@ -21,20 +21,7 @@ func (a *App) WebCardsView(ctx context.Context, ref string) (ui.CardsView, error
 		return ui.CardsView{}, err
 	}
 	host := a.Plugins()
-	viewBinding, err := host.ServiceInstance(ctx, graph, contract.CardsViews)
-	if err != nil {
-		return ui.CardsView{}, err
-	}
-	for _, service := range []string{contract.Normalize, contract.DefinitionContract} {
-		binding, err := host.ServiceInstance(ctx, graph, service)
-		if err != nil {
-			return ui.CardsView{}, err
-		}
-		if binding.InstanceID != viewBinding.InstanceID || binding.PackageDigest != viewBinding.PackageDigest {
-			return ui.CardsView{}, rsi.ErrInvalid
-		}
-	}
-	pkg, err := host.Catalog.Load(viewBinding.PackageDigest)
+	pkg, err := frozenComponentPackage(ctx, host, graph, contract.CardsViews)
 	if err != nil {
 		return ui.CardsView{}, err
 	}

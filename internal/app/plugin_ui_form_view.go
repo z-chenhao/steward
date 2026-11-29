@@ -18,20 +18,8 @@ func (a *App) WebFormView(ctx context.Context, ref string) (ui.FormView, error) 
 		return ui.FormView{}, err
 	}
 	host := a.Plugins()
-	binding, err := host.ServiceInstance(ctx, graph, contract.FormViews)
+	_, err = frozenComponentPackage(ctx, host, graph, contract.FormViews, contract.FormContract)
 	if err != nil {
-		return ui.FormView{}, err
-	}
-	for _, service := range []string{contract.Normalize, contract.DefinitionContract, contract.FormContract} {
-		original, e := host.ServiceInstance(ctx, graph, service)
-		if e != nil {
-			return ui.FormView{}, e
-		}
-		if original.InstanceID != binding.InstanceID || original.PackageDigest != binding.PackageDigest {
-			return ui.FormView{}, rsi.ErrInvalid
-		}
-	}
-	if _, err = host.Catalog.Load(binding.PackageDigest); err != nil {
 		return ui.FormView{}, err
 	}
 	current, currentFacts, currentGraph, err := a.store.WebFormViewSource(ctx, ref)

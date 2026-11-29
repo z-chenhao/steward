@@ -16,20 +16,7 @@ func (a *App) WebPlanView(ctx context.Context, ref string) (ui.PlanView, error) 
 		return ui.PlanView{}, err
 	}
 	host := a.Plugins()
-	viewBinding, err := host.ServiceInstance(ctx, graph, contract.PlanViews)
-	if err != nil {
-		return ui.PlanView{}, err
-	}
-	for _, service := range []string{contract.Normalize, contract.DefinitionContract} {
-		binding, err := host.ServiceInstance(ctx, graph, service)
-		if err != nil {
-			return ui.PlanView{}, err
-		}
-		if binding.InstanceID != viewBinding.InstanceID || binding.PackageDigest != viewBinding.PackageDigest {
-			return ui.PlanView{}, rsi.ErrInvalid
-		}
-	}
-	pkg, err := host.Catalog.Load(viewBinding.PackageDigest)
+	pkg, err := frozenComponentPackage(ctx, host, graph, contract.PlanViews)
 	if err != nil {
 		return ui.PlanView{}, err
 	}

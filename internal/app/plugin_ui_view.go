@@ -69,6 +69,25 @@ func (a *App) WebWidgetView(ctx context.Context, ref string) (ui.WidgetView, err
 	return view, nil
 }
 
+// A delivered component and its original document services must belong to the
+// same sealed instance. Typed form views also bind the form service.
+func frozenComponentPackage(ctx context.Context, host rsi.Host, graph, service string, extra ...string) (rsi.Package, error) {
+	view, err := host.ServiceInstance(ctx, graph, service)
+	if err != nil {
+		return rsi.Package{}, err
+	}
+	for _, service := range append([]string{contract.Normalize, contract.DefinitionContract}, extra...) {
+		binding, err := host.ServiceInstance(ctx, graph, service)
+		if err != nil {
+			return rsi.Package{}, err
+		}
+		if binding.InstanceID != view.InstanceID || binding.PackageDigest != view.PackageDigest {
+			return rsi.Package{}, rsi.ErrInvalid
+		}
+	}
+	return host.Catalog.Load(view.PackageDigest)
+}
+
 func readUIAsset(catalog rsi.Catalog, pkg rsi.Package, resource contract.ViewResource, name string) ([]byte, error) {
 	if resource.Name != name {
 		return nil, rsi.ErrInvalid

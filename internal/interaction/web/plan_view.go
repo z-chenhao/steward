@@ -2,16 +2,12 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
-	htmlnode "golang.org/x/net/html"
 )
 
 type planViewReader interface {
@@ -49,39 +45,14 @@ func renderReadonlyView(w http.ResponseWriter, r *http.Request, view ui.PlanView
 		fail(w, 503)
 		return
 	}
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		fail(w, 500)
+	nonce, ok := sandboxFrame(w, frameStyles+frameNoImage)
+	if !ok {
 		return
 	}
-	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; font-src data:; img-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()")
-	w.Header().Set("Origin-Agent-Cluster", "?1")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		root, _ := htmlnode.Parse(strings.NewReader(markup))
-		var parts []string
-		var text func(*htmlnode.Node)
-		text = func(n *htmlnode.Node) {
-			if n.Type == htmlnode.TextNode && strings.TrimSpace(n.Data) != "" {
-				parts = append(parts, n.Data)
-			}
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				text(c)
-			}
-		}
-		if root != nil {
-			text(root)
-		}
-		_, _ = fmt.Fprint(w, strings.Join(parts, "\n"))
+	if serveFrameText(w, r, markup, false) {
 		return
 	}
-	theme := "light"
-	if r.URL.Query().Get("theme") == "dark" {
-		theme = "dark"
-	}
+	theme := frameTheme(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	bodyAttribute := ""
 	if inert {

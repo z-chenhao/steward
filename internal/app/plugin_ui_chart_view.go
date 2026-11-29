@@ -18,20 +18,8 @@ func (a *App) WebChartView(ctx context.Context, ref string) (ui.ChartView, error
 		return ui.ChartView{}, err
 	}
 	host := a.Plugins()
-	binding, err := host.ServiceInstance(ctx, graph, contract.ChartViews)
+	_, err = frozenComponentPackage(ctx, host, graph, contract.ChartViews)
 	if err != nil {
-		return ui.ChartView{}, err
-	}
-	for _, service := range []string{contract.Normalize, contract.DefinitionContract} {
-		original, e := host.ServiceInstance(ctx, graph, service)
-		if e != nil {
-			return ui.ChartView{}, e
-		}
-		if original.InstanceID != binding.InstanceID || original.PackageDigest != binding.PackageDigest {
-			return ui.ChartView{}, rsi.ErrInvalid
-		}
-	}
-	if _, err = host.Catalog.Load(binding.PackageDigest); err != nil {
 		return ui.ChartView{}, err
 	}
 	current, currentFacts, currentGraph, err := a.store.WebChartViewSource(ctx, ref)

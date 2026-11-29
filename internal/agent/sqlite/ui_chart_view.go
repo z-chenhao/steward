@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/plugin/intelligentui/contract"
@@ -64,36 +63,24 @@ func validChartViews(document string, result contract.ChartViewsResult) error {
 }
 
 func (s *Store) WebChartViewSource(ctx context.Context, ref string) (contract.ChartView, ui.Component, string, error) {
-	base, index, ok := strings.Cut(ref, "#")
-	i, err := strconv.Atoi(index)
-	if !ok || err != nil || i < 0 || strconv.Itoa(i) != index || len(ref) > 256 {
-		return contract.ChartView{}, ui.Component{}, "", agent.ErrNotFound
-	}
-	var document, receipt, raw, graph string
-	var managed bool
-	err = s.db.QueryRowContext(ctx, `SELECT `+uiStoredColumns+`,p.result_json,p.graph_revision FROM ui_widget w JOIN ui_chart_view_snapshot p USING(invocation_id) JOIN run r USING(run_id) JOIN rsi_run b USING(run_id) JOIN tool_invocation t USING(invocation_id) JOIN conversation_intent c ON c.message_id=w.message_id WHERE w.ui_ref=? AND r.kind='main' AND r.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND t.status='succeeded' AND p.graph_revision=b.graph_revision AND EXISTS(SELECT 1 FROM json_each(b.managed_services_json) WHERE value=?)`, base, contract.ChartViews).Scan(&document, &managed, &receipt, &raw, &graph)
+	snapshot, err := s.loadComponentViewSnapshot(ctx, ref, "chart", contract.ChartViews)
 	if err != nil {
-		return contract.ChartView{}, ui.Component{}, "", agent.ErrNotFound
-	}
-	// Retain the existing accepted-normalizer/privacy boundary. Forget clears
-	// that receipt; a retained view must not make revoked UI visible again.
-	if _, _, err = storedUI(document, managed, receipt); err != nil {
-		return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
+		return contract.ChartView{}, ui.Component{}, "", err
 	}
 	var result contract.ChartViewsResult
-	if err = rsiplugin.DecodeResult(json.RawMessage(raw), &result); err != nil {
+	if err = rsiplugin.DecodeResult([]byte(snapshot.result), &result); err != nil {
 		return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
 	}
-	if err = validChartViews(document, result); err != nil {
+	if err = validChartViews(snapshot.document, result); err != nil {
 		return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
 	}
 	for _, view := range result.Views {
-		if view.Component == i {
-			w, err := managedUIDocument(document)
+		if view.Component == snapshot.index {
+			w, err := managedUIDocument(snapshot.document)
 			if err != nil {
 				return contract.ChartView{}, ui.Component{}, "", agent.ErrStorage
 			}
-			return view, w.Components[i], graph, nil
+			return view, w.Components[snapshot.index], snapshot.graph, nil
 		}
 	}
 	return contract.ChartView{}, ui.Component{}, "", agent.ErrNotFound

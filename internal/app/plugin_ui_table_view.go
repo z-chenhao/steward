@@ -18,20 +18,7 @@ func (a *App) WebTableView(ctx context.Context, ref string) (ui.TableView, error
 		return ui.TableView{}, err
 	}
 	host := a.Plugins()
-	binding, err := host.ServiceInstance(ctx, graph, contract.TableViews)
-	if err != nil {
-		return ui.TableView{}, err
-	}
-	for _, service := range []string{contract.Normalize, contract.DefinitionContract} {
-		original, err := host.ServiceInstance(ctx, graph, service)
-		if err != nil {
-			return ui.TableView{}, err
-		}
-		if original.InstanceID != binding.InstanceID || original.PackageDigest != binding.PackageDigest {
-			return ui.TableView{}, rsi.ErrInvalid
-		}
-	}
-	pkg, err := host.Catalog.Load(binding.PackageDigest)
+	pkg, err := frozenComponentPackage(ctx, host, graph, contract.TableViews)
 	if err != nil {
 		return ui.TableView{}, err
 	}
