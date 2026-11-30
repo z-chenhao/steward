@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -141,6 +142,64 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 	}
 	if authorized != 2 || finished != 2 {
 		t.Fatalf("repeated tick duplicated effect: authorized %d, completed %d", authorized, finished)
+	}
+}
+
+func TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick(t *testing.T) {
+	requireSandbox(t)
+	ctx := context.Background()
+	f := newFixture(t)
+	m := manifest()
+	original := install(t, f, m)
+	if err := f.host.Store.Retire(ctx, original.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := f.host.Store.AuthorizeReclaim(ctx, original.Digest); err != nil || !pending {
+		t.Fatalf("authorize interrupted reclamation: %t, %v", pending, err)
+	}
+	path := f.host.Catalog.Path(original.Digest)
+	trash := filepath.Join(f.host.Catalog.Root, ".reclaim-"+filepath.Base(path))
+	if err := os.Rename(path, trash); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cold, err := agentsqlite.Open(ctx, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cold.Close()
+	f.host.Store = cold.Plugins()
+	reinstalled := install(t, f, m)
+	if reinstalled.Digest != original.Digest {
+		t.Fatalf("reinstall changed the original digest: %s", reinstalled.Digest)
+	}
+	if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trash); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reclaim trash survives reinstall and first worker tick: %v", err)
+	}
+	graph(t, f, reinstalled, "-reinstalled")
+
+	install(t, f, m)
+	if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+		t.Fatal(err)
+	}
+	history, err := f.host.Store.Audit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, record := range history {
+		if record.Reference == original.Digest {
+			actions = append(actions, record.Kind)
+		}
+	}
+	want := []string{"package.reinstalled", "package.reclaim-reconciled", "package.reclaim-authorized", "package.retired", "package.installed"}
+	if !slices.Equal(actions, want) {
+		t.Fatalf("package audit after reinstall and retry: %v", actions)
 	}
 }
 

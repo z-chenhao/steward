@@ -38,6 +38,7 @@
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
 | 回收已退役包字节 | 拒绝回收已有准备图或历史 Run 的快照，只移除无图引用的包字节，同摘要可重新安装 | `TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity` |
 | 后台自动回收 | 插件任务处理无人引用的退役包，读取中断的改名后状态，冷启继续清理。两次任务只留一份完成审计 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
+| 中断回收后重装 | 冷启重装后首次后台任务清理状态收敛，原摘要的包可正常准备图，重试只保留一份收尾和重装审计 | `TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick` |
 | 候选进程配额 | 有候选占用配额时，第二个准备请求按时限退出，冻结 Run 仍可调用 | `TestVerificationQuotaDoesNotHoldLiveDispatch` |
 | 本地预授权试验 | 隔离生成配置与配方并封存实际候选，使用真实 SDK 提案。独立用例和切换后的新 Run 都读取生成字节。拒绝错误包、越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用只接纳一次 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
 | 验证环境绑定 | 不同 Host 内容的证据不可用于激活，失败不改变活动组合 | `TestActivationRejectsEvidenceFromDifferentHost` |

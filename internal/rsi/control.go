@@ -151,10 +151,19 @@ func (h Host) Install(ctx context.Context, source string) (Package, error) {
 	}
 	defer lock.Close()
 	p, err := h.Catalog.Install(ctx, source)
-	if err == nil {
-		err = h.Store.Install(ctx, p)
+	if err != nil {
+		return p, err
 	}
-	return p, err
+	// A resumed install can publish canonical bytes while the old reclaim
+	// directory still exists. Remove it before clearing the worker's retirement row.
+	if err := os.RemoveAll(h.Catalog.reclaimPath(p.Digest)); err != nil {
+		return p, err
+	}
+	return p, h.Store.Install(ctx, p)
+}
+
+func (c Catalog) reclaimPath(digest string) string {
+	return filepath.Join(c.Root, ".reclaim-"+filepath.Base(c.Path(digest)))
 }
 
 // Reclaim removes only an unreferenced retired package's sealed bytes. The
@@ -173,7 +182,7 @@ func (h Host) Reclaim(ctx context.Context, digest string) error {
 		return err
 	}
 	path := h.Catalog.Path(digest)
-	trash := filepath.Join(h.Catalog.Root, ".reclaim-"+filepath.Base(path))
+	trash := h.Catalog.reclaimPath(digest)
 	if err := os.RemoveAll(trash); err != nil {
 		return err
 	}

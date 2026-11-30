@@ -50,6 +50,7 @@ func readControlRecord[T any](row *sql.Row) (T, error) {
 	return record, err
 }
 
+// Install records the canonical package after Host has reconciled reclaim staging.
 func (s *Store) Install(ctx context.Context, p rsi.Package) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var digest string
@@ -58,15 +59,23 @@ func (s *Store) Install(ctx context.Context, p rsi.Package) error {
 			if digest != p.Digest {
 				return rsi.ErrConflict
 			}
-			res, e := tx.ExecContext(ctx, `DELETE FROM rsi_retired WHERE digest=?`, p.Digest)
-			if e != nil {
-				return e
-			}
-			n, _ := res.RowsAffected()
-			if n == 0 {
+			var phase string
+			err = tx.QueryRowContext(ctx, `SELECT `+reclaimPhase+` FROM rsi_retired r WHERE digest=?`, digest).Scan(&phase)
+			if err == sql.ErrNoRows {
 				return nil
 			}
-			return audit(ctx, tx, "package.reinstalled", p.Digest, struct{}{})
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM rsi_retired WHERE digest=?`, digest); err != nil {
+				return err
+			}
+			if phase == "package.reclaim-authorized" {
+				if err = audit(ctx, tx, "package.reclaim-reconciled", digest, struct{}{}); err != nil {
+					return err
+				}
+			}
+			return audit(ctx, tx, "package.reinstalled", digest, struct{}{})
 		}
 		if err != sql.ErrNoRows {
 			return err
