@@ -61,7 +61,7 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 The Experience Reviewer is a trusted local control workflow. Ordinary Main and
 Worker Skill capabilities remain list/view. `skill manage` reads a JSON operation:
-`propose`, `verify`, `promote`, `reject`, `retire` or `list`. A proposal includes
+`propose`, `start_verification`, `verify`, `promote`, `reject`, `retire`, `view` or `list`. A proposal includes
 `name`, `description`, a short reusable `procedure`, `reason` (`correction`,
 `recovered_failure`, `success`) and accessible `source_refs`.
 
