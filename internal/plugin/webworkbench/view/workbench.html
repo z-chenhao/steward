@@ -224,7 +224,7 @@
 <input type="hidden" name="scope" value="{{.Scope}}">
 <input type="hidden" name="version" value="{{.Version}}">
 {{if .CanStart}}<label for="github-rule-event">{{tr "Observe when"}}</label>
-<select id="github-rule-event" name="event"><option value="review_comment">{{tr "github_review_comment"}}</option>{{if .IssueComments}}<option value="issue_comment">{{tr "github_issue_comment"}}</option>{{end}}<option value="review">{{tr "github_review"}}</option><option value="check_run">{{tr "github_check_run"}}</option><option value="failed_check">{{tr "github_failed_check"}}</option></select>
+<select id="github-rule-event" name="event"><option value="review_comment">{{tr "github_review_comment"}}</option>{{if .IssueComments}}<option value="issue_comment">{{tr "github_issue_comment"}}</option>{{end}}<option value="review">{{tr "github_review"}}</option><option value="check_run">{{tr "github_check_run"}}</option><option value="failed_check">{{tr "github_failed_check"}}</option><option value="pr_merged">{{tr "github_pr_merged"}}</option></select>
 <p class="field-help">{{tr "Observation records matches. Your task will wait for instructions."}}</p>
 <button type="submit" name="action" value="observe">{{tr "Start observing"}}</button>
 {{else}}

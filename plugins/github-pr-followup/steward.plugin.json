@@ -1,7 +1,7 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.github-pr-followup",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "feature_ids": [
     "F-042",
     "F-045"
@@ -28,7 +28,8 @@
                     "review_comment",
                     "review",
                     "check_run",
-                    "issue_comment"
+                    "issue_comment",
+                    "pr_merged"
                   ]
                 },
                 "number": {
@@ -58,6 +59,9 @@
           },
           "include_issue_comments": {
             "type": "boolean"
+          },
+          "include_pr_merge": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -80,7 +84,8 @@
                       "review_comment",
                       "review",
                       "check_run",
-                      "issue_comment"
+                      "issue_comment",
+                      "pr_merged"
                     ]
                   },
                   "number": {

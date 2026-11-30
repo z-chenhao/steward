@@ -260,12 +260,12 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		policy.Cases = append(policy.Cases, cases...)
 	}
 	if d.WebWorkbench != "" {
-		cases, err := webWorkbenchCases()
+		ownerCase, err := WebWorkbenchCase(selected["web-workbench"].Manifest.Version)
 		if err != nil {
 			return err
 		}
 		policy.AllowedContracts = append(policy.AllowedContracts, webworkbench.Service)
-		policy.Cases = append(policy.Cases, cases...)
+		policy.Cases = append(policy.Cases, ownerCase)
 	}
 	if d.ReferencePricing != "" {
 		cases, err := referencePricingCases()

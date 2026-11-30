@@ -69,7 +69,11 @@ steward -config /absolute/config.yaml github decisions
 
 在 Web 打开已有任务的配置，找到「GitHub PR 规则」，选择已配置的 PR 和事件后点「开始观察」。来源需要先成功完成一次检查。用「刷新观察记录」查看本代最近五条事件及匹配依据；观察本身不会接续任务。「启用自动接续」仅对之后的新匹配有效。「停止规则」停止这个任务的接续，监听中断期间也可操作。监听恢复后继续接收观察，已停止的规则需由所有者重新设置。每次提交同时校验当前工作台、任务 epoch 和规则版本，过期页面须刷新。
 
-`event_kind` 可选 `review_comment`（行内评论）、`review`（已提交评审）或 `check_run`（当前 PR head 的已完成 CI 检查，含成功或失败）。每页最多 50 条，下一页用 `github decisions BEFORE_SEQUENCE` 传上一页最末的 `observation_sequence`。记录展示匹配依据、原事件标识和当时的 Task，不重复保存评论正文。历史记录仅供查阅，不能拿来接单。
+`event_kind` 可选 `review_comment`（行内评论）、`review`（已提交评审）、`pr_merged`（PR 合并）或 `check_run`（当前 PR head 的已完成 CI 检查，含成功或失败）。每页最多 50 条，下一页用 `github decisions BEFORE_SEQUENCE` 传上一页最末的 `observation_sequence`。记录展示匹配依据、原事件标识和当时的 Task，不重复保存评论正文。历史记录仅供查阅，不能拿来接单。
+
+要在合并后接续工作，在 Task 配置把「观察条件」选为「PR 已合并」。在 PR 合并前点「启用自动接续」，或通过 CLI 用 `{"mode":"automatic","event_kind":"pr_merged"}` 随任务引用、当前代次和绑定版本保存。观察模式仅记录当前规则开始后的匹配。启用后只接纳严格晚于新规则开始时间的合并，因此已经合并的 PR 和观察过的合并都不会补跑。关闭但未合并的 PR 不触发接续。
+
+合并规则使用 GitHub 提供的合并时间，精度到秒。和规则开始处于同一秒的合并不接续。接续仍指向原 Task，沿用原审批和交付。
 
 只观察 CI 失败时，将绑定设置为 `"event_kind":"check_run","check_conclusion":"failure"`。省略 `check_conclusion` 仍匹配所有已完成检查。带筛选的决策显示当时的预期和实际结论，以及匹配或不匹配的理由。非规范结论显示为 `unknown`，无法触发失败规则。
 

@@ -6,6 +6,7 @@ const PluginID = "steward.github-pr-followup"
 const Contract = "steward.github-pr-followup/1"
 const InputID = "source-eligibility"
 const ReportTaskAction = "task_action"
+const PRMerged = "pr_merged"
 
 type Page struct {
 	Kind   string `json:"kind"`
@@ -14,6 +15,7 @@ type Page struct {
 }
 type Request struct {
 	IncludeIssueComments bool   `json:"include_issue_comments,omitempty"`
+	IncludePRMerge       bool   `json:"include_pr_merge,omitempty"`
 	History              []Page `json:"history"`
 	PollSeconds          int    `json:"poll_seconds"`
 }

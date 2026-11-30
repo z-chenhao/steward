@@ -95,6 +95,7 @@ type Batch struct {
 	Events          []Observation
 	bytes           int
 	IntervalSeconds int `json:"-"`
+	merge           *sourceRow
 }
 
 func (b *Batch) add(e Observation) error {
@@ -123,6 +124,7 @@ type Ticket struct {
 	Epoch                int64
 	BindingGeneration    int64
 	IncludeIssueComments bool
+	PRMergeAfter         int64
 	Managed              bool
 	GraphRevision        string
 }

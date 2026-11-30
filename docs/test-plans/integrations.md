@@ -16,6 +16,10 @@
 | [F-025](../features/integrations.md#f-025) | 在明确服务上完成真实读取/授权动作/失效恢复；无凭据泄漏，审批及 unknown 语义保持一致。 | 必须通过目标入口补齐闭环；不能只直接调用底层方法 |
 | [F-042](../features/integrations.md#f-042) | 受控来源重复/乱序、补读、重启、撤权、自身回流、stop/Forget fencing 与真实故障状态；完整扫描后才提交事件和成功边界。 | 已验证监听、原 Task 接续与飞书协议 peer。真实账户权限、平台历史和飞书展示需 Live |
 
+### PR 合并规则
+
+参照 [GitHub 确切 PR 的合并事实](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request)。在真实托管插件和受控 HTTP 服务上绑定一个已有 Task。用合并、关闭未合并、规则启用前合并、重复读取、跨 PR 链接和扫描中撤销分别验证。观察只产生可定位证据，自动接续只追加一次原 Task。所属用例为 `TestGitHubPRMergeNeedsCurrentRuleAndContinuesOriginalTaskOnce`。默认工作台的 HTTP 验收包含选择合并条件并保存给原 Task，真实 GitHub 帐号另验。
+
 ## 个人 Connector 验收计划
 
 本节覆盖已有 Web Access 及其搜索适配器、MCP／外部连接的产品接入边界。其他服务形成可操作场景后再扩展验收。

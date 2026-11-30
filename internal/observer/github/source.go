@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
 )
 
 // Fixed scoped source IO and original identities are shared by both interpreters.
@@ -28,7 +30,7 @@ func (c Client) reader(ctx context.Context, cfg Config) (reader, error) {
 	r.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return r, nil
 }
-func (r reader) identity(ctx context.Context, cfg Config) (Batch, int64, error) {
+func (r reader) identity(ctx context.Context, cfg Config, includeMerge bool) (Batch, int64, error) {
 	var user struct {
 		ID    int64  `json:"id"`
 		Login string `json:"login"`
@@ -40,8 +42,13 @@ func (r reader) identity(ctx context.Context, cfg Config) (Batch, int64, error) 
 		return Batch{}, 0, &Failure{"INVALID_RESPONSE"}
 	}
 	var pr struct {
-		Number int64 `json:"number"`
-		Head   struct {
+		Number   int64      `json:"number"`
+		ID       int64      `json:"id"`
+		URL      string     `json:"html_url"`
+		State    string     `json:"state"`
+		Merged   *bool      `json:"merged"`
+		MergedAt *time.Time `json:"merged_at"`
+		Head     struct {
 			SHA string `json:"sha"`
 		} `json:"head"`
 		Base struct {
@@ -57,7 +64,22 @@ func (r reader) identity(ctx context.Context, cfg Config) (Batch, int64, error) 
 	if pr.Number != cfg.PullNumber || pr.Base.Repo.ID <= 0 || !strings.EqualFold(pr.Base.Repo.FullName, cfg.Repository) || !ValidHeadSHA(pr.Head.SHA) {
 		return Batch{}, 0, &Failure{"INVALID_RESPONSE"}
 	}
-	return Batch{RepositoryID: pr.Base.Repo.ID, HeadSHA: pr.Head.SHA}, user.ID, nil
+	batch := Batch{RepositoryID: pr.Base.Repo.ID, HeadSHA: pr.Head.SHA}
+	if includeMerge {
+		if pr.Merged == nil || pr.ID <= 0 || !sourceURL(pr.URL, cfg) || *pr.Merged != (pr.MergedAt != nil) {
+			return Batch{}, 0, &Failure{"INVALID_RESPONSE"}
+		}
+		if *pr.Merged {
+			if pr.State != "closed" || pr.MergedAt.IsZero() {
+				return Batch{}, 0, &Failure{"INVALID_RESPONSE"}
+			}
+			batch.merge = &sourceRow{
+				observation: Observation{Kind: contract.PRMerged, SourceID: pr.ID, URL: pr.URL, State: "merged", UpdatedAt: pr.MergedAt.UTC()},
+				eligible:    true, timeValid: true, identityValid: true,
+			}
+		}
+	}
+	return batch, user.ID, nil
 }
 
 type sourceRow struct {
@@ -81,6 +103,10 @@ func (row sourceRow) project(limit int, suffix string) (Observation, error) {
 	e := row.observation
 	e.Body = identityBodyV1(row.body)
 	e.identify(row.body)
+	if e.Kind == contract.PRMerged {
+		// A PR merges once. Refreshed metadata is still evidence of the same merge.
+		e.Key = fmt.Sprintf("%s:%d", e.Kind, e.SourceID)
+	}
 	e.Body = Preview(row.body, limit, suffix)
 	return e, nil
 }

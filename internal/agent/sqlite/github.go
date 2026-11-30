@@ -26,13 +26,21 @@ func githubStorageError(err error) error {
 	return &agent.OperationError{Operation: "GitHub observation", Category: agent.ErrStorage, Cause: err}
 }
 
-// Reading PR conversation comments requires the exact live rule that opted in.
-const githubIssueCommentRule = `EXISTS(SELECT 1 FROM github_task_binding b JOIN task t USING(task_id)
- WHERE b.scope=w.scope AND b.generation=? AND b.enabled=1 AND b.rule_event_kind='issue_comment'
+// Optional sources require the exact live rule that opted in.
+const githubOptionalRule = `FROM github_task_binding b JOIN task t USING(task_id) JOIN github_watch w USING(scope)
+ WHERE w.scope=? AND b.generation=? AND b.enabled=1 AND b.rule_event_kind IN ('issue_comment','pr_merged')
  AND b.privacy_epoch=w.intent_privacy_epoch AND b.task_epoch=t.task_epoch
  AND t.status IN ('active','completed') AND t.explicit_end_epoch<t.task_epoch
  AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND t.conversation_id=t.agent_id
- AND t.created_at>coalesce((SELECT updated_at FROM memory_privacy WHERE agent_id=t.agent_id),0))`
+ AND t.created_at>coalesce((SELECT updated_at FROM memory_privacy WHERE agent_id=t.agent_id),0)`
+
+func githubOptionalSource(ctx context.Context, tx *sql.Tx, scope string, generation int64) (kind string, mergeAfter int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT b.rule_event_kind, CASE WHEN b.rule_event_kind='pr_merged' THEN b.rule_started_at ELSE 0 END `+githubOptionalRule, scope, generation).Scan(&kind, &mergeAfter)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return
+}
 
 func (s *Store) BeginGitHubPoll(ctx context.Context, cfg github.Config) (ticket github.Ticket, err error) {
 	if err = cfg.Validate(); err != nil {
@@ -56,9 +64,12 @@ func (s *Store) BeginGitHubPoll(ctx context.Context, cfg github.Config) (ticket 
 			return e
 		}
 		if ticket.Managed {
-			if e = tx.QueryRowContext(ctx, `SELECT `+githubIssueCommentRule+` FROM github_watch w WHERE w.scope=?`, ticket.BindingGeneration, cfg.Scope()).Scan(&ticket.IncludeIssueComments); e != nil {
+			kind, mergeAfter, e := githubOptionalSource(ctx, tx, cfg.Scope(), ticket.BindingGeneration)
+			if e != nil {
 				return e
 			}
+			ticket.IncludeIssueComments = kind == "issue_comment"
+			ticket.PRMergeAfter = mergeAfter
 			if e = tx.QueryRowContext(ctx, `SELECT coalesce(active_graph,'') FROM rsi_control WHERE singleton=1`).Scan(&ticket.GraphRevision); e != nil {
 				return e
 			}
@@ -83,12 +94,12 @@ func (s *Store) FinishGitHubPoll(ctx context.Context, cfg github.Config, ticket 
 		if !valid {
 			return github.ErrStopped
 		}
-		if ticket.IncludeIssueComments {
-			var allowed bool
-			if e := tx.QueryRowContext(ctx, `SELECT `+githubIssueCommentRule+` FROM github_watch w WHERE w.scope=?`, ticket.BindingGeneration, cfg.Scope()).Scan(&allowed); e != nil {
+		if ticket.IncludeIssueComments || ticket.PRMergeAfter > 0 {
+			kind, mergeAfter, e := githubOptionalSource(ctx, tx, cfg.Scope(), ticket.BindingGeneration)
+			if e != nil {
 				return e
 			}
-			if !allowed {
+			if (kind == "issue_comment") != ticket.IncludeIssueComments || mergeAfter != ticket.PRMergeAfter {
 				return github.ErrStopped
 			}
 		}
@@ -139,6 +150,14 @@ func (s *Store) FinishGitHubPoll(ctx context.Context, cfg github.Config, ticket 
 		for _, observation := range batch.Events {
 			if observation.Kind == "issue_comment" && !(ticket.Managed && ticket.IncludeIssueComments) {
 				return &github.Failure{Code: "INVALID_METHOD"}
+			}
+			if observation.Kind == contract.PRMerged {
+				if !ticket.Managed || ticket.PRMergeAfter <= 0 {
+					return &github.Failure{Code: "INVALID_METHOD"}
+				}
+				if observation.UpdatedAt.UnixMicro() <= ticket.PRMergeAfter {
+					continue
+				}
 			}
 			var method any
 			if ticket.Managed {

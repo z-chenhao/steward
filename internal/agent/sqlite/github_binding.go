@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/observer/github"
+	"github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
@@ -124,6 +125,15 @@ func (s *Store) BindGitHubTaskIn(ctx context.Context, cfg github.Config, watches
 		if err != nil {
 			return err
 		}
+		if q.EventKind == contract.PRMerged {
+			managed, err := managedService(ctx, tx, contract.Contract)
+			if err != nil {
+				return err
+			}
+			if !managed {
+				return &github.Failure{Code: "METHOD_UNAVAILABLE"}
+			}
+		}
 		// cfg is trusted owner composition. Reconcile other scopes only after
 		// the requested binding passes its checks, in the same commit.
 		if err = revokeOtherGitHubScopes(ctx, tx, configured.encoded); err != nil {
@@ -134,9 +144,9 @@ func (s *Store) BindGitHubTaskIn(ctx context.Context, cfg github.Config, watches
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO github_task_binding(scope,task_id,task_epoch,privacy_epoch,enabled,generation,last_sequence,version,rule_mode,rule_event_kind,rule_check_conclusion)
- VALUES(?,?,?,`+githubEpoch+`,1,1,(SELECT coalesce(max(sequence),0) FROM github_observation WHERE scope=?),1,?,?,?)
- ON CONFLICT(scope) DO UPDATE SET task_id=excluded.task_id,task_epoch=excluded.task_epoch,privacy_epoch=excluded.privacy_epoch,enabled=1,generation=github_task_binding.generation+1,last_sequence=excluded.last_sequence,version=github_task_binding.version+1,rule_mode=excluded.rule_mode,rule_event_kind=excluded.rule_event_kind,rule_check_conclusion=excluded.rule_check_conclusion`, cfg.Scope(), id, q.TaskEpoch, cfg.Scope(), mode, q.EventKind, q.CheckConclusion)
+		_, err = tx.ExecContext(ctx, `INSERT INTO github_task_binding(scope,task_id,task_epoch,privacy_epoch,enabled,generation,last_sequence,version,rule_mode,rule_event_kind,rule_check_conclusion,rule_started_at)
+ VALUES(?,?,?,`+githubEpoch+`,1,1,(SELECT coalesce(max(sequence),0) FROM github_observation WHERE scope=?),1,?,?,?,?)
+ ON CONFLICT(scope) DO UPDATE SET task_id=excluded.task_id,task_epoch=excluded.task_epoch,privacy_epoch=excluded.privacy_epoch,enabled=1,generation=github_task_binding.generation+1,last_sequence=excluded.last_sequence,version=github_task_binding.version+1,rule_mode=excluded.rule_mode,rule_event_kind=excluded.rule_event_kind,rule_check_conclusion=excluded.rule_check_conclusion,rule_started_at=excluded.rule_started_at`, cfg.Scope(), id, q.TaskEpoch, cfg.Scope(), mode, q.EventKind, q.CheckConclusion, time.Now().UnixMicro())
 		if err != nil {
 			return err
 		}
