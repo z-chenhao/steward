@@ -20,6 +20,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/webaccess"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
+	"github.com/z-chenhao/assistant/internal/tool/codemode"
 )
 
 func TestWebPluginFetchActualUpgradeOriginalRunRollbackAndSafeReplay(t *testing.T) {
@@ -391,17 +392,22 @@ func TestWebPluginSourceFormattingLargeSanitizedInputUsesOriginalDescriptor(t *t
 func TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade(t *testing.T) {
 	ctx := context.Background()
 	cfg := webaccess.Config{SourceOrder: []string{"exa"}}
-	s, r, a, p := childFixture(t, webaccess.Definitions(cfg)...)
+	s, r, a, p := childFixture(t, append(webaccess.Definitions(cfg), codemode.Definition())...)
 	profile := modelInput()
 	profile.ContextWindow = 262144
 	activateLoop(t, s, profile)
 	r.ConfigureWebAccess(cfg, nil)
-	h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
+	r.ConfigureJavaScript(realCodeRuntime(t))
+	h := installRuntimePackage(t, s, r, "web-access", webOwnerPolicy(5, 0), webVersionPackage(t, "1.0.2"))
 	first, err := h.Store.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := "Title: " + strings.Repeat("T", 3000) + "\nURL: https://example.com/\nText: " + strings.Repeat("x", 22000)
+	const chinese = "https://www.gov.cn/yaowen/liebiao/202312/content_6923312.htm"
+	const english = "https://www.rfc-editor.org/info/rfc9110/"
+	text := "Title: 中华人民共和国慈善法（2023年修正） " + strings.Repeat("T", 3000) + "\nURL: " + chinese + "\nText: "
+	text += strings.Repeat("慈", (19999-len(text))/3) + strings.Repeat("x", (19999-len(text))%3)
+	text += strings.Repeat("公益捐赠与慈善组织。", 140) + "\nTitle: HTTP Semantics\nURL: " + english + "\nText: English source excerpt."
 	sourceCalls := 0
 	client := &http.Client{Transport: webRoundTrip(func(request *http.Request) (*http.Response, error) {
 		if request.URL.String() != "https://mcp.exa.ai/mcp" || request.Header.Get("Authorization") != "" {
@@ -448,16 +454,20 @@ func TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade(t *testi
 		if req.Messages[len(req.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "source outcome observed"}, nil
 		}
-		return calls(webaccess.SearchName, `{"query":"public query"}`), nil
+		args, _ := json.Marshal(map[string]string{"source": `return await tools.builtin__web_search({query: "public query"});`})
+		return calls(codemode.ToolName, string(args)), nil
 	}
-	check := func(key string, want bool) {
+	queue := func(key string) string { return mustSubmit(t, a, key, "Read original Exa evidence").RunID }
+	check := func(id, expectedText string, titleLimit int) {
 		t.Helper()
-		id := mustSubmit(t, a, key, "Read original Exa evidence").RunID
 		before := sourceCalls
 		mustDrain(t, a)
 		var raw string
 		if err := s.db.QueryRow(`SELECT result_json FROM tool_invocation WHERE run_id=? AND tool_name=?`, id, webaccess.SearchName).Scan(&raw); err != nil {
 			t.Fatal(err)
+		}
+		if scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE run_id=? AND tool_name=? AND status='succeeded'`, id, codemode.ToolName) != 1 {
+			t.Fatal("search did not enter through the real Code Mode tool")
 		}
 		var result tool.Result
 		var value webaccess.ResearchEnvelope
@@ -468,9 +478,10 @@ func TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade(t *testi
 		if json.Unmarshal([]byte(readArtifact(t, s, toolRunScope(t, s, id), value.ResponseID)), &doc) != nil || len(doc.Queries) != 1 {
 			t.Fatal("source document absent")
 		}
-		if want {
-			if doc.Queries[0].Text != text || len(doc.Queries[0].Sources) != 1 || len(doc.Queries[0].Sources[0].Title) != 2048 {
-				t.Fatal("Exa remained cropped before plugin")
+		if titleLimit != 0 {
+			query := doc.Queries[0]
+			if len(value.Errors) != 0 || len(doc.Pages) != 0 || query.Text != expectedText || !utf8.ValidString(query.Text) || len(query.Sources) != 2 || len(query.Sources[0].Title) != titleLimit || query.Sources[0].URL != chinese || query.Sources[1].URL != english || query.RetrievedAt == "" || !query.Untrusted {
+				t.Fatalf("Exa lost eligible links or the bounded search excerpt: errors=%+v bytes=%d sources=%d", value.Errors, len(query.Text), len(query.Sources))
 			}
 		} else {
 			if len(value.Errors) != 1 || value.Errors[0].Code != "OUTPUT_LIMIT" || doc.Queries[0].Text != "" {
@@ -478,9 +489,13 @@ func TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade(t *testi
 			}
 		}
 	}
-	check("exa-original-format", false)
-	selectWebVersion(t, h, first.Revision, "1.15.0", 5, 0)
-	check("exa-larger-format", true)
+	check(queue("exa-original-format"), "", 0)
+	retained := queue("exa-original-queued")
+	current, _ := selectWebVersion(t, h, first.Revision, "1.0.3", 5, 0)
+	check(retained, "", 0)
+	check(queue("exa-capped-format"), text[:19999], 1024)
+	selectWebVersion(t, h, current, "1.15.0", 5, 0)
+	check(queue("exa-larger-format"), text, 2048)
 }
 
 func TestWebPluginSourceFormattingLateForgetBeforeSourceRelease(t *testing.T) {

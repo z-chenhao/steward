@@ -84,6 +84,17 @@ func TavilyExtractCase() rsi.Case {
 	}
 }
 
+func ExaLongSourceCase() rsi.Case {
+	const url = "https://www.gov.cn/"
+	text := strings.Repeat("慈", 6667) + "\nTitle: 来源\nURL: " + url
+	facts, _ := json.Marshal(webaccess.NormalizeRequest{Format: "exa", Text: text, Rows: []webaccess.SourceRow{{URL: url, Title: "来源"}}})
+	return rsi.Case{InstanceID: "web-access", Contract: webaccess.NormalizeContract,
+		Input:    json.RawMessage(`{"input_id":"facts"}`),
+		Inputs:   []rsi.InputData{{ID: "facts", Data: facts}},
+		Expected: json.RawMessage(`{"rows":[{"index":0,"title_bytes":6,"content_bytes":0}],"text_bytes":19998,"limit_bytes":20000,"error_code":""}`),
+	}
+}
+
 // WebExtract is trusted initial-composition input, not a candidate/SDK field.
 // Custom expectations come from the independently frozen original owner method
 // before a candidate package is installed. Default expectations are literal data.

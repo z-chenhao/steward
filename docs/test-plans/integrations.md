@@ -319,7 +319,9 @@ Apps 图标与目录：`TestAppLogosBundledForEverySuggestedApp` 检查每个推
 
 `TestWebPluginSourceFormattingActualHTTPUpgradeRawRowsAndRetainedRun` 经真实 SearXNG HTTP peer、原凭据和原 query 验证旧快照、标题 1024→2048、摘要 2048→4096、从原第 25 行反向选择与回退；不能以旧 Host 已裁剪字段伪造独立演进。`TestWebPluginRawSourceFactsKeepFullSanitizedRows` 对 SearXNG／Tavily 保留超过旧上限的字段／行，同时拒绝 credential URL 并在全字段中遮盖 raw／URL 编码凭据；原 legacy 格式仍保持旧软上限。
 
-`TestWebPluginSourceFormattingAcceptedBadPlanCannotReleaseOrReplay` 的已验证坏格式计划不能取得引用，原来源 unknown 后重放不发第二次 HTTP。`TestWebPluginSourceFormattingLargeSanitizedInputUsesOriginalDescriptor` 将原合法响应展开到超过 1 MiB 的已遮盖输入，证明分片／摘要输入没有收窄原能力。`TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade` 经过实际四步 MCP peer 保留原 query／numResults／无账户头，比较 20000 与 30000 文本预算，验证正文和标题原值；不是 Exa Live 验收。`TestWebPluginSourceFormattingLateForgetBeforeSourceRelease` 在格式计算后、返回来源前触发 Forget／隔离，无私密 Artifact／成功回执。
+`TestWebPluginSourceFormattingAcceptedBadPlanCannotReleaseOrReplay` 的已验证坏格式计划不能取得引用，原来源 unknown 后重放不发第二次 HTTP。`TestWebPluginSourceFormattingLargeSanitizedInputUsesOriginalDescriptor` 验证超过 1 MiB 的已经遮盖输入仍可分片读取。`TestWebPluginSourceFormattingLateForgetBeforeSourceRelease` 在格式计算后、返回来源前触发 Forget／隔离，检查私密 Artifact 与终态。
+
+`TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade` 经 Main Code Mode 和四步受控 MCP，验证超展示上限的中英文结果仍保留原链接，包括摘录截断处之后的链接。校验原查询、数量、无账户头、UTF-8 边界、来源时间和未转换成正文页面。1.0.2 排队 Run 保留原 `OUTPUT_LIMIT`，1.0.3 截取摘录，独立 30,000 字节策略仍可对相同来源给出更长的摘录。生产默认 Owner 另验证相同的边界。
 
 以上根均进入 `make test-web-access` 必需 race；新增 Forget 根也进入 memory race 可达性检查。网页／媒体解析、完整 Child／原资源与最终默认分发仍需继续迁移和最终完整门禁，不把当前定向证明计为全功能完成。
 

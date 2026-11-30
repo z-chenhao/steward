@@ -209,6 +209,9 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 			policy.AllowedContracts = append(policy.AllowedContracts, webaccess.TavilyExtractContract)
 			policy.Cases = append(policy.Cases, TavilyExtractCase())
 		}
+		if selected["web-access"].Manifest.Version == "1.0.3" {
+			policy.Cases = append(policy.Cases, ExaLongSourceCase())
+		}
 		cases, err := webExtractCases(web[0])
 		if err != nil {
 			return err

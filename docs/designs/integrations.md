@@ -491,6 +491,8 @@ flowchart LR
 
 Host 只核对行位置／字段前缀／UTF‑8 和固定 V1 记录编码，不再硬编码新 Run 的 1024 标题上限或 20 行排名。实际独立包能把标题改到 2048、摘要改到 4096、从原第 25 行反向选择，并把 Exa 20000→30000 文本预算换版；旧快照继续原值。格式包崩溃、缺失、超时或输出非法不伪装成供应商失败／换源；已经调用原来源后不能接纳的结果进入原 never Tool unknown，不能重发来源。纯格式计算不生成 rsi_call。
 
+Web Access 1.0.3 的 Exa 格式化按原位置选取来源，再对搜索摘录执行 20,000 字节的 UTF-8 截断。长度上限只作用于摘录，处于截断点后的已解析链接仍可按原查询范围引用。首次默认激活用独立 Owner 用例验证原链接和截断位置。256 KiB 原 HTTP 输入上限、原地址校验及历史 `OUTPUT_LIMIT` 回执仍适用于各自原路径。服务契约和 Tool 输入保持原有字段。
+
 旧显示配方集中保留在 `search_legacy.go:LegacyFormatSourceV2`；旧 fetch 预览集中保留在 `fetch_legacy.go`。消费者是缺少相应冻结契约的旧 Run、明确未打包载体及已有十九包选择的具名历史边界；清点无依赖后才能删除。原 connector Search／searchhttp.Do 显示接口和共用内联软裁剪已删除，当前受管路径没有第二套默认规范化。
 
 第六个私有服务 `steward.web-html/1` 将简单 HTML 的子树选择、空白规范化、实体解析和标题配方放入 Web Access 隔离包。真实消费者是 `web_fetch` 和未配置 Node 提取器的正文 HTML 路径；后者不是替换已经配置的 Readability／PDF 提取器。Host 以调用级 `WithHTMLParser` 绑定原 Run 的图，只传原页面字节，不传 URL、配置、凭据或路径。原 2 MiB fetch／8 MiB content 输入以原始 descriptor 传送；独立进程通过具名 `steward.web-html-output/1` 返回派生标题／正文，普通返回值仅含摘要与长度。底座只接纳有限 UTF‑8 字节、同次输出摘要／长度和当前权限，不在 Host 再执行一份 DOM 业务算法；结果仍为不可信网页派生内容，摘要一致性不证明提取语义正确，候选须由独立 owner 行为验证裁定。
