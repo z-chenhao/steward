@@ -210,6 +210,8 @@ web_access:
 
 **明确缺口**：独立 OpenAI API Key／私有订阅端点、其他搜索供应商、登录网页／浏览器升级、GitHub clone、YouTube／本机视频和交互摘要编辑器仍待实现。GitHub 服务闭环仍归 F-047。普通公开网页可尝试本地提取，完整仓库需单独读取。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝。
 
+真实公开内容验收覆盖 `web_fetch` 的 HTTPS 公网 IP 和 Go 文档 HTML。网络使用 fake-IP 时，可用另行抓取的公开 HTML 验证同一 Tool 的托管解析、原 URL、取回元数据和完整 Artifact。该方法单独记录主机名直连的安全拒绝。[公开页面验收](../test-plans/integrations.md#f-069-公开页面验收)
+
 ## 暂缓的外围能力
 
 以下条目保留原需求 ID 供追溯。重新纳入产品前，按确切用户工作、账户归属和授权范围重新定义验收。

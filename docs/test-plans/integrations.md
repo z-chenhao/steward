@@ -61,6 +61,17 @@ STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/agent/sqlite -run '^TestLiveWebAcce
 
 第一条检查固定匿名 MCP 协议。第二条通过冻结的真实工具查询 RFC 9110 和《中华人民共和国民法典》，每条查询最多三个来源。校验单次 Exa 选路、取回时间和原站域名，另以浏览器或 HTTP 打开所记录的原站 URL。中国人大网旧链接可能只提供 HTTP。两个案例不代表通用排序、时效、完整正文和免费额度保证。
 
+### F-069 公开页面验收
+
+```sh
+mkdir -p evidence/web-public
+curl -fLsS --max-time 20 https://go.dev/doc/ -o evidence/web-public/go-doc.html
+STEWARD_WEB_ACCESS_LIVE=1 STEWARD_WEB_ACCESS_PAGE_CAPTURE="$PWD/evidence/web-public/go-doc.html" go test ./internal/agent/sqlite -run '^TestLiveWebAccessManagedPublicPage$' -v -count=1
+orca tab create --url https://go.dev/doc/ --json
+```
+
+检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，直连用例验证拒绝后跳过。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
+
 ### 共同验收与完成标准
 
 1. **真实入口**：每个 connector 经实际 CLI/Web/Main/Task 的工具发现与调用交付；不能只运行 SDK 示例或直接调用内部方法。未配置、缺凭据、缺 OS 权限、不可用和健康状态分别可见，不为尚无入口的功能写可执行教程。
