@@ -218,8 +218,10 @@ delay on the critical path, described by the private [CI partition](../../tests/
   `tool-discovery-plugins`; `coding-development`). Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
-  Channels partitions its independent Web and transport scenarios across two
-  runners; the ordinary local gate still runs both groups.
+  Channels partitions its Web and transport scenarios across two runners.
+  The Web group runs up to four independent scenarios at a time. Each writes
+  to an isolated directory before the gate assembles the shared report.
+  The ordinary local gate still runs both groups.
   The artifact lane owns the SQLite artifact query recovery races.
   Intelligent UI runs up to two independent scenarios at a time and writes
   each scenario's reports and screenshots to its own evidence directory.

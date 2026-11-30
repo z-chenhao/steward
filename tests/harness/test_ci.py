@@ -4,6 +4,7 @@ import unittest
 import re
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from unittest.mock import DEFAULT, patch
 
@@ -140,16 +141,27 @@ class CIChecksTests(unittest.TestCase):
                      'browser_demonstration')
         lanes = {row['lane']: row for row in ci.plan('system')['include']}
         self.assertEqual(lanes['channels-web']['browser'], 'true')
+        self.assertIn('entrypoint.py tests/system/verify_channels.py', ci.command('channels-web'))
         self.assertIn('--group web', ci.command('channels-web'))
         report = dict(checks=[], scenarios={})
-        binary, evidence = Path('/unused/steward'), Path('/unused/evidence/report.json')
-        with patch.multiple(verify_channels, **dict.fromkeys(scenarios, DEFAULT)) as checks:
+        binary = Path('/unused/steward')
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.multiple(verify_channels, **dict.fromkeys(scenarios, DEFAULT)) as checks:
+            evidence = Path(temporary) / 'report.json'
+            for name, check in checks.items():
+                check.__name__ = name
             ci.CHANNEL_GROUPS['web'](binary, evidence, report)
         for name in scenarios:
             checks[name].assert_called_once()
         for name in ('preference_settings', 'page_transitions', 'model_connections',
                      'task_control_components', 'capability_settings', 'browser_demonstration'):
-            checks[name].assert_called_once_with(binary, evidence, report)
+            actual_binary, isolated, actual_report = checks[name].call_args.args
+            self.assertEqual(actual_binary, binary)
+            self.assertEqual(isolated.name, evidence.name)
+            self.assertEqual(isolated.parent.name, name)
+            self.assertEqual(isolated.parent.parent.parent, evidence.parent)
+            self.assertFalse(isolated.parent.parent.exists())
+            self.assertIsNot(actual_report, report)
 
     def test_connected_apps_and_browser_regressions_are_required_software_lanes(self):
         root = Path(__file__).resolve().parents[2]

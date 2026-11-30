@@ -76,7 +76,8 @@ def command(lane):
         return f'make build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
     if lane.startswith('channels-') and lane.removeprefix('channels-') in CHANNEL_GROUPS:
         group = lane.removeprefix('channels-')
-        return f'make build\npython3 tests/system/verify_channels.py --group {group} --binary bin/steward --evidence evidence/{lane}/report.json'
+        return (f'make build\nexec python3 tests/system/entrypoint.py tests/system/verify_channels.py '
+                f'--group {group} --binary bin/steward --evidence evidence/{lane}/report.json')
     if lane == 'computer-plugins':
         return 'make build\npython3 tests/system/runner.py --gate computer-plugins --binary bin/steward --evidence evidence/e2e-computer-plugins'
     if lane == 'web-access-race':

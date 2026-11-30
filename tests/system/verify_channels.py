@@ -26,7 +26,7 @@ from urllib.request import Request, urlopen
 
 from feishu_sandbox import Sandbox
 from event_broker import Broker
-from fixture_pool import run_cases
+from fixture_pool import run as run_fixture_process, run_cases
 from verify_main import MainHarness, require
 from terminal_driver import Terminal
 
@@ -865,25 +865,47 @@ def transport_channels(binary, evidence, report):
 
 
 def web_channels(binary, evidence, report):
-    preference_settings(binary,evidence,report)
-    memory_inspection(binary,evidence,report)
-    attention_workspace(binary,evidence,report)
-    sending_feedback(binary,evidence,report)
-    live_updates(binary,evidence,report)
-    streaming_replies(binary,evidence,report)
+    actions = (
+        preference_settings, memory_inspection, attention_workspace, sending_feedback,
+        live_updates, streaming_replies, inspection_relationships, capability_settings,
+        dependency_recovery, browser_demonstration, native_components, rich_replies,
+        account_presentation, native_trace_inspection, page_transitions,
+        model_connections, task_control_components,
+    )
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix='web-scenarios-', dir=evidence.parent))
 
-    inspection_relationships(binary,evidence,report)
+    def drive(check):
+        folder = staging / check.__name__
+        folder.mkdir()
+        result = dict(checks=[], scenarios={})
+        if check is account_presentation:
+            check(binary, folder / 'account-ui', result)
+        elif check is dependency_recovery:
+            check(binary, result)
+        else:
+            check(binary, folder / evidence.name, result)
+        return folder, result
 
-    capability_settings(binary,evidence,report)
-    dependency_recovery(binary,report)
-    browser_demonstration(binary, evidence, report)
-    native_components(binary, evidence, report)
-    rich_replies(binary, evidence, report)
-    account_presentation(binary, evidence.parent/'account-ui', report)
-    native_trace_inspection(binary,evidence,report)
-    page_transitions(binary,evidence,report)
-    model_connections(binary,evidence,report)
-    task_control_components(binary,evidence,report)
+    files = {}
+    scenarios = dict(report['scenarios'])
+    checks = list(report['checks'])
+    for folder, result in run_cases(actions, drive, 4):
+        overlap = scenarios.keys() & result['scenarios'].keys()
+        require(not overlap, f'duplicate Web scenarios: {sorted(overlap)}')
+        scenarios.update(result['scenarios'])
+        checks.extend(result['checks'])
+        for path in folder.rglob('*'):
+            if not path.is_file():
+                continue
+            target = evidence.parent / path.relative_to(folder)
+            require(target not in files, f'duplicate Web evidence: {target}')
+            files[target] = path
+    for target, source in files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+    shutil.rmtree(staging)
+    report.update(checks=checks, scenarios=scenarios)
 
 
 CHANNEL_GROUPS = dict(transport=transport_channels, web=web_channels)
@@ -892,8 +914,11 @@ CHANNEL_GROUPS = dict(transport=transport_channels, web=web_channels)
 def run(binary, evidence, group='all'):
     report = dict(checks=[], scenarios={})
     selected = CHANNEL_GROUPS if group == 'all' else {group: CHANNEL_GROUPS[group]}
-    for check in selected.values():
-        check(binary, evidence, report)
+    for name, check in selected.items():
+        if name == 'transport':
+            run_cases([check], lambda action: action(binary, evidence, report), 1)
+        else:
+            check(binary, evidence, report)
     report['checks'].append('Cleanup: Web/Bridge/browser children joined, sandbox HTTP servers stopped, disposable roots removed')
     return report
 
@@ -1626,7 +1651,7 @@ def browser_demonstration(binary, evidence, report):
             chrome = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
             if chrome.exists():
                 env['STEWARD_BROWSER_EXECUTABLE'] = str(chrome)
-            result = subprocess.run(['node', str(ROOT/'guest-browser/demonstration.mjs'), h.url, str(target)],
+            result = run_fixture_process(['node', str(ROOT/'guest-browser/demonstration.mjs'), h.url, str(target)],
                                     env=env, capture_output=True, text=True, timeout=90)
             require(result.returncode == 0, 'browser demonstration: ' + result.stderr)
             report['checks'].append('Private browser teaching: two local captures, secret exclusion, edited mismatch, managed sample verification and private download')
@@ -2027,11 +2052,7 @@ if __name__=='__main__':
     action.add_argument('--preferences-only',action='store_true')
     args=parser.parse_args()
     args.evidence.parent.mkdir(parents=True,exist_ok=True)
-    def verify(_):
-        if args.group:
-            return run(args.binary.resolve(), args.evidence.resolve(), args.group)
-        if not args.delivery_lease_only and not args.ui_components_only and not args.rich_replies_only and not args.memory_only and not args.attention_only and not args.feishu_questions_only and not args.feishu_reviews_only and not args.preferences_only:
-            return run(args.binary.resolve(),args.evidence.resolve())
+    def verify_selected(_):
         report = dict(checks=[], scenarios={})
         if args.preferences_only:
             preference_settings(args.binary.resolve(),args.evidence.resolve(),report)
@@ -2055,7 +2076,13 @@ if __name__=='__main__':
             delivery_leases(args.binary.resolve(), report)
         report['checks'].append('Cleanup: Web/Bridge children joined, sandbox HTTP servers stopped, disposable roots removed')
         return report
-    report=run_cases([0],verify,1)[0]
+    selected = any((args.delivery_lease_only, args.ui_components_only, args.rich_replies_only,
+                    args.memory_only, args.attention_only, args.feishu_questions_only,
+                    args.feishu_reviews_only, args.preferences_only))
+    if selected:
+        report = run_cases([0], verify_selected, 1)[0]
+    else:
+        report = run(args.binary.resolve(), args.evidence.resolve(), args.group or 'all')
     report['binary_sha256']=hashlib.sha256(args.binary.read_bytes()).hexdigest()
     args.evidence.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps(dict(evidence=str(args.evidence),checks=report['checks'])))
