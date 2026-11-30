@@ -51,6 +51,9 @@ func (c Client) readManaged(ctx context.Context, cfg Config, ticket Ticket, step
 		if next.Number == maxPages+1 && len(rows) != 0 {
 			return Batch{}, interval, &Failure{"HISTORY_LIMIT"}
 		}
+		if len(rows) > pageSize {
+			return Batch{}, interval, &Failure{"INVALID_RESPONSE"}
+		}
 		next.Count = len(rows)
 		req.History = append(req.History, next)
 		flags := make([]byte, len(rows))

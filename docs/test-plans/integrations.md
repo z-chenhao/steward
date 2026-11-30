@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | [F-024](../features/integrations.md#f-024) | 真实协议验证发现/调用、漂移拒绝、取消回收与外部效果审批。 | 保护已接通的限定范围；Live/配置另行验证 |
 | [F-025](../features/integrations.md#f-025) | 在明确服务上完成真实读取/授权动作/失效恢复；无凭据泄漏，审批及 unknown 语义保持一致。 | 必须通过目标入口补齐闭环；不能只直接调用底层方法 |
-| [F-042](../features/integrations.md#f-042) | 受控来源重复/乱序、补读、重启、撤权、自身回流、stop/Forget fencing 与真实故障状态；完整扫描后才提交事件和成功边界。 | 已接通监听→SQLite→CLI；Main/Task/飞书接续、真实 GitHub 权限及历史保留边界需后续入口与 Live 验证 |
+| [F-042](../features/integrations.md#f-042) | 受控来源重复/乱序、补读、重启、撤权、自身回流、stop/Forget fencing 与真实故障状态；完整扫描后才提交事件和成功边界。 | 已验证监听、原 Task 接续与飞书协议 peer。真实账户权限、平台历史和飞书展示需 Live |
 
 ## 个人 Connector 验收计划
 
@@ -103,15 +103,17 @@ MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默
 
 `TestGitHubV67SourceMethodMigrationKeepsOriginalPendingMainAndRows` 比较真实 native 观察、已排队 Main 和原执行／能力／Generation／Tool 等十二组行的完整值，前向68不得改写；旧来源保持 NULL 方法且不可后填／替换。共享系统 schema fixture 与嵌入迁移清单同步，旧迁移 fixture 按其实际版本移除新增列，不删除既有升级断言。
 
+`TestGitHubPluginRejectsOversizedPageAndRecoversAfterRestart` 使用托管扫描和 HTTP peer。先成功接纳一条观察，重复提交 101 项单页，检查 `INVALID_RESPONSE` 和原成功时间，再重开 data root。恢复后的首次扫描在原图上补入缺失观察，保留原观察和去重键。
+
 `TestGitHubPluginDefaultCadenceAndReadOnlyHealthUseAcceptedInterval` 以独立版本改变真实 HTTP 读取次序与默认间隔，验证状态按接纳的间隔判定 stale、不触发 IO，显式间隔仍不被改写。`TestGitHubPluginPreservesOriginalRowAndQuotaFailureOrder` 覆盖末页时间错误优先于历史上限，以及早先总额度错误优先于后续坏身份；整轮不接受部分观察。`TestGitHubPluginMechanicallyAcceptedBadPlansCannotCommitPartialOrEscape` 先真实验证通过仅覆盖首步的对抗包，再证明重复／越界原行、提前宣称扫描完成、重放页与改写显式间隔均被 Host 拒绝。
 
 `TestGitHubBootstrapIndependentOracleAndOriginalSelection` 用实际包和独立字面期望验证初次选择；诚实封存但改变默认间隔的合法候选须被拒绝，不能替换旧选择或复活停用。`TestGitHubPluginBadInitialPlanCannotReadCredentialOrSource` 证明坏首步不取凭据／HTTP；`TestGitHubPluginExpandedMethodSpendsOriginalScanBudget` 验证转义后的方法字节消耗原8 MiB；`TestGitHubPluginLastStepGuardianAndActualStorageFailureStayDistinct` 区分最后一步后的隔离和真实 SQL 故障。
 
-required `github-plugins` lane 通过 `make test-github-plugins` 构建真实完整30包并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 必须消费确切分发、完成实际验证 TLS 的来源读取及冷启首个依赖动作；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
+required `github-plugins` lane 通过 `make test-github-plugins` 构建当前标准完整分发并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 必须消费确切分发、完成实际验证 TLS 的来源读取及冷启首个依赖动作；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
 
 可选 `--prior28-binary` 只在 Linux 使用真实原28制品：旧二进制先创建原 Task、绑定来源并崩溃于冻结模型请求边界，新版本前向迁移、显式更新完整包后立即恢复；检查完整旧请求／来源／确切分页版本引用、同 Task 至多一次 append、原键去重及新来源确切方法图。未提供归档制品明确未运行；重建制品只有与原报告逐字节同 hash 才能称为原制品。工具发现的独立原 Root／Child／Grandchild 恢复和整套升级／回退另走原门禁，不能互相替代。
 
-完整软件／系统、平台与历史制品验收仍须在固定源码／产物上闭环；以上入口和定向用例不证明全功能、Live PAT、真实模型范围判断或自动 RSI 部署完成。
+以上入口验证现有精确 PR 行为的托管迁移与兼容边界。平台 Live、可选历史制品和真实模型范围判断各自保留验证结果。
 
 | 入口 | 覆盖用途与限制 |
 | --- | --- |
@@ -122,6 +124,7 @@ required `github-plugins` lane 通过 `make test-github-plugins` 构建真实完
 | [cmd/steward/github_test.go](../../cmd/steward/github_test.go) | 真实 CLI 调度与重开 data root，在执行依赖不可用时保持状态/停止/恢复/配置移除可用，缺凭据失败可诊断 |
 
 - **F-025 剩余覆盖**：真实 PAT 权限、到期/更换与 GitHub 保留历史需 Live；OAuth、授权写动作、其他服务及对应入口仍未实现。
+- **任务专用邮件转发**：`TestTaskMailboxRealForwardingCLIAndRevocation` 验证可选托管解析包、CLI 入站、任务和 Artifact 关联、稳定投递 ID、旧地址撤销。真实 MX 和转发器需安装方验证。
 - **F-042 剩余覆盖**：已接通精确 PR→Main→原 Task；真实飞书原话题交付见渠道方案，实际模型范围判断需独立评测。真实来源删除、旧 head、中间修改与平台历史保留不由协议 peer 证明。
 
 ## 详细测试入口与证明边界

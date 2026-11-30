@@ -125,21 +125,21 @@ sequenceDiagram
 
 ### F-042 · 可靠的环境事件监听
 
-当前消费者是显式配置一个 GitHub.com PR 的本地操作员；入口为 `github` CLI 与生产 `WithEvents` 生命周期。新增 `internal/observer/github` 私有适配器，使用固定 GitHub.com GET 路径，拒绝所有 HTTP redirect，分页由本地确切端点与页码构建，不跟随外部 Link 或响应 URL。凭据由 SecretStore 每轮重新解析；错误只保存安全代码。`/user` 身份用于排除自身评论/评审；PR 响应核对仓库全名、编号及 head，并在首次成功时固定不可变 repository ID。
+当前消费者是显式配置一个或多个 GitHub.com PR 的本机所有者；入口为 `github` CLI 与生产 `WithEvents` 生命周期。新增 `internal/observer/github` 私有适配器，使用固定 GitHub.com GET 路径，拒绝所有 HTTP redirect，分页由本地确切端点与页码构建，不跟随外部 Link 或响应 URL。凭据由 SecretStore 每轮重新解析；错误只保存安全代码。`/user` 身份用于排除自身评论/评审；PR 响应核对仓库全名、编号及 head，并在首次成功时固定不可变 repository ID。
 
-领域必需机制为可靠持久化、版本去重、短事务、停止/隐私 fencing 与健康；当前政策为一个确切 PR、只读 PAT、定期重扫和有限历史。两者分开，均只在仓库内部使用，不稳定通用 Source 插件协议、外部 schema 或新的 Task 生命周期。监听不会调用 `AcceptInbound/Submit`，以免把第三方文本变成用户话语或越过 F-045 的主动启用边界。
+领域必需机制为可靠持久化、版本去重、短事务、停止/隐私 fencing 与健康；每个 watch 独立限定一个确切 PR，使用只读 PAT、定期重扫和有界历史。两者分开，均只在仓库内部使用，不稳定通用 Source 插件协议、外部 schema 或新的 Task 生命周期。监听不会调用 `AcceptInbound/Submit`，以免把第三方文本变成用户话语或越过 F-045 的主动启用边界。
 
 每轮流程：SQLite 注册/读取 watch 并接受版本/隐私 epoch 票据 → 在事务外读取完整的评论、review 和当前 head check-runs → 单短事务重检票据、enabled、隐私 epoch、repository ID → 插入新观察及现有 EventOutbox 唤醒 → 更新 head 与成功时间。完整扫描失败只保存故障状态，不保存部分事件或推进成功边界。同类持续故障只在安全代码变化时写健康唤醒，恢复再写一次；内部唤醒不直接创建工作或用户通知。并发 poll、stop/resume 与 Forget 会使旧票据失效。运行时 shutdown 取消并等待 watcher 退出后关闭数据库。
 
 Migration 033 在 `state.db` 增加 `github_watch/github_observation`；不修改既有 Run、工具或冻结能力快照。watch 身份固定为仓库名/PR，repository ID 进一步防止名称复用。来源 ID、类型、来源时间、规范化字段及完整源正文摘要构成版本 hash，唯一键 `(scope,event_key)` 使重复扫描/重启不产生重复观察。review 的 submitted_at 不是编辑时间，因此完整源正文摘要仍参与私有 event_key，即使修改发生在 16 KiB 展示边界之外也产生新版本；原始长正文和该摘要字段不另行持久化或展示。历史观察保持不可变；Forget 后只查询当前 epoch，显式 resume 不会将旧版本重新发布。所有查询只读，不触发扫描或修改健康。
 
-选择全量有界重扫而非时间高水位：评审/CI 端点的修改和乱序不能由单个时间游标完整表示，重扫能补回 GitHub 仍保留的版本；代价是 API 读取量。每页 4 MiB、每类 20 页、总事件正文 8 MiB，超限整体失败，不伪装完整接收。正文截断保留来源链接，接收不宣称 GitHub 的历史审计或外部 exactly-once。旧 head 的 CI、删除和中间变更不受保证；不扩展 webhook 服务器、OAuth、通用工作流或自动 Task 接续。
+选择全量有界重扫而非时间高水位：评审/CI 端点的修改和乱序不能由单个时间游标完整表示，重扫能补回 GitHub 仍保留的版本；代价是 API 读取量。Host 限制响应为每页 4 MiB、100 项。每类至多接纳 20 页，满 20 页时只允许额外一页的空结果确认结束。超大单页返回 `INVALID_RESPONSE`，非空探测页或总规范化观察超过 8 MiB 返回 `HISTORY_LIMIT`。任一失败都保留上一轮已提交的成功边界。正文截断保留来源链接，补读范围止于 GitHub 仍可读取的版本。旧 head 的 CI、删除和中间变更不受保证。Task 接续沿用下文的明确关联。
 
 <a id="github-managed-method"></a>
 
 ### 精确 PR 方法的独立版本边界
 
-`github-pr-followup` 已有私有实验实现；实际消费者为 `Service.Poll/Run`、观察接纳后的原 Main 恢复和所有者绑定目标预览。已纳入标准30包和8条独立 owner 用例；保留原28包的全部封存内容与版本。当前完整分发、真实旧引用与整体验收仍在进行，不能把定向回归等同完整迁移。
+`github-pr-followup` 已有私有实验实现；实际消费者为 `Service.Poll/Run`、观察接纳后的原 Main 恢复和所有者绑定目标预览。现有业务迁移通过真实读取、在途换版、回退、停用、冷恢复和旧回执验证。当前标准分发包含该插件。原 28 包制品的可选兼容回归及 Live 验证见测试方案。
 
 ```mermaid
 sequenceDiagram
@@ -157,11 +157,11 @@ sequenceDiagram
     H->>D: 复用旧配方、同 Task 至多一次 append
 ```
 
-插件持有真实扫描次序、分页推进、资格行的选择、正文显示字节数、零配置轮询间隔以及 Main 的目标／来源预览配方。只接收三类源的页号／条数、资格位和显式轮询秒数，不接收正文、来源 ID／URL、凭据、Task 或存储对象。Host 保留固定 origin／GET／redirect 拒绝、原身份与已发布第三方事件资格、页与总扫描资源边界、完整扫描验证、原行投影及 UTF-8 字节裁剪机制。显式轮询间隔不能被候选改写；改变缺省间隔仍在原5–3600秒界内。逐页纯调用与 HTTP 分开，保留原每次 HTTP 20秒及整个扫描90秒上限，不把多次网络等待塞入一个30秒插件进程。
+插件持有真实扫描次序、分页推进、资格行的选择、正文显示字节数、零配置轮询间隔以及 Main 的目标／来源预览配方。只接收经授权来源的页号、条数、资格位和显式轮询秒数，不接收正文、来源 ID／URL、凭据、Task 或存储对象。Host 保留固定 origin／GET／redirect 拒绝、原身份与已发布第三方事件资格、页与总扫描资源边界、完整扫描验证、原行投影及 UTF-8 字节裁剪机制。显式轮询间隔不能被候选改写；改变缺省间隔仍在原5–3600秒界内。逐页纯调用与 HTTP 分开，保留原每次 HTTP 20秒及整个扫描90秒上限，不把多次网络等待塞入一个30秒插件进程。
 
 event_key 的 V1 身份投影继续绑定原16 KiB规范化正文及完整源正文摘要，显示配方换版不会制造新来源版本。相同键保留首次接纳的原正文与配方，不回写历史观察。schema68 新增可空且受原不可变 trigger 保护的 `source_method_json`，并记录 watch 实际接纳的 `selected_interval_seconds`，只读健康查询以最后接纳的间隔判断过期，不从 GET 执行当前方法：新受管观察保存确切图和完整续接配方，旧行明确为 native；不改旧 Main、冻结请求或工具回执。Main 在原短事务中使用已接纳配方，不再调用当前方法、不新建效果账本。第三方授权边界仍由 Host 固定；可变方法文字单独标为不可信，不能授权新 Task、扩大范围、重复 append 或重试 unknown。
 
-新安装的 `github poll` 在取凭据／HTTP 前经现有 Host 验证选择完整30包，无需模型配置、Skills 或执行 runtime 准备；已有选版、停用与 stop 原样保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的8条字面期望覆盖首步、资格位、三类源推进、满页／历史上限及显式间隔；候选不能提供自身 oracle。实际政策共239条，保留原256条上限。
+新安装的 `github poll` 在取凭据／HTTP 前经现有 Host 验证选择当前完整默认组合，无需模型配置、Skills 或执行 runtime 准备；已有选版、停用与 stop 原样保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的字面期望覆盖首步、资格位、三类默认来源的推进、满页和显式间隔。`builtin/github-issue-comment-cases.json` 独立验证明确授权的 PR 会话评论。
 
 首个方案在读凭据与身份请求前验证；完整扫描前的所有原行和后续配方都按原8 MiB总量计价，包括 JSON 转义后的新增方法元数据。最后一步返回后再次裁决原来源图的 Guardian；stop／隔离不接受任何观察，真实存储故障保留原错误类别，不能误报撤权或回 native。
 
