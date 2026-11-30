@@ -63,3 +63,5 @@
 `memory-maintenance` 让真实 CLI 在一次性工作区执行测试，核对自动候选的原始回执和后续独立验证。运行 `make build` 后执行 `python3 tests/system/runner.py --gate memory-maintenance --binary bin/steward --evidence "$(mktemp -d)"`。`make test-memory` 包含新结果触发的 race 回归。
 
 `memory-maintenance` 在一次性项目用正式 Bash 入口运行固定 Node 命令。它确认零测试即使退出为零也被拒绝，混合 Go 和 Node 回执不形成候选，两份不同样例的 Node 回执保留原始授权。Reviewer 启动两个分别审批的 Task，复跑各自样例并检查晋升门槛。报告记录实际 Node 版本和二进制 SHA-256。`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 分别验证 Go 与 Node 的原失败和同 Task 后继成功。
+
+真实模型复验使用同一 Node 项目和候选，通过本地模型 Bridge 启动新的 Reviewer Task。记录模型在测试前读取的项目说明和工作区文件指纹。所有者拒绝无关命令，只批准指定测试命令的参数哈希。验收须在执行前看到零次尝试的待审批调用，并在执行后记录真实 TAP 输出、Root 收到的工具结果以及 `skill manage verify` 接纳的回执。首次独立确认后，候选仍需第二份独立证据。

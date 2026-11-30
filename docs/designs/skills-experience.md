@@ -36,7 +36,9 @@ Task 原执行与后来复验由本机所有者和 Reviewer 消费。Host 在接
 
 `experience-learning` 使用已有私有配方整理所有者编写的步骤，并指定证据和验证门槛。Host 提供步骤及原因。候选保留确切授权消息和执行回执。对结果触发的候选，本机 Reviewer 的 `start_verification` 在同一事务中建立独立 Task、候选 ID 和方法哈希的绑定，再冻结 Root 的方法上下文。Task 列表使用固定描述。Reviewer 验证该首代 Root 的确切审批回执。普通 Task 的成功与历史无绑定回执不计入晋升门槛。拒绝和退役保留方法名与生命周期记录，后续报告不能重开候选。
 
-新复验的任务指令说明如何调用当前 Run 所提供的 bash。默认配置下，Root 使用 `builtin__codemode_execute` 调用 `tools.builtin__bash`。直接暴露 bash 的 Run 可直接调用。两种方式都要获批同一个确切测试命令。
+新复验的 Root 先用 `builtin__read` 阅读适用的项目说明和方法指定的文件，判断是否需要改动。对于只要求审查和测试的方法，直接验证现有文件。方法未指定测试文件时，可用测试结果定位后续审查，并如实报告审查范围。复验使用已绑定的工作区，目录和能力探测不需要另起 Bash 命令。默认配置下，Root 通过 `builtin__codemode_execute` 调用读工具和 `tools.builtin__bash`。直接暴露工具的 Run 可直接调用。测试仍须按确切命令获得普通 Bash 审批。
+
+这段执行指引随新 Task 冻结，由 Host 连接当前工作区、候选方法与审批入口。插件继续提供原方法配方。更改指引无需改写候选正文、历史 Task 或既有模型请求，也无需增加执行服务。
 
 学习触发使用已有 Conversation 与执行回执。复验授权独立保存在不可变的 `experience_verification_task` 中。另一种方案是让所有者通过 Chat 指令启动，再将 Task 创建回执追溯到带标记的消息。这会把私有方法和启动意图引入普通 Main 历史。直接通过 Reviewer 固定方法复用现有 Task 队列、模型快照、审批和 Forget 围栏。该接线是私有实验级，普通模型仍使用既有 list/view 权限。
 

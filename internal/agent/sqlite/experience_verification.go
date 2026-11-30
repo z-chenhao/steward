@@ -40,11 +40,12 @@ func (r *Runs) startExperienceVerification(ctx context.Context, tx *sql.Tx, owne
 			agentID: owner, conversationID: owner, at: time.Now().UnixMicro(), artifactsJSON: "[]",
 			request: task.ManageRequest{
 				Title: "Verify experience method",
-				Task: "Independently apply the following candidate method in this Task. Then run the exact test command `" +
-					string(command) + "` and report the actual result.\n" +
-					"If bash is available only through Code Mode, use `builtin__codemode_execute` to run `return await tools.builtin__bash({command: \"" +
-					string(command) + "\"});`.\n" +
-					"If `builtin__bash` is exposed directly, call it with the same command. Both routes require normal bash approval.",
+				Task: "Independently verify the candidate method below in the workspace already assigned to this Task.\n" +
+					"1. Read applicable project instructions and any files named by the method. In Code Mode, use `builtin__codemode_execute` with source `return await tools.builtin__read({path: \"AGENTS.md\"});` for the root instructions. " +
+					"Use `builtin__read` directly only if it is exposed. Determine from the method and available evidence whether a change is needed. If the method calls for review and testing of existing behavior, leave the files as they are.\n" +
+					"2. Request normal Bash approval for the exact test command `" + string(command) + "`. In Code Mode, use `builtin__codemode_execute` with source `return await tools.builtin__bash({command: \"" +
+					string(command) + "\"});`. Use `builtin__bash` directly only if it is exposed. If the method names no test files, use the test result to guide any further review. " +
+					"Skip exploratory shell commands and tool probes. Report the actual test result and any limits on your review.\n\nCandidate method:",
 			},
 		}
 		if err = r.insertTask(ctx, tx, &change); err != nil {

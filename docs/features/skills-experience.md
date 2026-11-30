@@ -71,8 +71,10 @@ success candidates and one for correction or recovery. The Reviewer starts a
 separate Task bound to the method before each outcome verification. Explicit
 proposals retain their original source contract. Later
 verification adds its own provenance and preserves the original candidate.
-The procedure is immutable and binds all verification
-records. Promotion is impossible before that gate. Publication is staged, protects
+The Reviewer Task reads applicable instructions and checks whether the procedure
+requires an edit. For a review-and-test procedure, it runs the pinned test against
+the existing files after normal Bash approval. The procedure is immutable and binds
+all verification records. Promotion is impossible before that gate. Publication is staged, protects
 existing files and is recoverable if the process dies before the status commit.
 Retirement retains an audit copy. New catalog versions affect new Runs; existing
 frozen resources fail closed on drift. Raw logs and secrets are rejected as Skill

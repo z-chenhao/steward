@@ -148,12 +148,20 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 		if sealedShell && slices.ContainsFunc(frozen.Tools, func(spec llm.ToolSpec) bool { return spec.Name == "builtin__bash" }) {
 			t.Fatal("sealed verification Worker was offered direct bash")
 		}
-		var sawMethod bool
+		var brief string
 		for _, message := range frozen.Messages {
-			sawMethod = sawMethod || strings.Contains(message.Text, view["procedure"].(string))
+			if message.Source != nil && message.Source.Kind == "task" {
+				brief = message.Text
+				break
+			}
 		}
-		if !sawMethod {
+		if !strings.HasSuffix(brief, "\n\n"+view["procedure"].(string)) {
 			t.Fatal("verification Worker did not receive the frozen candidate method")
+		}
+		assess := strings.Index(brief, "Determine from the method and available evidence whether a change is needed.")
+		approve := strings.Index(brief, "Request normal Bash approval for the exact test command `"+experienceTestCommand+"`")
+		if assess < 0 || approve <= assess || !strings.Contains(brief[assess:approve], "leave the files as they are") {
+			t.Fatal("verification Worker must assess whether the method needs an edit before requesting exact approval")
 		}
 		q.VerificationRef = "invocation:" + id
 		result, err := r.ReviewExperience(ctx, config, q)
