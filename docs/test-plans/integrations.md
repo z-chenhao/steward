@@ -122,7 +122,7 @@ orca tab create --url https://go.dev/doc/ --json
 
 `TestMCPPluginCurrentConfigurationFencesDispatchReleaseAndCommit` 在实际 list 后、call 后和完成事务前移除／替换原配置，不能派发旧动作或转发到替换 peer；效果已发生的撤销及 Guardian stop／quarantine 在原回执记录 unknown，恢复不重放。只改目录描述仍允许原冻结动作，不把展示改动当成执行撤权。
 
-必需的 `mcp-race` 任务运行 MCP 竞态回归，工件查询恢复由 `artifact-plugins` 覆盖。SQLite 每批最多八个根测试，每批有 15 分钟时限。证据核对每个选中的根测试恰好一次。并行的 `mcp-plugins` 任务经正常 provider bridge、真实 CodeMode 和受限 stdio peer 验证标准30包首启（包括四个 Apps 包）、原文多块返回、目录投影、冷进程首个依赖调用、确切审批和 unknown 不重发。通过所有者控制面选定明确缺少 MCP 与 Apps 工具方法的组合，验证运行时不会补选 MCP；从已迁移组合只移除 MCP，保留其余功能并拒绝新 MCP 调用，随后全局停用和停止均不得被冷启动覆盖。该初始组装沿用当前 SDK，不冒充归档二十一包发行版。所有 SQLite 证据读取关闭连接并使用一致读事务；本地 peer 不等于真实供应商 Live。
+必需的 `mcp-race` 任务运行 MCP 竞态回归，工件查询恢复由 `artifact-plugins` 覆盖。SQLite 每批最多八个根测试，最多三批并行，每批有 15 分钟时限。证据核对每个选中的根测试恰好一次。并行的 `mcp-plugins` 任务经正常 provider bridge、真实 CodeMode 和受限 stdio peer 验证标准30包首启（包括四个 Apps 包）、原文多块返回、目录投影、冷进程首个依赖调用、确切审批和 unknown 不重发。通过所有者控制面选定明确缺少 MCP 与 Apps 工具方法的组合，验证运行时不会补选 MCP；从已迁移组合只移除 MCP，保留其余功能并拒绝新 MCP 调用，随后全局停用和停止均不得被冷启动覆盖。该初始组装沿用当前 SDK，不冒充归档二十一包发行版。所有 SQLite 证据读取关闭连接并使用一致读事务；本地 peer 不等于真实供应商 Live。
 
 MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默认构建／源码与预构建安装／首启／冷重启、独立换版／回退／停用、旧 Run／Child 与兼容清理，并同时运行完整软件、prompts、memory、MCP／Web／RSI race 及核心和适用功能系统门禁。Linux ARM64 使用实际解释器与生产 bubblewrap 验证同一正常业务链及六项生命周期场景，并清理自建容器；这不证明完整 Linux 产品、真实 Guest 或远程认证／供应商 Live。共享 unknown 查询恢复另按[工具验收方案](tools-approvals.md)保护未冻结操作不能获得后来安装的查询权限。
 
@@ -647,7 +647,7 @@ required Apps 竞态使用[同一动态分批机制](engineering.md#apps-竞态�
 
 完整分发 fixture 的清单读取器须和其他账户读取器一样绑定真实 Steward 载体，并实际投影 Check 后的当前状态；不能只靠启动 Owner 用例证明业务调用。标准组合还须以真实目录查询拒绝验证独立账户页面仍显示原 active 账户；不替换读取器、原图或事实来制造成功。
 
-当前标准分发为40包。Connected Apps SQLite race 通过原执行器按同一命名选择集分批，每根恰好一次，CPU 并发、15分钟单批报警和完整性核对保留。实际 App 系统验收的 managed33／managed32／prior30／prior29／prior28／prior24／prior23／prior22 八个独立组合分别运行，各保留20分钟报警；每个原子组合必须恰好一次 pass，不能因累计前序时间跳过后续版本、审批、unknown 或冷恢复。
+当前标准分发为 41 包。Connected Apps SQLite race 按命名选择集分批，每根恰好一次，每批有 15 分钟时限。实际 App 系统验收使用独立进程运行 managed33／managed32／prior30／prior29／prior28／prior24／prior23／prior22 八个组合。按 CPU 容量最多并行四个，每组有 20 分钟时限。每个组合必须恰好通过一次，证据按模式顺序合并。
 
 MCP 插件回归复用现有普通 CLI 的 `-test-mcp-server` 入口，仍运行同一个 Steward-owned fake 协议服务；Host 保留 race 检测，peer 避免 race 测试进程的退出等待干扰16页／4096条目录与原30秒 CodeMode边界。GitHub SQLite 回归复用具完整性核对的8根分批执行器，各根测试仍只运行一次。
 

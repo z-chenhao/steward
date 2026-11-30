@@ -14,7 +14,8 @@ import shutil
 import sqlite3
 import tempfile
 
-from fixture_pool import run as owned_run
+from fixture_pool import run as owned_run, run_cases
+from race import cpu_budget
 from verify_capabilities import CapabilityHarness
 from verify_main import require
 from verify_web_plugins import model_peer
@@ -81,22 +82,37 @@ def run(binary, evidence):
     # Each composition owns its original 20-minute alarm; accumulated earlier
     # modes must not cancel later cold/version/unknown-effect verification.
     modes = ('managed33', 'managed32', 'prior30', 'prior29', 'prior28', 'prior24', 'prior23', 'prior22')
-    events, terminals = [], []
+    budget = cpu_budget()
+    workers = 4 if budget >= 4 else 2 if budget >= 2 else 1
+    mode_environment = dict(environment, GOMAXPROCS=str(budget // workers))
     log = evidence.with_name(evidence.stem + '-app-go.jsonl')
-    for mode in modes:
-        result = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^' + TEST + '$/^' + mode + '$',
-            '-count=1', '-timeout=20m'], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=1260)
-        with log.open('a') as output:
-            output.write(result.stdout)
-        evidence.with_name(evidence.stem + '-' + mode + '-stderr.log').write_text(result.stderr)
-        observed = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-        terminal = [event['Action'] for event in observed if event.get('Test') == TEST and
-                    event['Action'] in ('pass', 'fail', 'skip')]
-        require(result.returncode == 0 and terminal == ['pass'],
-            'actual default App lifecycle failed or was skipped: ' + mode + result.stdout[-12000:] + result.stderr[-2000:])
-        events.extend(observed)
-        terminals.extend(terminal)
-    terminal = terminals
+    with tempfile.TemporaryDirectory(prefix='apps-lifecycle-', dir=evidence.parent) as scratch:
+        mode_logs = {mode: Path(scratch) / (mode + '.jsonl') for mode in modes}
+
+        def validate_mode(mode):
+            path = mode_logs[mode]
+            diagnostics = evidence.with_name(evidence.stem + '-' + mode + '-stderr.log')
+            with path.open('w') as output, diagnostics.open('w') as errors:
+                result = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^' + TEST + '$/^' + mode + '$',
+                    '-count=1', '-timeout=20m'], cwd=ROOT, env=mode_environment, stdout=output, stderr=errors, text=True, timeout=1260)
+            output = path.read_text()
+            observed = [json.loads(line) for line in output.splitlines() if line.strip()]
+            terminal = [event['Action'] for event in observed if event.get('Test') == TEST and
+                        event['Action'] in ('pass', 'fail', 'skip')]
+            require(result.returncode == 0 and terminal == ['pass'],
+                'actual default App lifecycle failed or was skipped: ' + mode + output[-12000:] + diagnostics.read_text()[-2000:])
+            return observed, terminal
+
+        try:
+            batches = run_cases(modes, validate_mode, workers)
+        finally:
+            with log.open('w') as output:
+                for path in mode_logs.values():
+                    if path.exists():
+                        with path.open() as source:
+                            shutil.copyfileobj(source, output)
+    events = [event for observed, _ in batches for event in observed]
+    terminal = [verdict for _, verdicts in batches for verdict in verdicts]
     scenarios = {suffix: [event['Action'] for event in events if event.get('Test') == TEST + '/' + suffix
         and event['Action'] in ('pass', 'fail', 'skip')] for suffix in modes}
     require(terminal == ['pass'] * len(modes) and all(value == ['pass'] for value in scenarios.values()),

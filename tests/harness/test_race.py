@@ -199,7 +199,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             for required in ('-race', '-count=1', '-timeout=15m'):
                 self.assertIn(required, command)
 
-    def test_artifact_and_mcp_batches_preserve_serial_order_and_native_runtime_parallelism(self):
+    def test_artifact_and_mcp_batches_keep_flags_and_cover_every_selected_root(self):
         for feature, inherited in product(('Artifact', 'MCP'), (None, '2')):
             pattern = race.SQLITE_PATTERNS[feature.lower() + '-sqlite']
             chosen = [f'Test{feature}New{i:02}' for i in reversed(range(19))]
@@ -213,7 +213,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                         return 0
                     batch = command[command.index('-run') + 1][2:-2].split('|')
                     selected.append(batch)
-                    self.assertEqual(env.get('GOMAXPROCS'), inherited)
+                    self.assertEqual(env.get('GOMAXPROCS'), inherited if feature == 'Artifact' else '1')
                     for flag in ('-p=1', '-race', '-count=1', '-timeout=15m'):
                         self.assertIn(flag, command)
                     output.write_text('\n'.join(map(json.dumps, events(batch))))
@@ -228,10 +228,16 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                                                 pattern=pattern)
                 self.assertEqual(result['returncode'], 0)
                 self.assertTrue(result['selection_complete'])
-                pool.assert_called_once_with(max_workers=1)
-                self.assertEqual(result['sqlite_workers'], 1)
-                self.assertEqual(result['partition_strategy'], 'discovery_order')
-                self.assertEqual(selected, [chosen[:8], chosen[8:16], chosen[16:]])
+                if feature == 'Artifact':
+                    pool.assert_called_once_with(max_workers=1)
+                    self.assertEqual(result['sqlite_workers'], 1)
+                    self.assertEqual(result['partition_strategy'], 'discovery_order')
+                    self.assertEqual(selected, [chosen[:8], chosen[8:16], chosen[16:]])
+                else:
+                    pool.assert_called_once_with(max_workers=3)
+                    self.assertEqual(result['sqlite_workers'], 3)
+                    self.assertEqual(result['partition_strategy'], 'longest_measured_first')
+                    self.assertCountEqual([root for batch in selected for root in batch], chosen)
 
     def test_large_inventory_uses_bounded_batches_and_checks_later_evidence(self):
         names = [*race.SERIAL_SQLITE, *[f'TestBatch{i:03}' for i in range(400)]]

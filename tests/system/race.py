@@ -206,8 +206,8 @@ def shard_names(names, shard, seconds=None):
 def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None):
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
-    serial_batches = pattern in (ARTIFACT_SQLITE_PATTERN, MCP_SQLITE_PATTERN)
-    if serial_batches:
+    serial_batches = pattern == ARTIFACT_SQLITE_PATTERN
+    if serial_batches or pattern == MCP_SQLITE_PATTERN:
         flags = [*flags, '-p=1']
     discovery, metrics = flags + ['-list', '.', SQLITE], {}
     listing = folder / 'sqlite-list.log'
@@ -235,7 +235,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
                     cpu_seconds=metrics.get('cpu_seconds'), wall_seconds=time.monotonic() - started)
     serial = [name for name in SERIAL_SQLITE if name in names]
     budget = cpu_budget()
-    # Artifact and MCP used one process with native Go parallelism. Keep that
+    # Artifact used one process with native Go parallelism. Keep that
     # CPU budget while giving each sequential batch its own package alarm.
     sqlite_workers = 1 if serial_batches else max(1, min(3, budget - 1))
     worker_cpus = None if serial_batches else 1
