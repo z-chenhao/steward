@@ -103,62 +103,71 @@ func (t *tools) changeManagedTask(ctx context.Context, tx *sql.Tx, change *taskC
 			if !task.CanStop(task.Status(change.status), task.Status(change.receiptStatus)) {
 				return tool.Failure("INVALID_ARGUMENT"), nil
 			}
-			if err = t.runs.stopTask(ctx, tx, change.id, change.receiptStatus, change.epoch, change.version); err != nil {
+			if err = t.runs.host.stopTask(ctx, tx, change.id, change.receiptStatus, change.epoch, change.version); err != nil {
 				return tool.Result{}, err
 			}
 			change.epoch++
 		}
 	} else {
-		var active int
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run WHERE task_id=? AND worker_position='root' AND status IN ('queued','running','waiting')`, change.id).Scan(&active); err != nil {
-			return tool.Result{}, err
-		}
-		var liveTree int
-		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run WHERE task_id=? AND status IN ('queued','running','waiting')`, change.id).Scan(&liveTree); err != nil {
-			return tool.Result{}, err
-		}
-		plan, err := task.PlanAppend(task.Status(change.status), change.epoch, active, liveTree)
-		if errors.Is(err, task.ErrDraining) {
-			return tool.Result{}, agent.ErrBusy
-		}
-		if err != nil {
-			return tool.Result{}, err
-		}
-		fresh := plan.FreshRoot
-		change.epoch = plan.Epoch
-
-		res, err := tx.ExecContext(ctx, `UPDATE task SET status='active',task_epoch=?,completed_at=NULL,cancelled_at=NULL,updated_at=?,version=version+1 WHERE task_id=? AND version=?`, change.epoch, change.at, change.id, change.version)
-		if err != nil {
-			return tool.Result{}, err
-		}
-		n, _ := res.RowsAffected()
-		if n != 1 {
-			return tool.Result{}, agent.ErrConflict
-		}
-		for _, inputRef := range change.request.ArtifactRefs {
-			if err = t.runs.host.Artifacts().PinTx(ctx, tx, change.scope, inputRef, "task", change.id); err != nil {
-				return tool.Result{}, err
-			}
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO task_instruction(instruction_id,task_id,task_epoch,source_message_id,instruction,artifact_refs,created_at) VALUES(?,?,?,?,?,?,?)`, newID(), change.id, change.epoch, change.source, change.request.Instruction, change.artifactsJSON, change.at); err != nil {
-			return tool.Result{}, err
-		}
-		if fresh {
-			if err = t.runs.createRoot(ctx, tx, change.id); err != nil {
-				return tool.Result{}, err
-			}
-		} else {
-			var rootID string
-			if err = tx.QueryRowContext(ctx, `SELECT run_id FROM run WHERE task_id=? AND worker_position='root' AND status IN ('queued','running','waiting')`, change.id).Scan(&rootID); err != nil {
-				return tool.Result{}, err
-			}
-			if err = invalidateApprovals(ctx, tx, rootID); err != nil {
-				return tool.Result{}, err
-			}
-			if err = runEvent(ctx, tx, change.id, "task.steering", change.epoch); err != nil {
-				return tool.Result{}, err
-			}
-		}
+		return tool.Result{}, t.runs.appendTask(ctx, tx, change)
 	}
 	return tool.Result{}, nil
+}
+
+func (r *Runs) appendTask(ctx context.Context, tx *sql.Tx, change *taskChange) error {
+	if err := requireBranchSource(ctx, tx, change.id); err != nil {
+		return err
+	}
+	var err error
+	var active int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run WHERE task_id=? AND worker_position='root' AND status IN ('queued','running','waiting')`, change.id).Scan(&active); err != nil {
+		return err
+	}
+	var liveTree int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run WHERE task_id=? AND status IN ('queued','running','waiting')`, change.id).Scan(&liveTree); err != nil {
+		return err
+	}
+	plan, err := task.PlanAppend(task.Status(change.status), change.epoch, active, liveTree)
+	if errors.Is(err, task.ErrDraining) {
+		return agent.ErrBusy
+	}
+	if err != nil {
+		return err
+	}
+	fresh := plan.FreshRoot
+	change.epoch = plan.Epoch
+
+	res, err := tx.ExecContext(ctx, `UPDATE task SET status='active',task_epoch=?,completed_at=NULL,cancelled_at=NULL,updated_at=?,version=version+1 WHERE task_id=? AND version=?`, change.epoch, change.at, change.id, change.version)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return agent.ErrConflict
+	}
+	for _, inputRef := range change.request.ArtifactRefs {
+		if err = r.host.Artifacts().PinTx(ctx, tx, change.scope, inputRef, "task", change.id); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO task_instruction(instruction_id,task_id,task_epoch,source_message_id,instruction,artifact_refs,created_at) VALUES(?,?,?,NULLIF(?,''),?,?,?)`, newID(), change.id, change.epoch, change.source, change.request.Instruction, change.artifactsJSON, change.at); err != nil {
+		return err
+	}
+	if fresh {
+		if err = r.createRoot(ctx, tx, change.id); err != nil {
+			return err
+		}
+	} else {
+		var rootID string
+		if err = tx.QueryRowContext(ctx, `SELECT run_id FROM run WHERE task_id=? AND worker_position='root' AND status IN ('queued','running','waiting')`, change.id).Scan(&rootID); err != nil {
+			return err
+		}
+		if err = invalidateApprovals(ctx, tx, rootID); err != nil {
+			return err
+		}
+		if err = runEvent(ctx, tx, change.id, "task.steering", change.epoch); err != nil {
+			return err
+		}
+	}
+	return nil
 }

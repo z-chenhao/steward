@@ -20,6 +20,15 @@ F-004/F-042 的精确 PR 关联接续使用 [github_followup_test.go](../../inte
 | [F-004](../features/tasks.md#f-004) | 同一工作从飞书关联到 PR，再由评审/CI 接续；验证关联持久、同 Task 单活动 Root、重复/迟到输入、歧义与超范围、暂停/取消/Forget 后到达的事件。系统走实际接纳和 Reporter/Main 链路；受控 peer 证明机制，真实跨渠道兼容另行 Live。 | 未实现；目标入口回归及相应 Live/效果评测待补 |
 | [F-004](../features/tasks.md#f-004) | 缺信息、动作审批、成果审阅分别通过目标 UI/渠道进入 Main；验证精确关联、可访问成果、重启保留、双端/重复提交、陈旧修订、暂停/取消及失效审批。真实 SQLite、既有 Web/渠道系统入口与浏览器验证配合；CLI 具名问题/成果入口已接通；已有审批不算全部覆盖。 | CLI 的 Actor/SQLite 与跨进程系统入口覆盖；Web 入口由 channels attention 场景覆盖；个人飞书问题和成果审阅卡有签名回调、HTTP peer 与 Web 权限回归，Live/模型质量待补 |
 | [F-005](../features/tasks.md#f-005) | 真实长任务产生阶段摘要，UI 能读到更新；普通进度不触发 Main 推理或通知。 | 通过实际 Root 循环、真实浏览器和 checkpoint 前后杀进程证明闭环；模型质量单独评测 |
+| [F-078](../features/tasks.md#f-078) | 从第二轮的已交付回复分叉，打开确切来源，再在分支发新指令。核对原 Task、原审批和外部动作不受影响，以及源撤销后的链接和新 Run。 | `task-branch` 系统门禁检查单条有出处正文。完整历史、两个文件的精确版本仍是后续验收。 |
+
+### 历史回复分叉验收（F-078）
+
+参考 [Manus Branch](https://manus.im/docs/features/branch)。操作是在已送达的回复上新建分支。可观察结果是可回源的独立工作，接着输入会分派到新 Task。Steward 首轮限同一数据根和所有者，来源必须匹配实际 Task 交付。分支使用回复的有界正文。
+
+系统用实际 Chromium、Web、Host、Root、审批和受控效果账本。构造同一 Task 的三次交付及第四次待审动作。在第二次回复分叉，按来源返回原回复，并在新 Task 发送指令。检查首个冻结模型请求的消息顺序、正文截点、无原附件授权、原审批完整性和无旧外部效果重放。另检查重复提交、错配消息身份、独立插件换版与回退、停用后保留已接纳来源，以及来源渠道授权撤销与 Forget。截图覆盖桌面／手机和明暗主题。
+
+运行 `python3 tests/system/runner.py --binary bin/steward --gate task-branch --evidence evidence/task-branch-my-change`。完整历史验证需用两版附件和同轮后续输出检查准确截点。确定性模型和本地效果账本不代表真实模型理解质量。
 
 ## 层级与关键路径
 

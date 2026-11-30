@@ -28,7 +28,7 @@ SOFTWARE = {
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),
     'tools-provider': ('tools', 'artifacts', 'code-recovery', 'local-provider', 'account', 'model-menu-plugins', 'feishu-plugins'),
-    'main-tasks': ('main', 'tasks', 'children'),
+    'main-tasks': ('main', 'tasks', 'task-branch', 'children'),
 }
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
@@ -64,7 +64,7 @@ def plan(kind):
         go=str(name not in JS_ONLY_LANES).lower(),
         sandbox=str(name not in JS_ONLY_LANES).lower(),
         frontend=str(name in ('frontend', 'browser-infra', 'lint')).lower(),
-        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins') or name.startswith('channels-')).lower(),
+        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'main-tasks', 'connected-apps-plugins') or name.startswith('channels-')).lower(),
     ) for name in names])
 
 

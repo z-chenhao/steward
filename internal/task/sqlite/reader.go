@@ -195,6 +195,10 @@ func (r *Reader) DetailPage(ctx context.Context, ref, after string, before int64
 	if err = taskHistory(ctx, tx, &out, after); err != nil {
 		return out, err
 	}
+	out.Branch, err = readBranch(ctx, tx, ref)
+	if err != nil {
+		return out, err
+	}
 	if err = taskConversation(ctx, tx, &out, before); err != nil {
 		return out, err
 	}

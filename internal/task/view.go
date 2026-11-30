@@ -119,13 +119,15 @@ type List struct {
 type History struct{ ID, Kind, Text, At string }
 type Detail struct {
 	Entry
-	Artifacts        []string
-	History          []History
-	HistoryNext      string
-	DeliveriesBefore int64
-	Messages         []conversation.Message
-	ApprovalIDs      []string
-	SourceSequence   int64
-	Instructions     []Instruction
-	MoreInstructions bool
+	Branch            *Branch
+	ForkableSequences map[int64]bool
+	Artifacts         []string
+	History           []History
+	HistoryNext       string
+	DeliveriesBefore  int64
+	Messages          []conversation.Message
+	ApprovalIDs       []string
+	SourceSequence    int64
+	Instructions      []Instruction
+	MoreInstructions  bool
 }

@@ -15,12 +15,12 @@ type workbenchProjection struct {
 	Spec, Fallback string
 }
 type workbenchMessage struct {
-	Role, ReplyKey, ClientSource, CreatedAt string
-	Sequence                                int64
-	Projection                              workbenchProjection
-	Bubbles                                 []workbenchProjection
-	Approval                                *workbenchApprovalRef
-	Files                                   []shownArtifact
+	Role, ReplyKey, ClientSource, CreatedAt, ForkKey string
+	Sequence                                         int64
+	Projection                                       workbenchProjection
+	Bubbles                                          []workbenchProjection
+	Approval                                         *workbenchApprovalRef
+	Files                                            []shownArtifact
 }
 type workbenchProgress struct{ Children, Queued, Running, Succeeded, Failed, Waiting int }
 type workbenchSchedule struct {
@@ -68,9 +68,11 @@ type workbenchScheduled struct {
 	TaskRef string
 }
 type workbenchTasks struct {
-	GitHubRule     *githubRuleView
-	Configurations bool
-	Query          struct {
+	GitHubRule                                      *githubRuleView
+	BranchDraft, BranchSourceURL, BranchContinueKey string
+	IsBranch                                        bool
+	Configurations                                  bool
+	Query                                           struct {
 		View, Query, Cursor string
 		NeedsMe             bool
 	}
@@ -143,7 +145,7 @@ func (b *workbenchBindings) approval(v approvalView) workbenchApprovalRef {
 func (b *workbenchBindings) messages(in []shownMessage) []workbenchMessage {
 	out := make([]workbenchMessage, 0, len(in))
 	for _, v := range in {
-		m := workbenchMessage{Role: v.Role, Sequence: v.Sequence, ReplyKey: v.ReplyKey, ClientSource: v.ClientSource, CreatedAt: v.CreatedAt, Files: v.Files, Projection: workbenchProjection{HTML: b.fragment(v.Projection.HTML), Spec: v.Projection.Spec, Fallback: v.Projection.Fallback}}
+		m := workbenchMessage{Role: v.Role, ForkKey: v.ForkKey, Sequence: v.Sequence, ReplyKey: v.ReplyKey, ClientSource: v.ClientSource, CreatedAt: v.CreatedAt, Files: v.Files, Projection: workbenchProjection{HTML: b.fragment(v.Projection.HTML), Spec: v.Projection.Spec, Fallback: v.Projection.Fallback}}
 		for _, bubble := range v.Bubbles {
 			m.Bubbles = append(m.Bubbles, workbenchProjection{HTML: b.fragment(bubble.HTML), Spec: bubble.Spec, Fallback: bubble.Fallback})
 		}
@@ -186,6 +188,13 @@ func workbenchData(p page, language string) (workbenchViewData, *workbenchBindin
 	}
 	if v := p.Tasks; v != nil {
 		t := &workbenchTasks{GitHubRule: v.GitHubRule, Configurations: v.Configurations, Artifacts: v.Artifacts, ScheduledNext: v.ScheduledNext, SchedulesUnavailable: v.SchedulesUnavailable}
+		if v.Branch != nil {
+			t.IsBranch = true
+			if v.Branch.Source != nil {
+				t.BranchSourceURL = taskDeliveryURL(*v.Branch.Source)
+				t.BranchContinueKey, t.BranchDraft = p.SourceID, v.BranchDraft
+			}
+		}
 		t.Query.View, t.Query.Query, t.Query.Cursor, t.Query.NeedsMe = v.Query.View, v.Query.Query, v.Query.Cursor, v.Query.NeedsMe
 		t.List.Next, t.Executions.Next = v.List.Next, v.Executions.Next
 		for _, x := range v.List.Items {

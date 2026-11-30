@@ -208,6 +208,10 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) error {
 		return s.changeGitHubRule(w, r)
 	case "/task/feedback":
 		return s.respondFeedback(w, r)
+	case "/task/branch":
+		return s.branchFromReply(w, r)
+	case "/task/branch/continue":
+		return s.continueTaskBranch(w, r)
 	case "/schedule/trial":
 		return s.trialSchedule(w, r)
 	case "/schedule/configure":

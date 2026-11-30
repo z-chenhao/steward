@@ -12,9 +12,16 @@ import (
 //go:embed web-workbench-owner-v1.0.7.json
 var webWorkbenchOwner []byte
 
-func webWorkbenchCases() ([]rsi.Case, error) {
+//go:embed web-workbench-owner-v1.0.8.json
+var webWorkbenchBranchOwner []byte
+
+func webWorkbenchCases(version string) ([]rsi.Case, error) {
+	fixture := webWorkbenchOwner
+	if version == "1.0.8" {
+		fixture = webWorkbenchBranchOwner
+	}
 	var c rsi.Case
-	if err := json.Unmarshal(webWorkbenchOwner, &c); err != nil {
+	if err := json.Unmarshal(fixture, &c); err != nil {
 		return nil, err
 	}
 	return []rsi.Case{c}, nil

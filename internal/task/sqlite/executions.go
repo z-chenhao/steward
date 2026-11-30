@@ -127,7 +127,11 @@ func (r *Reader) Execution(ctx context.Context, id string) (task.ExecutionDetail
 		return out, err
 	}
 	slices.Reverse(out.Instructions)
-	out.Messages, _, err = relatedDeliveries(ctx, tx, v.TaskRef, id, 0)
+	out.Branch, err = readBranch(ctx, tx, v.TaskRef)
+	if err != nil {
+		return out, err
+	}
+	out.Messages, out.ForkableSequences, _, err = relatedDeliveries(ctx, tx, v.TaskRef, id, 0)
 	if err != nil {
 		return out, err
 	}
