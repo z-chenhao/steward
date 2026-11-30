@@ -69,7 +69,7 @@ def tree(root):
     return {str(p.relative_to(root)): digest(p) for p in sorted(root.rglob('*')) if p.is_file()}
 
 
-def prepare(binary, root, mode='edit', metadata=None):
+def prepare(binary, root, mode='edit', metadata=None, extra_toolchains=()):
     repo = root / 'repo'
     shutil.copytree(Path(__file__).resolve().parents[2] / 'tests/fixtures/coding-v1', repo)
     # The production sandbox rejects symlinked roots. macOS tempfile paths
@@ -94,7 +94,7 @@ def prepare(binary, root, mode='edit', metadata=None):
     (root / 'provider').mkdir()
     shutil.copyfile(Path(__file__).resolve().parents[2] / 'tests/fixtures/m3-capabilities-v1.json',
                     root / 'provider/mcp-data.json')
-    toolchains = [str(Path(shutil.which('go')).resolve().parent.parent)]
+    toolchains = [str(Path(shutil.which('go')).resolve().parent.parent), *extra_toolchains]
     if sys.platform == 'darwin':
         # Select the trusted developer Git directly. /usr/bin/git is a shim
         # that can launch Xcode's configuration UI outside the sandbox scope.

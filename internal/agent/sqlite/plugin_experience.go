@@ -28,8 +28,8 @@ func minimumExperienceRuns(reason string) int {
 	}
 	return 1
 }
-func (r *Runs) prepareExperiencePolicy(ctx context.Context, reason string) (experiencePolicy, error) {
-	p := experiencePolicy{RequiredRuns: minimumExperienceRuns(reason)}
+func (r *Runs) prepareExperiencePolicy(ctx context.Context, request contract.Request) (experiencePolicy, error) {
+	p := experiencePolicy{RequiredRuns: minimumExperienceRuns(request.Reason)}
 	err := r.evidenceReadTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		p.Managed, err = managedService(ctx, tx, contract.Contract)
@@ -45,7 +45,7 @@ func (r *Runs) prepareExperiencePolicy(ctx context.Context, reason string) (expe
 		return p, errExperienceUnavailable
 	}
 	h := *r.plugins
-	raw, _ := json.Marshal(contract.Request{Reason: reason})
+	raw, _ := json.Marshal(request)
 	result, err := h.ReadService(ctx, p.Revision, contract.Contract, raw, nil)
 	if errors.Is(err, rsi.ErrNotFound) || errors.Is(err, rsi.ErrRevoked) {
 		return p, errExperienceUnavailable
@@ -57,7 +57,7 @@ func (r *Runs) prepareExperiencePolicy(ctx context.Context, reason string) (expe
 	if err = rsiplugin.DecodeResult(result, &policy); err != nil {
 		return p, err
 	}
-	if !validExperiencePolicy(reason, policy) {
+	if !validExperiencePolicy(request.Reason, policy) {
 		return p, rsi.ErrInvalid
 	}
 	p.RequiredRuns = policy.RequiredRuns

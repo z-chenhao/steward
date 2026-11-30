@@ -24,11 +24,13 @@ flowchart TD
 读取已有 Skill 按需执行。经验候选来自 CLI 的显式提案或本机 Chat 的已授权学习输入。Reviewer 验证候选，所有者操作晋升。新 Run 读取新版本。
 
 - **F-022**：受控目录 list/view 与全目录指纹冻结已实现。 普通 Main/Worker 不管理目录；变化不热替换旧 Run 的冻结 Skill。
-- **F-023**：可信 Reviewer 有 propose/verify/promote/reject/retire。独立成功和失败恢复使用已审批的精确测试回执。其他方法证据需要独立标准。
+- **F-023**：可信 Reviewer 有 propose/verify/promote/reject/retire。独立成功和失败恢复使用已审批的 Go 或 Node 精确测试回执。其他方法证据需要独立标准。
 
 ### 已授权结果学习
 
 Task 原执行与后来复验由本机所有者和 Reviewer 消费。Host 在接纳授权消息的同一事务查询不可变 `conversation_intent`，读取同所有者的确切 `tool_invocation`、`approval` 和 Run 与 Task 归属。重复成功要求相同的所有者命名方法和独立的 Task。失败恢复要求失败的测试回执及同 Task 紧邻后继 epoch 的成功回执，且两次运行的工具资源相同。任务当前代次、批准哈希、一次已知执行、完整退出证明与 Forget 边界都参与裁决。原始日志由原回执保留。
+
+`experience-learning` 1.0.4 接纳私有配方输入 `outcome_suite=node_tap`。插件只接收原因和套件类型。Host 用冻结 Bash 命令和终态结果确认 `node --test --test-reporter=tap` 至少执行一项测试。计数和退出码须一致，取消、跳过、todo、超时和截断拒绝作为证明。混合 Go 和 Node 回执不算同一套件。复验从候选的不可变来源引用和回执参数恢复相同命令，无需另存状态。原有 Go 候选继续使用原命令。旧插件仅接纳原配方输入。TAP 确认已审批测试的执行结果。代码和断言的质量仍由所有者审核。浏览器示范文件由操作者导入，缺少受信执行回执，仍保留于私有草案流程。
 
 `FormData` 会用 CRLF 提交 Web Chat 的多行文字。Host 只在解析显式学习指令和匹配历史授权时将 CRLF 当作 LF。Conversation、回执和命令的原始字节继续参与原有读回和校验。
 

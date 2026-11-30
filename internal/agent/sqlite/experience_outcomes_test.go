@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -191,11 +192,17 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 }
 
 func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) {
+	for _, tc := range []struct{ name, command string }{{"Go", experienceTestCommand}, {"Node", experienceNodeCommand}} {
+		t.Run(tc.name, func(t *testing.T) { testExperienceApprovedRecovery(t, tc.command) })
+	}
+}
+
+func testExperienceApprovedRecovery(t *testing.T, command string) {
 	ctx := context.Background()
 	s, r, a, run := outcomeRuntime(t)
 	config := skill.Config{Root: t.TempDir(), Scope: "agent"}
-	failed, taskRef := run("test-failed", experienceTestCommand, "", 1)
-	other, _ := run("test-unrelated", experienceTestCommand, "", 0)
+	failed, taskRef := run("test-failed", command, "", 1)
+	other, _ := run("test-unrelated", command, "", 0)
 	note := func(a, b string) string {
 		return "/learn-recovery recovered-method\r\n" + a + "\r\n" + b + "\r\nRecover a failed test.\nInspect the failing assertion.\r\nRepair it and rerun the test."
 	}
@@ -204,7 +211,7 @@ func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) 
 			t.Fatal(key, err)
 		}
 	}
-	passed, _ := run("test-recovered", experienceTestCommand, taskRef, 0)
+	passed, _ := run("test-recovered", command, taskRef, 0)
 	original := mustSubmit(t, a, "learn-recovery", note(failed, passed))
 	mustDrain(t, a)
 	items := outcomeCandidates(t, r, config)
@@ -238,7 +245,7 @@ func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) 
 	if len(items) != 2 || items[0]["status"] != "rejected" {
 		t.Fatal("rejected recovery was resurrected", items)
 	}
-	run("test-later", experienceTestCommand, taskRef, 0)
+	run("test-later", command, taskRef, 0)
 	if _, err := a.Submit(ctx, "stale-recovery", note(failed, passed)); !errors.Is(err, agent.ErrConflict) {
 		t.Fatal("stale recovery remained learnable", err)
 	}
@@ -260,7 +267,11 @@ func outcomeRuntime(t *testing.T) (*Store, *Runs, agent.Actor, func(key, command
 		Invoke: func(_ context.Context, req tool.Request) tool.Outcome {
 			var args struct{ Command string }
 			_ = json.Unmarshal([]byte(req.Arguments), &args)
-			out, _ := json.Marshal(map[string]any{"exit_code": exit, "timed_out": false, "command": args.Command, "truncated": false, "output": "PRIVATE_COMMAND_OUTPUT"})
+			output := "PRIVATE_COMMAND_OUTPUT"
+			if args.Command == experienceNodeCommand {
+				output = fmt.Sprintf("TAP version 13\n1..1\n# tests 1\n# suites 0\n# pass %d\n# fail %d\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 62.107333\n", 1-exit, exit)
+			}
+			out, _ := json.Marshal(map[string]any{"exit_code": exit, "timed_out": false, "command": args.Command, "truncated": false, "output": output})
 			return tool.Outcome{Result: tool.Result{Text: string(out)}}
 		},
 	}

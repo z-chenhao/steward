@@ -34,7 +34,7 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 **当前实现**：本机所有者在 CLI 或 Web Chat 标记纠正、合格测试成功或恢复结果。Steward 按独立来源自动创建候选并保留原始授权和回执引用。Reviewer 校验候选，所有者决定晋升、拒绝或退役。
 
-**边界与剩余工作**：结果触发与验证限于已审批且完整返回的 `go test -race ./...`。其他类型的方法证据需要各自的可核验标准。
+**边界与剩余工作**：结果触发与独立复验支持已审批且完整返回的 `go test -race ./...` 和 `node --test --test-reporter=tap`。Node 必须运行实际测试并返回完整、与退出码一致的 TAP 汇总。其他方法需要可核验的结果标准和独立复验入口。
 
 **与插件自进化的关系**：本项负责方法经验学习；[F-070／F-072](plugins-evolution.md) 分别负责功能插件托管及候选验证、审计、激活与回退。现有 Reviewer 不代表插件可自行修改、验收或部署，也不替代独立 Guardian。
 
@@ -46,7 +46,7 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 要学习试验结果，请在本机 Chat 提交一条纯文本授权消息。Web 和 CLI 均接受 LF 或 CRLF 换行。使用 `/learn-success NAME` 时，第二行填确切的 `invocation:REF`。接着写一行说明和至少两行可复用步骤。用另一 Task 的已审批成功回执发送相同名称、说明和步骤。配方达到独立试验门槛后创建一个候选。
 
-要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执均须来自已审批、未超时、未截断的精确测试命令。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用。
+要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执须来自同一精确测试命令。命令必须已审批且未超时，结果必须完整。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用。
 
 对结果触发的候选，向 `skill manage` 提交 `start_verification`，附上 `candidate_ref`、当前 `version` 和每次试验独立的 `request_key`。返回的 `task_ref` 对应已固定候选方法的新 Task。按标准流程审批该次测试，再用该 Task 的 Root 执行回执提交 `verify`。相同请求键重试返回同一 Task。
 
@@ -65,9 +65,7 @@ Worker Skill capabilities remain list/view. `skill manage` reads a JSON operatio
 `name`, `description`, a short reusable `procedure`, `reason` (`correction`,
 `recovered_failure`, `success`) and accessible `source_refs`.
 
-Verification supplies a `candidate_ref`, current `version` and `verification_ref`
-(`invocation:REF`). It must resolve to a successful real builtin__bash invocation with the exact accepted command
-in a completed authorized Run, reporting exit_code=0, timed_out=false and untruncated output for `go test -race ./...`.
+Verification supplies a `candidate_ref`, current `version`, and `verification_ref` (`invocation:REF`). The receipt must come from a successful `builtin__bash` invocation in a completed authorized Run. Outcome candidates use the exact command in their original receipts. Explicit proposals and correction candidates use `go test -race ./...`. Verification requires a zero exit code and complete output before the timeout.
 The default policy requires two independent successes for verification of
 success candidates and one for correction or recovery. The Reviewer starts a
 separate Task bound to the method before each outcome verification. Explicit

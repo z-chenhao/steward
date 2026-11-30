@@ -8,12 +8,15 @@ import (
 
 func experienceCases() []rsi.Case {
 	out := []rsi.Case{}
-	for _, reason := range []string{"success", "correction", "recovered_failure"} {
+	for _, request := range []contract.Request{
+		{Reason: "success"}, {Reason: "correction"}, {Reason: "recovered_failure"},
+		{Reason: "success", OutcomeSuite: contract.NodeTAPSuite}, {Reason: "recovered_failure", OutcomeSuite: contract.NodeTAPSuite},
+	} {
 		n := 1
-		if reason == "success" {
+		if request.Reason == "success" {
 			n = 2
 		}
-		input, _ := json.Marshal(contract.Request{Reason: reason})
+		input, _ := json.Marshal(request)
 		expected, _ := json.Marshal(contract.Policy{RequiredRuns: n, Introduction: ""})
 		out = append(out, rsi.Case{InstanceID: "experience-learning", Contract: contract.Contract, Input: input, Expected: expected})
 	}

@@ -12,6 +12,30 @@
       "instance_id": "experience-learning",
       "contract": "steward.experience-policy/1",
       "input": {
+        "reason": "success",
+        "outcome_suite": "node_tap"
+      },
+      "expected": {
+        "required_runs": 2,
+        "introduction": ""
+      }
+    },
+    {
+      "instance_id": "experience-learning",
+      "contract": "steward.experience-policy/1",
+      "input": {
+        "reason": "recovered_failure",
+        "outcome_suite": "node_tap"
+      },
+      "expected": {
+        "required_runs": 1,
+        "introduction": ""
+      }
+    },
+    {
+      "instance_id": "experience-learning",
+      "contract": "steward.experience-policy/1",
+      "input": {
         "reason": "success"
       },
       "expected": {

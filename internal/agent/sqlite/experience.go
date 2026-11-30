@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/plugin/experiencelearning/contract"
 	"github.com/z-chenhao/assistant/internal/skill"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
@@ -40,7 +41,7 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 	policy := experiencePolicy{}
 	if q.Operation == "propose" {
 		var err error
-		policy, err = r.prepareExperiencePolicy(ctx, q.Reason)
+		policy, err = r.prepareExperiencePolicy(ctx, contract.Request{Reason: q.Reason})
 		if err != nil {
 			return nil, err
 		}
@@ -84,8 +85,11 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if !automatic || (status != "candidate" && status != "verified") {
 				return agent.ErrConflict
 			}
-			var err error
-			result, err = r.startExperienceVerification(ctx, tx, owner, id, hash, version, q)
+			command, err := experienceCandidateCommand(ctx, tx, refs)
+			if err != nil {
+				return err
+			}
+			result, err = r.startExperienceVerification(ctx, tx, owner, id, hash, version, q, command)
 			return err
 		}
 		if q.Version != version {
@@ -112,17 +116,24 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if status != "candidate" && status != "verified" {
 				return agent.ErrConflict
 			}
-			var runID, raw string
+			var runID string
 			invocationID := strings.TrimPrefix(q.VerificationRef, "invocation:")
-			if e := tx.QueryRowContext(ctx, `SELECT i.run_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id) WHERE i.invocation_id=? AND i.tool_name='builtin__bash' AND json_extract(i.arguments_json,'$.command')=? AND i.status='succeeded' AND r.agent_id=? AND r.status='completed'`, invocationID, experienceTestCommand, owner).Scan(&runID, &raw); e != nil {
-				return e
-			}
-			if exit, ok := experienceTestExit(raw); !ok || exit != 0 {
-				return agent.ErrConflict
-			}
 			if automatic {
-				if e := checkIndependentOutcomeVerification(ctx, tx, owner, id, hash, q.VerificationRef, refs, createdAt); e != nil {
+				command, e := experienceCandidateCommand(ctx, tx, refs)
+				if e != nil {
 					return e
+				}
+				runID, e = checkIndependentOutcomeVerification(ctx, tx, owner, id, hash, q.VerificationRef, refs, createdAt, command)
+				if e != nil {
+					return e
+				}
+			} else {
+				var raw string
+				if e := tx.QueryRowContext(ctx, `SELECT i.run_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id) WHERE i.invocation_id=? AND i.tool_name='builtin__bash' AND json_extract(i.arguments_json,'$.command')=? AND i.status='succeeded' AND r.agent_id=? AND r.status='completed'`, invocationID, experienceTestCommand, owner).Scan(&runID, &raw); e != nil {
+					return e
+				}
+				if exit, ok := experienceCommand(experienceTestCommand).outcome(raw); !ok || exit != 0 {
+					return agent.ErrConflict
 				}
 			}
 			if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO skill_verification VALUES(?,?,?,?,?)`, id, invocationID, runID, hash, time.Now().UnixMicro()); e != nil {

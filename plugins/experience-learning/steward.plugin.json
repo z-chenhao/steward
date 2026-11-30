@@ -1,7 +1,7 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.experience-learning",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "feature_ids": [
     "F-023"
   ],
@@ -23,6 +23,10 @@
               "correction",
               "recovered_failure"
             ]
+          },
+          "outcome_suite": {
+            "type": "string",
+            "enum": ["node_tap"]
           }
         },
         "required": [

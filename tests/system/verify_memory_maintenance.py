@@ -2,9 +2,12 @@
 """M6 Curator, forget revocation, compaction and Reviewer through the real CLI."""
 import argparse
 from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 
@@ -71,6 +74,75 @@ def skill_list(h, key, query):
     return json.loads(result['text'])
 
 
+def node_experience(h, node, unrelated_go_proof):
+    command = 'node --test --test-reporter=tap'
+    fixture = h.root / 'repo' / 'experience.test.mjs'
+    name = 'independent-node-tests'
+
+    def review(operation, **args):
+        return h.command('skill', 'manage', text=json.dumps(dict(operation=operation, **args)))
+
+    def candidates():
+        return [candidate for candidate in review('list')['candidates'] if candidate['name'] == name]
+
+    def consent(key, invocation):
+        marker = f'/learn-success {name}\ninvocation:{invocation["invocation_id"]}\n'
+        return h.send(key, marker + 'Check the Node change.\nRead its assertion.\nRun the isolated Node tests.')
+
+    empty = call(h, 'node-no-tests', 'builtin__bash', {'command': command})
+    result = json.loads(content(empty)['text'])
+    require(result['exit_code'] == 0 and '# tests 0\n' in result['output'], 'Node zero-test oracle did not execute')
+    rejected = h.command('chat', 'send', 'learn-node-empty', text=(
+        f'/learn-success {name}\ninvocation:{empty["invocation_id"]}\n'
+        'Check the Node change.\nRead its assertion.\nRun the isolated Node tests.'), ok=False)
+    require(rejected.returncode != 0, 'zero-test suite became experience evidence')
+
+    first_program = "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\n"
+    first_program += "test('addition', () => assert.equal(2 + 2, 4));\n"
+    second_program = first_program.replace("'addition'", "'multiplication'").replace('2 + 2, 4', '3 * 3, 9')
+    fixture.write_text(first_program)
+    first = call(h, 'node-first', 'builtin__bash', {'command': command})
+    first_consent = consent('learn-node-first', first)
+    consent('learn-mixed-go-node', unrelated_go_proof)
+    require(not candidates(), 'Node and Go evidence were combined into one candidate')
+    h.command('chat', 'work')
+
+    fixture.write_text(second_program)
+    second = call(h, 'node-second', 'builtin__bash', {'command': command})
+    second_consent = consent('learn-node-second', second)
+    candidate, = candidates()
+    selection = dict(candidate_ref=candidate['candidate_ref'], version=candidate['version'])
+    sources = review('view', **selection)['source_refs']
+    require(sources == ['conversation:' + first_consent['message_id'], 'invocation:' + first['invocation_id'],
+                        'conversation:' + second_consent['message_id'], 'invocation:' + second['invocation_id']],
+            'candidate lost independent Node execution and consent references')
+    h.command('chat', 'work')
+
+    verification = []
+    for i, program in enumerate((first_program, second_program)):
+        fixture.write_text(program)
+        trial = review('start_verification', request_key=f'review-node-{i}', **selection)
+        h.command('chat', 'work')
+        approval, = [value for value in h.command('approval', 'list') if value['status'] == 'pending']
+        require(json.loads(approval['arguments'])['command'] == command, 'Reviewer did not pin the Node test command')
+        h.command('approval', 'approve', approval['approval_id'], approval['frozen_arguments_hash'])
+        h.command('chat', 'work')
+        with closing(sqlite3.connect(h.root / 'data' / 'state.db')) as db:
+            invocation_id, raw = db.execute('''SELECT i.invocation_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id)
+                 JOIN task t USING(task_id) WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='succeeded' ''',
+                 (trial['task_ref'],)).fetchone()
+        result = json.loads(json.loads(raw)['text'])
+        require(result['exit_code'] == 0 and '# pass 1\n' in result['output'], 'Node verification did not execute the sample')
+        checked = review('verify', verification_ref='invocation:' + invocation_id, **selection)
+        require(checked['status'] == ('candidate', 'verified')[i], 'independent Node receipt did not advance Reviewer')
+        selection['version'] = checked['version']
+        verification.append(invocation_id)
+    review('reject', **selection)
+    return dict(name='opted-in-node-test-success', sources=sources, verification=verification, reviewed_status='rejected',
+                node_version=subprocess.check_output([node, '--version'], text=True).strip(),
+                node_sha256=hashlib.sha256(node.read_bytes()).hexdigest())
+
+
 def run(binary, failure_evidence=None):
     report = {'scope': 'M6 memory/context/Skill contracts and GC-01/02/03/06 fragments; not full product scores',
               'scenarios': [], 'passed': False}
@@ -79,13 +151,15 @@ def run(binary, failure_evidence=None):
         embeddings = Embeddings()
         h = None
         try:
+            node = Path(shutil.which('node')).resolve()
             # Fixed control/search schemas and protected recall results need a
             # 16K workload profile. Long-history input below still exceeds it.
             h = prepare(binary, root, metadata=dict(
                 name='memory and tool discovery fixture', provider_kind='openai_compatible',
                 endpoint='http://127.0.0.1:1/v1', wire_api='openai_completions',
                 model_id='fixture-model', context_window=16384, max_output_tokens=1024,
-                compatibility=dict(tool_result_format='openai'), capabilities=dict(text_input=True)))
+                compatibility=dict(tool_result_format='openai'), capabilities=dict(text_input=True)),
+                extra_toolchains=(str(node.parent.parent),))
             h.env['STEWARD_MEMORY_KEY'] = 'S' * 32
             require(len(h.env['STEWARD_MEMORY_KEY']) == 32, 'synthetic key length')
             with (root / 'config.yaml').open('a') as cfg:
@@ -481,6 +555,7 @@ def run(binary, failure_evidence=None):
             h.command('skill', 'manage', text=json.dumps(dict(selection, operation='reject')))
             report['scenarios'].append(dict(name='opted-in-independent-test-success', sources=learned_detail['source_refs'],
                                             verified=True, reviewed_status='rejected'))
+            report['scenarios'].append(node_experience(h, node, unrelated))
             work(h)
             manage(h, 'forget-health-category', operation='forget', category='health')
             work(h)

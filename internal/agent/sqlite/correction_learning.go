@@ -29,6 +29,7 @@ type experienceLearning struct {
 	policy   experiencePolicy
 	proofs   []string
 	method   string
+	command  experienceCommand
 }
 
 // A user opts in per marked CLI/Web message. Other channels and normal user
@@ -83,7 +84,19 @@ func (r *Runs) planExperienceLearning(ctx context.Context, parts []conversation.
 	if !q.Valid() {
 		return nil, agent.ErrConflict
 	}
-	policy, e := r.prepareExperiencePolicy(ctx, reason)
+	policyRequest := contract.Request{Reason: reason}
+	var command experienceCommand
+	if len(proofs) != 0 {
+		var e error
+		command, e = r.ownerExperienceCommand(ctx, proofs[len(proofs)-1])
+		if e != nil {
+			return nil, e
+		}
+		if command == experienceNodeCommand {
+			policyRequest.OutcomeSuite = contract.NodeTAPSuite
+		}
+	}
+	policy, e := r.prepareExperiencePolicy(ctx, policyRequest)
 	if e != nil {
 		return nil, e
 	}
@@ -110,7 +123,7 @@ func (r *Runs) planExperienceLearning(ctx context.Context, parts []conversation.
 	if reason == "success" && plan.IndependentRuns > 8 {
 		return nil, agent.ErrConflict
 	}
-	return &experienceLearning{q, plan.Procedure, plan.IndependentRuns, policy, proofs, method}, nil
+	return &experienceLearning{q, plan.Procedure, plan.IndependentRuns, policy, proofs, method, command}, nil
 }
 
 func (r *Runs) materializeExperienceLearning(ctx context.Context, tx *sql.Tx, owner, messageID string, p *experienceLearning) error {

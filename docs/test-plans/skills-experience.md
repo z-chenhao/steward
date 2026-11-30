@@ -34,7 +34,7 @@
 | [tests/system/verify_capabilities.py](../../tests/system/verify_capabilities.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
 | [tests/system/verify_memory_maintenance.py](../../tests/system/verify_memory_maintenance.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
 
-- **F-023 剩余覆盖**：当前结果与验证均使用经审批的确切 bash 测试命令。其他方法需要可核验的结果标准。
+- **F-023 剩余覆盖**：当前结果与验证覆盖经审批的 Go 和 Node 精确测试命令。其他执行类型需要可核验的结果标准。浏览器样例复验仍属于私有草案流程。
 
 ## 执行与完成判定
 
@@ -61,3 +61,5 @@
 `TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 用真实 Task 追加触发新的 Root，并用混合换行提交恢复授权。交叉 Task、无失败和旧代次被拒绝。合格候选保留已审批的失败与恢复回执及授权消息。拒绝后重报仍保留拒绝状态。
 
 `memory-maintenance` 让真实 CLI 在一次性工作区执行测试，核对自动候选的原始回执和后续独立验证。运行 `make build` 后执行 `python3 tests/system/runner.py --gate memory-maintenance --binary bin/steward --evidence "$(mktemp -d)"`。`make test-memory` 包含新结果触发的 race 回归。
+
+`memory-maintenance` 在一次性项目用正式 Bash 入口运行固定 Node 命令。它确认零测试即使退出为零也被拒绝，混合 Go 和 Node 回执不形成候选，两份不同样例的 Node 回执保留原始授权。Reviewer 启动两个分别审批的 Task，复跑各自样例并检查晋升门槛。报告记录实际 Node 版本和二进制 SHA-256。`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 分别验证 Go 与 Node 的原失败和同 Task 后继成功。

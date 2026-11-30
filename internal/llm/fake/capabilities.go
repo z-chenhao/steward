@@ -42,9 +42,13 @@ func capabilitiesReply(request llm.GenerationRequest) llm.GenerationResult {
 	if lastMessage.Role == "user" && lastMessage.Origin != "runtime" && lastMessage.Text == "Responsive MCP ping" {
 		return llm.GenerationResult{Text: "RESPONSIVE_MCP_PONG"}
 	}
-	if lastMessage.Role == "user" && strings.HasPrefix(lastMessage.Text, "Task anchor: Verify experience method\n") &&
-		strings.Contains(lastMessage.Text, "Review the flag implementation.") && hasTool(request.Tools, "builtin__bash") {
-		return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "verify-experience", Name: "builtin__bash", Arguments: `{"command":"go test -race ./...","timeout":120}`}}}
+	if lastMessage.Role == "user" && strings.HasPrefix(lastMessage.Text, "Task anchor: Verify experience method\n") && hasTool(request.Tools, "builtin__bash") {
+		for _, command := range []string{"go test -race ./...", "node --test --test-reporter=tap"} {
+			if strings.Contains(lastMessage.Text, "exact test command `"+command+"`") {
+				args, _ := json.Marshal(map[string]any{"command": command, "timeout": 120})
+				return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "verify-experience", Name: "builtin__bash", Arguments: string(args)}}}
+			}
+		}
 	}
 	if lastMessage.Origin == "runtime" {
 		text := lastMessage.Text
