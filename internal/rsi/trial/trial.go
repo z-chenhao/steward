@@ -39,18 +39,20 @@ type Plan struct {
 	MaxCases        int             `json:"max_cases"`
 	TimeoutMS       int             `json:"timeout_ms"`
 	RollbackMS      int             `json:"rollback_timeout_ms"`
+	ExportDirectory string          `json:"export_directory,omitempty"`
 }
 
 type Report struct {
-	PlanDigest  string        `json:"plan_digest,omitempty"`
-	Build       *BuildReceipt `json:"build,omitempty"`
-	Candidate   string        `json:"candidate_id,omitempty"`
-	Observation string        `json:"observation,omitempty"`
-	Selected    rsi.Status    `json:"selection"`
-	Cases       int           `json:"verification_cases"`
-	ElapsedMS   int64         `json:"elapsed_ms"`
-	Rollback    *rsi.Receipt  `json:"rollback,omitempty"`
-	Audit       []rsi.Audit   `json:"audit,omitempty"`
+	PlanDigest      string        `json:"plan_digest,omitempty"`
+	Build           *BuildReceipt `json:"build,omitempty"`
+	Candidate       string        `json:"candidate_id,omitempty"`
+	Observation     string        `json:"observation,omitempty"`
+	Selected        rsi.Status    `json:"selection"`
+	Cases           int           `json:"verification_cases"`
+	ElapsedMS       int64         `json:"elapsed_ms"`
+	Rollback        *rsi.Receipt  `json:"rollback,omitempty"`
+	Audit           []rsi.Audit   `json:"audit,omitempty"`
+	ExportDirectory string        `json:"export_directory,omitempty"`
 }
 
 // Run opens a fresh store before installing either package. It has no route
@@ -86,6 +88,7 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 		return report, err
 	}
 	defer closeRuns()
+	var observed *rsi.ResolvedGraph
 	defer func() {
 		report.ElapsedMS = time.Since(start).Milliseconds()
 		read, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
@@ -94,6 +97,9 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 		report.Selected, statusErr = h.Store.Status(read)
 		report.Audit, auditErr = h.Store.Audit(read)
 		err = errors.Join(err, statusErr, auditErr)
+		if err == nil && observed != nil && p.ExportDirectory != "" {
+			report.ExportDirectory, err = exportCandidate(deadline, p.ExportDirectory, h.Catalog, *observed)
+		}
 	}()
 
 	if err = h.Store.PutPolicy(deadline, p.BaselinePolicy); err != nil {
@@ -178,6 +184,7 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 	}
 	auditErr := store.Plugins().RecordTrialObservation(recovery, evidence)
 	if report.Observation == "passed" && auditErr == nil {
+		observed = &target
 		return report, nil
 	}
 	err = h.Propose(recovery, rsi.Candidate{ID: "trial-rollback", Baseline: target.Revision, Target: baseline.Revision, PolicyID: p.BaselinePolicy.ID, Goal: "Restore preauthorized local baseline"})

@@ -1,10 +1,12 @@
 package rsi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,8 +16,8 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
-func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
-	requireSandbox(t)
+func trialPlan(t *testing.T) trial.Plan {
+	t.Helper()
 	base := manifest()
 	base.PluginID = "steward.trial-fixture"
 	base.Hooks, base.Tools = nil, nil
@@ -42,9 +44,8 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := trial.Build{Template: template, Digest: targetDigest}
-	baseRevision := trialRevision(t, baseline.Digest, "-baseline")
 	targetRevision := trialRevision(t, target.Digest, "-candidate")
-	plan := trial.Plan{
+	return trial.Plan{
 		Instance: "test", Baseline: baseline, BaselineConfig: json.RawMessage(`{"tag":"-baseline"}`), Target: target, TargetRevision: targetRevision,
 		BaselinePolicy: rsi.Policy{ID: "owner-baseline", AllowedContracts: []string{"steward.echo/1", "steward.trial-draft/1", "steward.trial-proposal/1"}, AllowedRequests: []string{"evolution.propose"},
 			Cases: []rsi.Case{
@@ -57,7 +58,16 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 		Generate: trial.Invocation{Contract: "steward.trial-draft/1", Input: json.RawMessage(`{}`)}, ProposalService: "steward.trial-proposal/1",
 		Observe: trial.Invocation{Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"effect"}`)}, Expected: json.RawMessage(`{"text":"effect-candidate-generated"}`), MaxCases: 7, TimeoutMS: 15000, RollbackMS: 8000,
 	}
-	for _, name := range []string{"passes", "mismatch", "unknown", "wrong-graph", "wrong-build", "budget", "independent-gate", "generator-cannot-propose"} {
+}
+
+func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
+	requireSandbox(t)
+	plan := trialPlan(t)
+	baseRevision := trialRevision(t, plan.Baseline.Digest, "-baseline")
+	targetRevision := plan.TargetRevision
+	targetDigest := plan.Target.Digest
+	recipeDigest := rsiplugin.FileDigest([]byte(`{"suffix":"-generated"}`))
+	for _, name := range []string{"passes", "mismatch", "unknown", "unavailable", "wrong-graph", "wrong-build", "budget", "independent-gate", "generator-cannot-propose"} {
 		t.Run(name, func(t *testing.T) {
 			p := plan
 			var wantErr error
@@ -69,8 +79,11 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 			case "unknown":
 				p.Observe.Input = json.RawMessage(`{"text":"timeout"}`)
 				wantObservation, wantRevision, wantCases, wantEpoch = "unknown", baseRevision, 7, 3
+			case "unavailable":
+				p.Observe.Contract = "steward.unavailable/1"
+				wantObservation, wantRevision, wantCases, wantEpoch = "unavailable", baseRevision, 7, 3
 			case "wrong-graph":
-				p.TargetRevision = trialRevision(t, target.Digest, "-unauthorized")
+				p.TargetRevision = trialRevision(t, targetDigest, "-unauthorized")
 				wantErr, wantObservation, wantRevision, wantCases, wantEpoch = rsi.ErrConflict, "", baseRevision, 3, 1
 			case "wrong-build":
 				p.Generate.Input = json.RawMessage(`{"suffix":"-unapproved"}`)
@@ -87,9 +100,21 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 				p.Generate = trial.Invocation{Contract: p.ProposalService, Input: request}
 				wantErr, wantObservation, wantRevision, wantCases, wantEpoch = rsi.ErrUnknown, "", baseRevision, 3, 1
 			}
+			if name != "passes" {
+				p.ExportDirectory = t.TempDir()
+			}
 			report, err := trial.Run(context.Background(), p)
 			if !errors.Is(err, wantErr) || report.Observation != wantObservation || report.Selected != (rsi.Status{Revision: wantRevision, Epoch: wantEpoch}) || report.Cases != wantCases {
 				t.Fatalf("observation %q, selection %+v, cases %d, error %v", report.Observation, report.Selected, report.Cases, err)
+			}
+			if report.ExportDirectory != "" {
+				t.Fatalf("unexpected export: %s", report.ExportDirectory)
+			}
+			if p.ExportDirectory != "" {
+				entries, err := os.ReadDir(p.ExportDirectory)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("rejected candidate left files: %v, %v", entries, err)
+				}
 			}
 			if wantObservation == "" {
 				if name == "wrong-graph" || name == "wrong-build" {
@@ -111,7 +136,7 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 			if !strings.HasPrefix(report.Candidate, "candidate-") {
 				t.Fatalf("missing SDK proposal: %+v", report)
 			}
-			if report.Build == nil || *report.Build != (trial.BuildReceipt{Template: template.Digest, Package: targetDigest, Recipe: recipeDigest}) {
+			if report.Build == nil || *report.Build != (trial.BuildReceipt{Template: plan.Target.Template.Digest, Package: targetDigest, Recipe: recipeDigest}) {
 				t.Fatalf("wrong sealed build: %+v", report.Build)
 			}
 			observations, accepted, completed := 0, 0, 0
@@ -129,7 +154,14 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 					completed++
 				}
 			}
-			if observations != 1 || accepted != 1 || (completed == 0) != (wantObservation == "unknown") {
+			wantAccepted, wantCompleted := 1, 1
+			if wantObservation == "unavailable" {
+				wantAccepted, wantCompleted = 0, 0
+			}
+			if wantObservation == "unknown" {
+				wantCompleted = 0
+			}
+			if observations != 1 || accepted != wantAccepted || completed != wantCompleted {
 				t.Fatalf("incorrect observation journal: %d observed, %d accepted, %d completed", observations, accepted, completed)
 			}
 			if wantEpoch == 3 && (report.Rollback == nil || report.Rollback.Previous != targetRevision || report.Rollback.Current != baseRevision) {
@@ -137,6 +169,125 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
+	requireSandbox(t)
+	root := t.TempDir()
+	bin := filepath.Join(root, "steward")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/steward")
+	build.Dir = "../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build steward: %s\n%v", out, err)
+	}
+	trialTemp, ownerRoot := filepath.Join(root, "temp"), filepath.Join(root, "owner")
+	if err := os.Mkdir(trialTemp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", trialTemp)
+	t.Setenv("STEWARD_DATA_ROOT", ownerRoot)
+	config := filepath.Join(root, "config.yaml")
+	cli := func(input any, output any, args ...string) {
+		t.Helper()
+		cmd := exec.Command(bin, append([]string{"-config", config, "plugin"}, args...)...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if input != nil {
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Stdin = bytes.NewReader(raw)
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("plugin %v: %s\n%s\n%v", args, stderr.String(), out, err)
+		}
+		if output != nil {
+			if err := json.Unmarshal(out, output); err != nil {
+				t.Fatalf("plugin %v: %s\n%v", args, out, err)
+			}
+		}
+	}
+	plan := trialPlan(t)
+	var temporary trial.Report
+	cli(plan, &temporary, "trial")
+	if temporary.Observation != "passed" || temporary.ExportDirectory != "" {
+		t.Fatalf("ordinary trial did not remain temporary: %+v", temporary)
+	}
+	plan.ExportDirectory = t.TempDir()
+	var report trial.Report
+	cli(plan, &report, "trial")
+	if report.Observation != "passed" || report.Selected.Revision != plan.TargetRevision || report.Build == nil || report.Build.Package != plan.Target.Digest || report.ExportDirectory == "" {
+		t.Fatalf("trial did not export the observed candidate: %+v", report)
+	}
+	if entries, err := os.ReadDir(trialTemp); err != nil || len(entries) != 0 {
+		t.Fatalf("trial state was retained: %v, %v", entries, err)
+	}
+	if _, err := os.Stat(ownerRoot); !os.IsNotExist(err) {
+		t.Fatalf("trial opened owner state: %v", err)
+	}
+	if info, err := os.Stat(report.ExportDirectory); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("export directory permissions: %v, %v", info, err)
+	}
+	packageDir := filepath.Join(report.ExportDirectory, "package")
+	entry, err := os.ReadFile(filepath.Join(packageDir, "plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(filepath.Join(plan.Target.Template.Directory, "plugin"))
+	if err != nil || !bytes.Equal(entry, original) {
+		t.Fatalf("exported executable differs from the approved template: %v", err)
+	}
+	recipe, err := os.ReadFile(filepath.Join(packageDir, "trial-recipe.json"))
+	if err != nil || string(recipe) != `{"suffix":"-generated"}` {
+		t.Fatalf("exported recipe differs from the observed recipe: %q, %v", recipe, err)
+	}
+	graph, err := os.ReadFile(filepath.Join(report.ExportDirectory, "graph.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("version: 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var initial, after rsi.Status
+	cli(nil, &initial, "status")
+	assertSelection := func(want rsi.Status) {
+		t.Helper()
+		cli(nil, &after, "status")
+		if after != want {
+			t.Fatalf("selection changed before explicit activation: got %+v, want %+v", after, want)
+		}
+	}
+	var pkg rsi.Package
+	cli(nil, &pkg, "install", packageDir)
+	if pkg.Digest != plan.Target.Digest {
+		t.Fatalf("installed digest %s, want %s", pkg.Digest, plan.Target.Digest)
+	}
+	assertSelection(initial)
+	var prepared rsi.ResolvedGraph
+	cli(json.RawMessage(graph), &prepared, "prepare")
+	if prepared.Revision != plan.TargetRevision {
+		t.Fatalf("prepared revision %s, want %s", prepared.Revision, plan.TargetRevision)
+	}
+	assertSelection(initial)
+	ownerPolicy := rsi.Policy{ID: "owner-promotion-policy", AllowedContracts: []string{"steward.echo/1"}, Cases: []rsi.Case{{
+		InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-candidate-generated"}`),
+	}}}
+	cli(ownerPolicy, nil, "policy")
+	candidate := rsi.Candidate{ID: "owner-promotion", Baseline: initial.Revision, Target: prepared.Revision, PolicyID: ownerPolicy.ID, Goal: "Owner approves promotion in a disposable root"}
+	cli(candidate, nil, "propose")
+	var decision struct {
+		ID string `json:"decision_ref"`
+	}
+	cli(nil, &decision, "verify", candidate.ID)
+	if decision.ID == "" {
+		t.Fatal("owner verification did not return a decision")
+	}
+	assertSelection(initial)
+	cli(rsi.Activation{OperationID: candidate.ID, Expected: initial.Revision, Target: candidate.Target, DecisionID: decision.ID, ExpectedEpoch: &initial.Epoch}, nil, "activate")
+	assertSelection(rsi.Status{Revision: plan.TargetRevision, Epoch: initial.Epoch + 1})
+	t.Logf("package %s, graph %s, owner decision %s, selection before activation %+v, after %+v", pkg.Digest, prepared.Revision, decision.ID, initial, after)
 }
 
 func trialSource(t *testing.T, m rsiplugin.Manifest) trial.Source {

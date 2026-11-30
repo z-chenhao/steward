@@ -187,7 +187,10 @@ flowchart LR
     A[所有者固定包、图和预算] --> B[隔离插件生成配置并提案]
     B --> G[Guardian 独立验证并激活]
     G --> R[新 Run 执行观察]
-    R -->|符合期望| K[保留试验选择]
+    R -->|符合期望并记入审计| K[按所有者请求导出包与图]
+    K --> I[所有者在目标数据根安装并准备]
+    I --> V[提交候选并独立验证]
+    V --> A2[所有者批准后显式激活]
     R -->|偏离、未知或不可用| U[重验并恢复预授权基线]
 ```
 
@@ -197,7 +200,11 @@ flowchart LR
 
 ### 所有者在目标数据根激活
 
-试验报告可以供所有者审查。激活需要目标数据根内的候选、独立政策和通过的裁定。所有者通过现有 `install`、`prepare`、`policy` 和 `propose` 提交确切封存包、图与当前基线，再用 `verify` 在该 Host 环境复验。所有者以 `activate` 提交操作 ID、预期图、目标图、裁定和可选的 `expected_epoch`。指定 epoch 时，停机再恢复等选择变更也会使原请求冲突。Guardian 仍重检环境、内容、已退役包、停机和隔离。试验报告没有跨数据根的裁定权，插件的 SDK 提案权限也不包含激活。此路径复用现有所有者控制面。
+所有者可在试验计划中指定已有的 `export_directory`。观察通过且写入审计后，Host 从实际执行的目录复制封存包，核对文件、包和图摘要，再原子发布到该目录下新建的私有目录。报告的 `export_directory` 指向发布目录，含 `package/` 和 `graph.json`。普通试验和观察失败的试验仍只清理临时根。导出使用已有的包与 SDK 图格式，权限与试验账本留在原试验内。`graph.json` 含生成的配置，按私有配置保管。进程在发布前异常退出时，可能留下私有的 `.candidate` 暂存目录。
+
+在目标数据根用 `plugin install DIR/package` 安装，用 `plugin prepare < DIR/graph.json` 准备。核对安装摘要与报告的 `build.package_digest`，并核对图版本与报告的 `selection.graph_revision`。`graph.json` 是试验的完整单实例图。目标组合有其他实例时，所有者应审查完整组合，合并绑定会生成新图版本。以目标数据根当前的图和 epoch 为基线，提交独立 `policy` 和 `propose`，再运行 `verify`。所有者批准后，显式调用 `activate` 并提交目标数据根的裁定与基线。安装、准备和验证期间保持原有选择。
+
+指定 `expected_epoch` 时，停机再恢复等选择变更也会使原请求冲突。Guardian 仍重检环境、内容、已退役包、停机和隔离状态。试验报告保留原试验的证据，目标数据根只接纳自己的独立裁定。
 
 ## 操作入口
 
@@ -214,7 +221,7 @@ flowchart LR
 | `plugin uninstall DIGEST` | 阻止未来选择，保留旧引用；活动包先移出选择 |
 | `plugin abandon` | 输入 `operation_id`、`graph_revision`，显式放弃未被引用且从未激活的准备图 |
 | `plugin reclaim DIGEST` | 回收无图引用的已退役包字节，保留不可变身份 |
-| `plugin trial` | 从 stdin 接收本地预授权计划，返回临时试验选择、观察、用例数、耗时和审计 |
+| `plugin trial` | 从 stdin 接收本地预授权计划，返回试验报告。计划指定 `export_directory` 时，成功观察后导出原封存包与图 |
 | `plugin status`／`audit` | 组合／epoch／停机状态，或最近 200 条审计 |
 | `plugin calls RUN`／`work` | 最近 200 个调用状态／显式消费订阅待办 |
 | `plugin stop`／`resume`／`quarantine REVISION` | 独立持久控制；隔离图不能重新激活 |
