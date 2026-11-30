@@ -149,6 +149,9 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404)
 			return
 		}
+		if r.URL.Path == "/artifact/preview" && r.URL.Query().Has("task") && s.taskArtifactRevision(w, r) {
+			return
+		}
 		ref := r.URL.Query().Get("ref")
 		d, e := s.Core.DescribeArtifact(r.Context(), ref)
 		if e != nil {
@@ -177,6 +180,11 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) post(w http.ResponseWriter, r *http.Request) error {
 	switch r.URL.Path {
+	case "/artifact/preview":
+		if !s.artifactPreviewAllowed(r) || !s.taskArtifactRevision(w, r) {
+			fail(w, http.StatusNotFound)
+		}
+		return nil
 	case "/api/skills/demonstration":
 		s.reviewDemonstration(w, r)
 		return nil

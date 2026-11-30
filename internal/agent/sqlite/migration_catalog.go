@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const currentSchemaVersion = 91
+const currentSchemaVersion = 92
 
 //go:embed migrations/*.sql
 var migrationSources embed.FS

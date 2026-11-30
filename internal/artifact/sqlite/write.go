@@ -118,7 +118,7 @@ func (s *Store) CommitTx(ctx context.Context, tx *sql.Tx, a artifact.Scope, st *
 	if err := s.scope(ctx, tx, a); err != nil {
 		return "", err
 	}
-	if st.input.RunOnly && a.RunID == "" {
+	if st.input.RunOnly && a.RunID == "" || st.input.OwnerOnly && (!a.Owner || a.TaskID == "" || a.RunID != "" || key != "") {
 		return "", artifact.ErrInvalid
 	}
 	var err error
@@ -162,7 +162,7 @@ func (s *Store) CommitTx(ctx context.Context, tx *sql.Tx, a artifact.Scope, st *
 	visibility := "agent"
 	if st.input.RunOnly {
 		visibility = "run"
-	} else if a.TaskID != "" {
+	} else if a.TaskID != "" && !st.input.OwnerOnly {
 		visibility = "task"
 	} else if a.RunID != "" {
 		visibility = "run"

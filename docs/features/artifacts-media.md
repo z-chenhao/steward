@@ -76,6 +76,18 @@ steward audio transcribe-local artifact:ID /absolute/path/to/ggml-tiny.en.bin
 
 **验收目标**：逐格式验证可获取的内容、原始文件关联、失败反馈和实际任务输出；质量由独立评测衡量。
 
+<a id="f-080"></a>
+
+### F-080 · 可持续编辑的交付物
+
+从原 Task 的交付消息选择「预览」，或从执行记录展开交付文件并选择「打开预览」。UTF-8 Markdown 和纯文本文件在 1 MiB 内可选择「编辑」和「保存修订」。从当前预览选择「下载」可导出该版文件。从修订能打开原稿和上一版，从旧预览能重新打开最新修订。原消息、预览和下载链接仍指向当时交付的字节。
+
+保存只追加新修订。未改动的正文保留原稿，已受理的相同提交打开同一个修订。基于过期版本提交不同正文会报告冲突，显示未保存草稿，用户可打开最新版后自行合并。编辑采用文本源稿，保存统一为 LF 换行，并保留原名称和媒体类型。新修订沿用 Task 保留期和既有显式授权入口。
+
+需当前安装选用包含修订服务的 `artifact-workbench` 和支持 Task 预览入口的 Web Workbench。关闭 Web 绑定会拒绝读写，Forget 会让已打开的保存表单失效。插件停用时拒绝新保存，已接纳版本仍依原 Artifact 授权读取。
+
+首轮覆盖直接编辑、保存版本、回看与文件下载。AI 选区改写和差异审阅、富文本画布及共享为后续范围。行为参照沿用需求研究的 [Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them)、[Gemini Canvas](https://support.google.com/gemini/answer/16047321) 和 [ChatGPT Canvas](https://academy.openai.com/public/clubs/work-users-ynjqu/resources/canvas)。验收见[文件产物测试方案](../test-plans/artifacts-media.md#f-080-task-文本修订)。
+
 ## 如何使用
 
 CLI 可用 DOCX MIME 保存文件，再用 `chat send-parts` 的 `file` ContentPart 随消息提供引用。操作者也可将 `{"ref":"artifact:...","limit":4096}` 通过 stdin 交给 `steward evidence read` 检查文档文字。

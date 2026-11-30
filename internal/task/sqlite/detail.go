@@ -10,6 +10,20 @@ import (
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
+const relatedDeliverySource = ` FROM task_update u JOIN task t USING(task_id) JOIN main_inbox i USING(event_id) JOIN main_reply m ON m.run_id=i.run_id JOIN conversation_intent c ON json_extract(c.message_json,'$.message_id')=m.message_id`
+const relatedDeliveryScope = `t.task_ref=? AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND json_extract(c.message_json,'$.conversation_id')=t.conversation_id`
+
+// ArtifactInTaskTx recognizes the attachments shown by Task and its finalized
+// Main deliveries, without depending on the viewer's current pagination.
+func ArtifactInTaskTx(ctx context.Context, tx *sql.Tx, taskRef, ref string) (bool, error) {
+	var linked bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM task t, json_each(t.anchor_artifact_refs) x WHERE t.task_ref=? AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND x.value=?
+ UNION ALL SELECT 1`+relatedDeliverySource+`,json_each(c.message_json,'$.content') x WHERE `+relatedDeliveryScope+` AND json_extract(x.value,'$.artifact_ref')=?
+ )`, taskRef, ref, taskRef, ref).Scan(&linked)
+	return linked, err
+}
+
 func taskHistory(ctx context.Context, tx *sql.Tx, out *task.Detail, after string) error {
 	scope := "history:" + out.TaskRef
 	c, err := decode(after, scope)
@@ -47,7 +61,7 @@ func taskHistory(ctx context.Context, tx *sql.Tx, out *task.Detail, after string
 
 // Only Main's finalized deliveries are public Task and execution results.
 func relatedDeliveries(ctx context.Context, tx *sql.Tx, taskRef, rootRun string, before int64) ([]conversation.Message, int64, error) {
-	query := `SELECT DISTINCT c.sequence,c.message_json FROM task_update u JOIN task t USING(task_id) JOIN main_inbox i USING(event_id) JOIN main_reply m ON m.run_id=i.run_id JOIN conversation_intent c ON json_extract(c.message_json,'$.message_id')=m.message_id WHERE t.task_ref=? AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1) AND json_extract(c.message_json,'$.conversation_id')=t.conversation_id`
+	query := `SELECT DISTINCT c.sequence,c.message_json` + relatedDeliverySource + ` WHERE ` + relatedDeliveryScope
 	args := []any{taskRef}
 	if rootRun != "" {
 		query += " AND u.root_run_id=?"
