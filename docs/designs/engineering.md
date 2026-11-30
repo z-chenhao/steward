@@ -285,15 +285,16 @@ validation rather than treated as guaranteed by job timeouts.
 ### Extended regression
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
-manual dispatch. It executes extended deterministic system flows (`make test-full`),
-the complete Go package race inventory (`race.py --part packages`), and the
-sharded SQLite race inventory (`race.py --part sqlite --shard 1/2` and `2/2`) in
-independent parallel jobs, alongside a separate macOS job checking native
-CLI/startup, the credential adapter and offline VM contracts; actual Guest
-integration remains explicit live validation. Each job uploads failures as well
-as passing results and has a 60-minute outer limit. A failure remains a defect to investigate; it cannot
-be waived into a release pass. Run it before releases and broad protocol/state
-changes, or use the corresponding focused gates during development.
+manual dispatch. Parallel Ubuntu jobs run extended deterministic product flows
+(`make test-full`) and the full Go race inventory across the App package
+(`race.py --part app`), the other packages (`race.py --part other-packages`), and the
+two SQLite shards (`race.py --part sqlite --shard 1/2` and `2/2`). The short
+Bridge and recorder checks retain isolated execution in the packages job.
+Each Ubuntu job retains results on success and failure and has a 60-minute
+outer limit. The 15-minute macOS job checks native CLI/startup, the credential
+adapter and offline VM contracts. Actual Guest integration requires explicit
+live validation. Run extended regression before releases and broad protocol or
+state changes. Use the corresponding focused gates during development.
 
 The tests remain deterministic software regressions. No Golden benchmark,
 semantic Judge, paid model call or clause-audit inventory runs in either workflow.

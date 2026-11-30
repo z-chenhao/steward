@@ -62,7 +62,7 @@ def groups(packages, part=None):
             any(not isinstance(p, str) or not p.startswith('github.com/z-chenhao/assistant/') or
                 any(c.isspace() for c in p) for p in packages)):
         raise ValueError('invalid or incomplete Go package inventory')
-    if part == 'apps':
+    if part in ('app', 'apps'):
         if APP not in packages:
             raise ValueError('missing App package inventory')
         return [('app', [APP])]
@@ -72,9 +72,9 @@ def groups(packages, part=None):
     # lock-release contract needs CPU time, just like Bridge's RPC deadlines;
     # do not overlap either package with the instrumented SQLite partitions.
     isolated = [('bridge', [BRIDGE]), ('recorder', [RECORDER])]
-    if APP in packages:
+    if part != 'other-packages' and APP in packages:
         isolated.append(('app', [APP]))
-    if part == 'packages':
+    if part in ('packages', 'other-packages'):
         others = [p for p in packages if p not in (BRIDGE, RECORDER, SQLITE, APP)]
         return isolated + ([('other-packages', others)] if others else [])
     if part is not None:
@@ -326,7 +326,7 @@ def main(part=None, shard=None):
     if parsed_shard is not None:
         folder = Path(f'evidence/race-{part}-shard-{parsed_shard[0]}-of-{parsed_shard[1]}')
     else:
-        folder = Path('evidence/race-apps' if part == 'apps' else 'evidence/race')
+        folder = Path(f'evidence/race-{part}' if part in ('app', 'apps') else 'evidence/race')
     folder.mkdir(parents=True, exist_ok=True)
     for name in ('bridge', 'recorder', 'remainder', 'other-packages'):
         (folder / (name + '.log')).unlink(missing_ok=True)
@@ -385,7 +385,7 @@ def main(part=None, shard=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part', choices=['packages', 'sqlite', 'memory', 'apps', *SQLITE_PATTERNS])
+    parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'memory', 'apps', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for SQLite race parts')
     parsed = parser.parse_args()
     raise SystemExit(main(parsed.part, parsed.shard))
