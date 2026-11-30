@@ -151,10 +151,11 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 race.cpu_budget()
 
     def test_real_dispatch_bounds_workers_and_audits_complete_selection(self):
-        names = [*race.SERIAL_SQLITE, 'TestA', 'TestB', 'TestC', 'ExampleD', 'FuzzE', 'TestF']
+        history = 'TestTaskMigrationFromEveryPriorVersion'
+        names = [*race.SERIAL_SQLITE, history, 'TestA', 'TestB', 'TestC', 'ExampleD', 'FuzzE', 'TestF']
         lock, barrier = threading.Lock(), threading.Barrier(4)
         active = peak = 0
-        isolated_done = threading.Event()
+        isolated_done, history_done = threading.Event(), threading.Event()
         calls = []
         def execute(command, env, output, stopped, metrics):
             nonlocal active, peak
@@ -171,6 +172,14 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 isolated_done.set()
                 return 0
             self.assertTrue(isolated_done.is_set())
+            if selected == [history]:
+                self.assertEqual(active, 0)
+                self.assertEqual(env['GOMAXPROCS'], '4')
+                self.assertIn('-timeout=15m', command)
+                output.write_text('\n'.join(map(json.dumps, events(selected))))
+                history_done.set()
+                return 0
+            self.assertTrue(history_done.is_set())
             self.assertEqual(env['GOMAXPROCS'], '1')
             with lock:
                 active += 1

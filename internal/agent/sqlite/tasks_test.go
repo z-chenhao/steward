@@ -387,6 +387,8 @@ func TestTaskMigrationFromEveryPriorVersion(t *testing.T) {
 			if err = os.WriteFile(filepath.Join(dir, "state.db"), snapshot, 0600); err != nil {
 				t.Fatal(err)
 			}
+			// Only upgrades of the independent copies run in parallel.
+			t.Parallel()
 			store, err := Open(ctx, dir)
 			if err != nil {
 				t.Fatal(err)

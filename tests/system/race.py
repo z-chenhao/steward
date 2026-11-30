@@ -48,6 +48,8 @@ SHARD_ONE_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLease
                     'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
 # The 16-page MCP catalog also needs the full CPU budget in its assigned shard.
 SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog']
+# The full migration history needs its own deadline and native Go parallelism.
+SQLITE_MIGRATION_HISTORY = 'TestTaskMigrationFromEveryPriorVersion'
 # Independently compiled plugin and retained-version cases have enlarged this
 # package. Bound process batches rather than relaxing its aggregate alarm.
 SQLITE_BATCH_SIZE = 8
@@ -242,7 +244,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     # CPU budget while giving each sequential batch its own package alarm.
     sqlite_workers = 1 if serial_batches else max(1, min(3, budget - 1))
     worker_cpus = None if serial_batches else 1
-    remaining = [n for n in names if n not in serial]
+    history = [SQLITE_MIGRATION_HISTORY] if SQLITE_MIGRATION_HISTORY in names else []
+    remaining = [n for n in names if n not in serial and n not in history]
     if not remaining:
         slices = []
     elif serial_batches:
@@ -262,9 +265,14 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     if others:
         jobs.append(('other-packages', flags + ['-p=1', *others], None, 1))
     drive = partial(drive_batch, folder=folder, stopped=stopped, package=SQLITE)
-    workers = [drive(('sqlite-serial', flags + ['-json', '-run', '^(' + '|'.join(serial) + ')$', SQLITE],
-                      serial, budget))] if serial else []
-    if not workers or workers[0]['returncode'] == 0:
+    workers = []
+    for name, roots in (('sqlite-serial', serial), ('sqlite-migrations', history)):
+        if roots:
+            workers.append(drive((name, flags + ['-json', '-run', '^(' + '|'.join(roots) + ')$', SQLITE],
+                                  roots, budget)))
+            if workers[-1]['returncode']:
+                break
+    if all(worker['returncode'] == 0 for worker in workers):
         with ThreadPoolExecutor(max_workers=min(budget, sqlite_workers + bool(others))) as pool:
             workers.extend(pool.map(drive, jobs))
     observed = Counter(name for worker in workers for name in worker.get('tests', {}))
@@ -273,7 +281,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     # wait4 in run_command measures each owned child independently, so summing
     # concurrent workers does not double-count global RUSAGE_CHILDREN deltas.
     costs = [metrics.get('cpu_seconds'), *[w.get('cpu_seconds') for w in workers]]
-    return dict(row, expected_tests=names, isolated_tests=serial, cpu_budget=budget, workers=workers,
+    return dict(row, expected_tests=names, isolated_tests=serial + history, cpu_budget=budget, workers=workers,
                 selection_complete=observed == Counter(names),
                 returncode=0 if drained and observed == Counter(names) and all(w['returncode'] == 0 for w in workers) else 1,
                 owned_group_drained=drained,
