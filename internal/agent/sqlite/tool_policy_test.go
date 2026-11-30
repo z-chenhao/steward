@@ -447,7 +447,8 @@ func TestToolQuotasAndDynamicConflictKeys(t *testing.T) {
 			for i := 0; i < 12; i++ {
 				calls = append(calls, llm.ToolCall{ID: fmt.Sprint(i), Name: d.Spec.Name, Arguments: fmt.Sprintf(`{"text":"%d"}`, i)})
 			}
-			s, r, _, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+			s, r, claim, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+			defer keepRunClaim(r, claim)()
 			r.ConfigureToolLimits(limits)
 			for attempts := 0; attempts < 20; attempts++ {
 				_, err := e.Execute(ctx, x, calls)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/computer/macosvm"
 	"github.com/z-chenhao/assistant/internal/config"
 )
 
@@ -70,12 +71,15 @@ func TestDoctorReportsMissingInstallationWithoutCreatingState(t *testing.T) {
 }
 
 func TestDoctorRespectsDisabledOptionalRuntimes(t *testing.T) {
+	// A configured Computer owns file/command execution. The optional-runtime
+	// assertions should run without probing the runner's Xcode installation.
+	cfg := config.Config{Computer: &macosvm.Config{}}
 	var out bytes.Buffer
-	if err := doctor(context.Background(), config.Config{}, &out); err != nil {
-		t.Fatal("explicit config without optional runtimes panicked or enabled them", err)
+	if err := doctor(context.Background(), cfg, &out); err != nil {
+		t.Fatal("explicit config without optional runtimes rejected", out.String(), err)
 	}
-	if !strings.Contains(out.String(), "SKIP model bridge") {
-		t.Fatal("missing configuration was hidden", out.String())
+	if !strings.Contains(out.String(), "SKIP model bridge") || strings.Contains(out.String(), "JavaScript runtime:") {
+		t.Fatal("optional runtime was enabled", out.String())
 	}
 }
 

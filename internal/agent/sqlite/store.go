@@ -161,8 +161,7 @@ func connect(ctx context.Context, db *sql.DB) error {
 		if err == nil {
 			return nil
 		}
-		var sqliteErr *sqlitedriver.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff != sqlite3.SQLITE_BUSY {
+		if !isSQLiteBusy(err) {
 			return fmt.Errorf("initialize SQLite connection: %w", err)
 		}
 		timer := time.NewTimer(10 * time.Millisecond)
@@ -175,10 +174,20 @@ func connect(ctx context.Context, db *sql.DB) error {
 	}
 }
 
+func isSQLiteBusy(err error) bool {
+	var sqliteErr *sqlitedriver.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
+}
+
 // The immediate transaction serializes the version check and all DDL, including
 // across processes. Failure leaves both schema and user_version unchanged.
 func migrate(ctx context.Context, db *sql.DB, scripts []string) error {
 	tx, err := db.BeginTx(ctx, nil)
+	// Another process can still be applying the first-open schema when one
+	// busy_timeout elapses. Allow two more lock acquisitions before any DDL.
+	for retry := 0; retry < 2 && isSQLiteBusy(err) && ctx.Err() == nil; retry++ {
+		tx, err = db.BeginTx(ctx, nil)
+	}
 	if err != nil {
 		return fmt.Errorf("begin migration: %w", err)
 	}

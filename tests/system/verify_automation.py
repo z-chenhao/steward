@@ -185,7 +185,15 @@ def run(binary):
                 require(len(before['automation_fire']) == len(states)+1, 'duplicate day')
                 h.command('chat', 'work')
                 value = h.evidence()
-                require(len([r for r in value['runs'] if r['kind']=='worker']) == len(states)+1, 'wrong Root count')
+                roots = [r for r in value['runs'] if r['kind']=='worker']
+                require(len(roots) == len(states)+1, 'wrong Root count')
+                previous_roots = {r['run_id'] for r in before['runs']}
+                root_id = next(r['run_id'] for r in roots if r['run_id'] not in previous_roots)
+                observations = [call for call in value['tool_invocation'] if call['run_id'] == root_id]
+                require(len(observations) == 2 and all(
+                    call['tool_name'] == 'builtin__automation_observe' and call['status'] == 'succeeded'
+                    and json.loads(call['arguments_json']) == {'value': fixture['GC-14']['prices'][day]}
+                    for call in observations), day + ' must record two successful observations')
                 require(value['task'][0]['status']=='active' and value['task'][0]['completion_policy']=='ongoing', 'monitor Task completed')
                 h.command('chat', 'work')
                 require(value == h.evidence(), 'repeat drain changed state')
@@ -194,7 +202,6 @@ def run(binary):
             notices = [f['fire_at'] for f in final['automation_fire'] if f['notify']]
             expected = [f['fire_at'] for f in final['automation_fire'] if any(d in datetime.fromtimestamp(f['fire_at']/1e6, timezone.utc).isoformat() for d in fixture['GC-14']['notify_dates'])]
             require(notices == expected and len(notices)==2 and len(final['task_update'])==2, 'GC-14 must notify only Oct18/Oct21')
-            require(len(final['tool_invocation'])==12, 'two observed sources per day were not executed')
             row = h.automations()[0]
             h.manage('cancel', operation='cancel', automationRef=row['automationRef'], version=row['version'])
             h.now = '2026-11-01T08:00:00+08:00'

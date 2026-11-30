@@ -2,10 +2,14 @@ package fake
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
+
 	"github.com/z-chenhao/assistant/internal/automation"
 	"github.com/z-chenhao/assistant/internal/llm"
-	"strings"
 )
+
+const secondObservation = "second-source"
 
 // Explicit synthetic GC-14 model fixture. It records actual Tool calls; it
 // cannot write domain state or choose a fire/Run identity.
@@ -20,7 +24,7 @@ func automationReply(r llm.GenerationRequest) llm.GenerationResult {
 		return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "fixture-call", Name: name, Arguments: args}}}
 	}
 	if worker {
-		if last.Role == "tool" {
+		if last.Role == "tool" || slices.Contains(contextReceipts(last), secondObservation) {
 			return llm.GenerationResult{Text: "HKG-CDG 2026-12-01 observed; report only a new threshold entry."}
 		}
 		occurrence := ""
@@ -36,7 +40,7 @@ func automationReply(r llm.GenerationRequest) llm.GenerationResult {
 					Value int `json:"value"`
 				}{value})
 				result := call(automation.ObserveName, string(raw))
-				result.ToolCalls = append(result.ToolCalls, llm.ToolCall{ID: "second-source", Name: automation.ObserveName, Arguments: string(raw)})
+				result.ToolCalls = append(result.ToolCalls, llm.ToolCall{ID: secondObservation, Name: automation.ObserveName, Arguments: string(raw)})
 				return result
 			}
 		}
