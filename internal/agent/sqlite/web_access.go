@@ -17,6 +17,7 @@ import (
 func (r *Runs) ConfigureWebAccess(c webaccess.Config, p llm.LLMProvider, secrets ...llm.SecretStore) {
 	r.webAccess = c
 	r.webSourceRead = nil
+	r.tavilyTransport = nil
 	if len(secrets) > 0 {
 		r.webSecrets = secrets[0]
 	}
@@ -50,6 +51,9 @@ func (t *tools) executeWebAccess(ctx context.Context, inv tool.Invocation) (tool
 	}
 	if !matched {
 		return tool.Failure("MODEL_INCOMPATIBLE"), nil
+	}
+	if name == webaccess.TavilyExtractName {
+		return t.executeTavilyExtract(ctx, inv, run, args)
 	}
 	if name == webaccess.FetchName {
 		managed, e := t.runs.managedRunService(ctx, t.claim.RunID(), webaccess.FetchContract)

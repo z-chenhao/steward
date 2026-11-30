@@ -76,6 +76,14 @@ func webImageCase() rsi.Case {
 	return rsi.Case{InstanceID: "web-access", Contract: webimage.Contract, Input: json.RawMessage(`{"media_type":"image/png"}`), Inputs: []rsi.InputData{{ID: "image", Data: source.Bytes()}}, Expected: plan, Resources: []rsi.ResourceFixture{{Contract: webimage.OutputContract, Key: "decoded", Input: raw, Output: json.RawMessage(`{}`)}}}
 }
 
+func TavilyExtractCase() rsi.Case {
+	return rsi.Case{InstanceID: "web-access", Contract: webaccess.TavilyExtractContract,
+		Input:     json.RawMessage(`{"urls":["https://example.com/article","https://example.com/missing"]}`),
+		Expected:  json.RawMessage(`{"preview_bytes":[11,0]}`),
+		Resources: []rsi.ResourceFixture{{Contract: webaccess.TavilyExtractSource, Key: "accepted-urls", Input: json.RawMessage(`{}`), Output: json.RawMessage(`{"texts":["Source text",""]}`)}},
+	}
+}
+
 // WebExtract is trusted initial-composition input, not a candidate/SDK field.
 // Custom expectations come from the independently frozen original owner method
 // before a candidate package is installed. Default expectations are literal data.

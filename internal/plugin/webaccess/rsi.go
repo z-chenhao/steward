@@ -97,7 +97,7 @@ func SourceFailure(code string) error {
 }
 
 func Handlers() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: "steward.web-access", Version: "1.0.1", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){SearchContract: searchService, ReadContract: readService, ResearchContract: researchService, FetchContract: fetchService, NormalizeContract: normalizeService, webhtml.Contract: webhtml.Service, webimage.Contract: webimage.Service, RouteContract: routeService}}
+	return rsiplugin.Handlers{PluginID: "steward.web-access", Version: "1.0.2", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){SearchContract: searchService, ReadContract: readService, ResearchContract: researchService, FetchContract: fetchService, NormalizeContract: normalizeService, webhtml.Contract: webhtml.Service, webimage.Contract: webimage.Service, RouteContract: routeService, TavilyExtractContract: tavilyExtractService}}
 }
 func searchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	var input SearchRequest

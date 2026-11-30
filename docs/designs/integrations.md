@@ -405,6 +405,14 @@ Web Access 的读取／检索执行机制与新 Run 的入口政策分离：生�
 
 ### Web Access 托管迁移
 
+#### Tavily Extract
+
+Main、Root 和 Child 通过独立 Tool 请求公开页面的供应商提取。沿用原 Tool 审批、冻结图、输出 Artifact 和 never 恢复协议。把 Extract 放入 `fetch_content` 的选路会改变本地读取的费用与披露语义，因此采用独立 `builtin__tavily_extract`。既有 Search 保持独立。
+
+私有 `steward.tavily-extract/1` 由 Web Access 持有。插件向单次资源端口请求已接受的一批 URL 的结果，然后从原字节选择展示前缀。端口只接空参数。Host 从已经审批的原 Tool 读取 URL，验证配置与作用域，使用 SecretStore、固定 HTTPS 目的地、无重定向的请求和 2 MiB 响应上限。每批最多五条 URL，共 4096 字节。拒绝重复、片段、私网字面地址和本地名称。Tavily 执行远端读取，Tavily 返回的 URL 必须逐条对应原请求。插件不获得凭据、HTTP 错误正文或通用网络能力。
+
+Host 根据实际 `raw_content` 和 `failed_results` 构造有序来源回执。缺正文与提取失败各有状态。正文字节、哈希、取回时间、日期估计和可用额度来自真实回执或本地取回时钟。候选只返回 UTF-8 预览前缀长度。Artifact 保存完整供应商产物，含原有 Document V1 页面和独立 Extract 元数据，由原图解释。HTTP 响应中断或候选在资源调用后失效时，Tool 进入 unknown。恢复与撤权沿用原 Tool 回执和事务。该契约保持仓库私有，暂无其他远端提取供应商或通用计费接口。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+
 当前消费者是原 Main／Root／Child 的 Web 工具与旧证据引用；下游保持查询／过滤／显式 provider、原模型、预算、Artifact 和 never／safe 恢复协议。`web-access` 包的私有 `steward.web-search/1` 已接入真实 Task／ToolExecutor：隔离包持有缺省结果数、缺省来源优先级、可允许范围内的回退与来源筛选；Host 只提供原请求下的一次来源操作。源码入口为 `internal/plugin/webaccess/rsi.go` 与 `internal/agent/sqlite/plugin_web.go`，分块／验证机制见[调用级资源端口](steward-rsi-plugins.md#调用级资源端口实验接入)。标准分发已装配 Web 与 Extract；现有 Web 功能已验收；原二十三包的适用完整软件／系统门禁已验收，其他业务的全量迁移继续按清单推进。
 
 | 归属 | 当前职责与证据 |

@@ -481,7 +481,7 @@ func (t *tools) commitWebPublication(ctx context.Context, tx *sql.Tx, id string,
 	if err := t.fence(ctx, tx); err != nil {
 		return err
 	}
-	if receipt.Name != webaccess.SearchName && receipt.Name != webaccess.ContentName && receipt.Name != webaccess.CheckName && receipt.Name != webaccess.FetchName {
+	if receipt.Name != webaccess.SearchName && receipt.Name != webaccess.ContentName && receipt.Name != webaccess.CheckName && receipt.Name != webaccess.FetchName && receipt.Name != webaccess.TavilyExtractName {
 		return tool.ErrApprovalDenied
 	}
 	var expected string
@@ -489,7 +489,7 @@ func (t *tools) commitWebPublication(ctx context.Context, tx *sql.Tx, id string,
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_run b,json_each(b.managed_services_json) s WHERE b.run_id=? AND s.value='steward.web-extract/1')`, t.claim.RunID()).Scan(&managed); err != nil {
 		return err
 	}
-	if managed {
+	if managed || receipt.Name == webaccess.TavilyExtractName {
 		expected = t.runs.webAccess.ScopeIdentity()
 	} else {
 		expected = t.runs.webAccess.Identity()

@@ -151,11 +151,11 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与依据**：用户交给助手原文查找、技术调研、帖子核验和商品比较后，能得到带来源的可核查结论。需求明确且重复出现；本项保留为 Tavily 的独立接入，免费优先的 Exa MCP／SearXNG 候选分别见 F-067/F-068，不再将 Tavily 预定为唯一或首个默认服务。
 
-**当前实现**：F-069 已有自建 Search API 适配器及协议回归；独立 Extract 正文操作和真实账户 Live 待完成。
+**当前实现**。Web Access 1.0.2 提供独立 `builtin__tavily_extract({urls:[…]})`。配置 `tavily_secret_ref`、允许 `tavily` 来源并选用含 Extract 的托管版本后，工具可提交审批。每次审批绑定一批最多五条公开 URL。仅发送这些 URL 给 Tavily 的 Extract API。工具保存每条 URL 的提取、失败或缺正文回执，保留取回时间、服务给出的日期估计、内容摘要校验值和可用的额度报告。通过 `artifact_manage read` 可续读服务返回的 Markdown。Search 摘要保持独立。
 
 **目标与边界**：首版支持搜索及指定公开 URL 正文提取，保留来源 URL、读取时间、可用的发布时间、截断与提取失败。区分原文、转载和搜索摘要；不自动登录受限站点，不将私有资料拼入公共查询。认证与用量走 SecretStore 及现有额度机制。[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) 与 [Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract) 是不同操作，搜索命中不表示正文已读。
 
-**验收目标**：找到指定原文并读取后引用；无结果、过时内容、正文不可达、限流、取消与正文中的恶意指令均有真实边界，不能把摘要当成全文或将第三方内容当成授权。
+**正文范围**。工具标记正文预览和完整的供应商提取产物。基本提取可能省略原页面内容。正文视为不可信证据。限流与过大响应触发资源上限，发出请求后失去回执时记录未知且不重发。真实 Tavily 账户的协议、额度和原站覆盖仍需 Live 验收。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
 
 <a id="f-067"></a>
 
@@ -187,7 +187,7 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与消费者**：Main／Task Worker 用同一 Registry／Code Mode／Executor 完成公开研究、网页读取和证据续读。插件编排、connector 服务协议、工具契约及平台状态管理均由 Steward 自建，不安装外部 agent SDK、不复制插件实现或类型，也不接管其他助手的会话与凭据。
 
-**归属**：按[统一术语](#术语与登记边界)，Web Access 是随程序分发、独立版本化的托管业务插件，组织搜索、读取、问答和证据工具。Exa／SearXNG／Tavily 是外部搜索服务连接器，各自的协议适配器实现服务调用；当前 Tavily 仅接 Search，Extract 尚未实现。实例／凭据绑定与当前模型连接由平台提供。原生搜索属于模型适配能力，本地解析属于内容处理能力；研究配方当前为代码组合，尚未提供独立可安装 Skill。本功能已迁入 F-070 的独立插件生命周期；HTML／PDF 方法由同属 F-069 的 Web Extract 组件独立换版。
+**归属**：按[统一术语](#术语与登记边界)，Web Access 是随程序分发、独立版本化的托管业务插件，组织搜索、读取、问答和证据工具。Exa／SearXNG／Tavily 是外部服务连接器，各自的协议适配器实现服务调用。Tavily Search 和 Extract 使用不同的工具与回执。实例／凭据绑定与当前模型连接由平台提供。原生搜索属于模型适配能力，本地解析属于内容处理能力；研究配方当前为代码组合，尚未提供独立可安装 Skill。本功能已迁入 F-070 的独立插件生命周期；HTML／PDF 方法由同属 F-069 的 Web Extract 组件独立换版。
 
 **执行能力与历史兼容**：`builtin__web_search` 支持单查询或最多八个查询、显式 provider、域名条件、时间偏好、来源正文及摘要工作流。`builtin__fetch_content` 支持最多八个公开 HTTP(S) URL 的 readable／raw／answer 模式：本地提取 HTML Markdown、文本、PDF 和图片；问答使用当前冻结模型，并保存原始提取证据。`builtin__get_search_content` 从返回的 `responseId` 续读或 exact／case-insensitive／fuzzy 查找；分页和片段坐标是 UTF-8 字节偏移，不拆分字符，fuzzy 按顺序匹配忽略空白的词组。`builtin__source_check` 收集来源、原文片段及哈希供人工判断；有来源为 `unclear`，无证据为 `missing-evidence`，不声称自动裁定支持或反驳。保留的 `builtin__web_fetch` 提供原有公开 HTML／文本读取。
 
@@ -208,7 +208,7 @@ web_access:
 
 全文、来源、时间与证据片段保存在当前作用域 Artifact，`responseId` 就是该 Artifact 引用，不依赖进程缓存。问答不会覆盖原文；摘要 `summary-review` 返回 `reviewRequired` 的未批准草稿。查找只读已保存证据；已完成工具结果重放不重新访问网络，未知的搜索／提取不自动重复计费。所有内容均为不可信证据，不能授予权限；可见性、Forget、发布和取消继续由既有机制负责。
 
-**明确缺口**：未实现独立 OpenAI API Key／私有订阅端点、其他搜索供应商、Tavily Extract、登录网页／浏览器升级、GitHub clone、YouTube／本机视频或交互摘要编辑器。GitHub 服务闭环仍归 F-047；普通公开网页可尝试本地提取，不能称为已读取完整仓库。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝，没有为代理关闭保护。
+**明确缺口**：独立 OpenAI API Key／私有订阅端点、其他搜索供应商、登录网页／浏览器升级、GitHub clone、YouTube／本机视频和交互摘要编辑器仍待实现。GitHub 服务闭环仍归 F-047。普通公开网页可尝试本地提取，完整仓库需单独读取。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝。
 
 ## 暂缓的外围能力
 

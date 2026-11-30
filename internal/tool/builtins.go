@@ -38,6 +38,7 @@ var builtinCatalog = map[string]builtinPolicy{
 	"builtin__fetch_content":       {WebAccessBuiltin, "read_only", false},
 	"builtin__get_search_content":  {WebAccessBuiltin, "read_only", false},
 	"builtin__source_check":        {WebAccessBuiltin, "read_only", false},
+	"builtin__tavily_extract":      {WebAccessBuiltin, "external_effect", false},
 	"builtin__intelligent_ui_show": {UIBuiltin, "ui_present", false},
 	"builtin__tool_search":         {SearchBuiltin, "read_only", false},
 	"builtin__read":                {EnvironmentBuiltin, "read_only", false},

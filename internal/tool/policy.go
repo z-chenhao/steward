@@ -91,7 +91,7 @@ func validPolicy(d Definition) bool {
 		}
 		if d.Host {
 			family, trusted := HostFamily(d.Spec.Name)
-			return trusted && family == EnvironmentBuiltin && p.Replay == "never" && d.Invoke == nil
+			return trusted && (family == EnvironmentBuiltin || d.Spec.Name == "builtin__tavily_extract") && p.Replay == "never" && d.Invoke == nil
 		}
 		return d.Invoke != nil
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -48,6 +49,7 @@ type Runs struct {
 	webAccess             webaccess.Config
 	webSourceRead         func(context.Context, string, webaccess.SearchQuery, webaccess.QuerySearch) (webaccess.SourceObservation, error)
 	webSecrets            llm.SecretStore
+	tavilyTransport       http.RoundTripper
 	webProvider           llm.LLMProvider
 	webContentFetch       func(context.Context, webcontent.Config, string, string) (webaccess.Page, error)
 	webFetch              func(context.Context, string) (webaccess.Page, error)

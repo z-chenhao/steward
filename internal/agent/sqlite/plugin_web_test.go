@@ -26,6 +26,8 @@ import (
 
 func webOwnerPolicy(count, index int) rsi.Policy {
 	policy := builtin.WebPolicy()
+	policy.AllowedContracts = append(policy.AllowedContracts, webaccess.TavilyExtractContract)
+	policy.Cases = append(policy.Cases, builtin.TavilyExtractCase())
 	for _, position := range []int{0, 3} {
 		var request webaccess.SourceRequest
 		_ = json.Unmarshal(policy.Cases[position].Resources[0].Input, &request)
@@ -89,10 +91,13 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 		}
 		if name == "rsi.go" {
+			if strings.HasPrefix(version, "0.9.") || version == "1.0.1" {
+				code = strings.Replace(code, ", TavilyExtractContract: tavilyExtractService", "", 1)
+			}
 			if strings.HasPrefix(version, "0.9.") {
 				code = strings.Replace(code, ", RouteContract: routeService", "", 1)
 			}
-			code = strings.Replace(code, `Version: "1.0.1"`, `Version: "`+version+`"`, 1)
+			code = strings.Replace(code, `Version: "1.0.2"`, `Version: "`+version+`"`, 1)
 			if version == "1.3.0" {
 				code = strings.Replace(code, `Index: index,`, `Index: index+99,`, 1)
 			}
@@ -190,6 +195,9 @@ func webVersionPackage(t *testing.T, version string) string {
 		t.Fatal("invalid manifest")
 	}
 	manifest.Version = version
+	if version == "1.0.1" {
+		manifest.Provides = manifest.Provides[:8]
+	}
 	if version == "0.9.4" {
 		manifest.Provides = manifest.Provides[:7]
 	}
@@ -229,6 +237,10 @@ func selectWebVersion(t *testing.T, h rsi.Host, baseline, version string, count,
 		t.Fatal(err)
 	}
 	policy := webOwnerPolicy(count, index)
+	if version == "1.0.1" {
+		policy.AllowedContracts = policy.AllowedContracts[:8]
+		policy.Cases = policy.Cases[:10]
+	}
 	if version == "0.9.4" {
 		policy.AllowedContracts = policy.AllowedContracts[:7]
 		policy.Cases = policy.Cases[:8]

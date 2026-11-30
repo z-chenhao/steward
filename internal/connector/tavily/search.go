@@ -1,4 +1,4 @@
-// Package tavily adapts the Tavily Search API; Extract is a separate capability.
+// Package tavily adapts Tavily Search and Extract as separate operations.
 package tavily
 
 import (
