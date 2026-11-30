@@ -178,7 +178,7 @@ func runFixture() {
 					text = strings.Repeat("合同<>🧭", 2100000)
 				}
 				if in.Text == "resource-budget" {
-					time.Sleep(450 * time.Millisecond)
+					time.Sleep(1200 * time.Millisecond)
 				}
 				var value struct {
 					Text string `json:"text"`
@@ -191,7 +191,7 @@ func runFixture() {
 					return rsiplugin.Result{}, err
 				}
 				if in.Text == "resource-budget" {
-					time.Sleep(450 * time.Millisecond)
+					time.Sleep(1200 * time.Millisecond)
 				}
 				if in.Text == "resource-repeat" || in.Text == "resource-conflict" {
 					if in.Text == "resource-conflict" {
