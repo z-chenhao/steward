@@ -94,8 +94,7 @@ func TestTaskWorkspaceUsesOwnerScopeStablePaginationAndMainDeliveries(t *testing
 }
 
 func TestTaskWorkspaceDetailKeepsOneSnapshotDuringConcurrentUpdate(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	const ref = "task:workspace-snapshot"
 	var db *sql.DB
 	var commitErr error
@@ -104,15 +103,17 @@ func TestTaskWorkspaceDetailKeepsOneSnapshotDuringConcurrentUpdate(t *testing.T)
 	err := modernsqlite.RegisterScalarFunction(updateDuringRead, 1, func(_ *modernsqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		once.Do(func() {
 			commitErr = func() error {
-				tx, err := db.BeginTx(ctx, nil)
+				writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				tx, err := db.BeginTx(writeCtx, nil)
 				if err != nil {
 					return err
 				}
 				defer tx.Rollback()
-				if _, err = tx.ExecContext(ctx, `UPDATE task_data SET task_epoch=2,version=version+1 WHERE task_ref=?`, ref); err != nil {
+				if _, err = tx.ExecContext(writeCtx, `UPDATE task_data SET task_epoch=2,version=version+1 WHERE task_ref=?`, ref); err != nil {
 					return err
 				}
-				if _, err = tx.ExecContext(ctx, `INSERT INTO task_instruction(instruction_id,task_id,task_epoch,instruction,artifact_refs,created_at)
+				if _, err = tx.ExecContext(writeCtx, `INSERT INTO task_instruction(instruction_id,task_id,task_epoch,instruction,artifact_refs,created_at)
 SELECT 'concurrent-instruction',task_id,task_epoch,'New instruction','[]',200 FROM task_data WHERE task_ref=?`, ref); err != nil {
 					return err
 				}
@@ -124,7 +125,7 @@ SELECT 'concurrent-instruction',task_id,task_epoch,'New instruction','[]',200 FR
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, _, _, _ := childFixture(t)
+	s := openModels(t)
 	db = s.db
 	if _, err = db.ExecContext(ctx, `INSERT INTO task(task_id,task_ref,agent_id,conversation_id,title,anchor_task,anchor_artifact_refs,status,task_epoch,created_at,updated_at,version)
 SELECT 'workspace-snapshot',?,agent_id,agent_id,'Old title','Old goal','[]','active',1,100,100,1 FROM agent_config WHERE singleton=1`, ref); err != nil {
@@ -136,7 +137,9 @@ CREATE VIEW task AS SELECT `+updateDuringRead+`(title) AS title, task_data.* FRO
 	}
 	read := func(epoch int64, instructions int) task.Detail {
 		t.Helper()
-		detail, err := s.TaskReader().Detail(ctx, ref, "")
+		readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		detail, err := s.TaskReader().Detail(readCtx, ref, "")
 		if err != nil || detail.Epoch != epoch || len(detail.Instructions) != instructions {
 			t.Fatalf("mixed workspace snapshot: got epoch %d, instructions %#v, error %v", detail.Epoch, detail.Instructions, err)
 		}

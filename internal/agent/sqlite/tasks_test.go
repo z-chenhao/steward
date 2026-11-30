@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/prompt"
@@ -421,6 +422,7 @@ func TestTaskCustomMessageConversionFailsClosed(t *testing.T) {
 
 func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	s, r, a, p := taskFixture(t)
+	const initialInput = "start eight independent reports"
 	started := time.Now()
 	phase := func(name string) { t.Logf("reserved-slot %s after %s", name, time.Since(started)) }
 	limits := agent.DefaultSchedulerLimits()
@@ -428,6 +430,8 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	r.ConfigureScheduler(limits)
 	entered := make(chan struct{}, 8)
 	release := make(chan struct{})
+	releaseRoots := sync.OnceFunc(func() { close(release) })
+	defer releaseRoots()
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if isRoot(req) {
 			entered <- struct{}{}
@@ -438,7 +442,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 			return llm.GenerationResult{Text: "Results are ready"}, nil
 		}
 		last := req.Messages[len(req.Messages)-1]
-		if last.Role == "tool" || strings.Contains(last.Text, "urgent") {
+		if !contextbuilder.IsInput(last) || last.Text != initialInput {
 			return llm.GenerationResult{Text: "Immediate Main answer"}, nil
 		}
 		args := []string{}
@@ -448,15 +452,17 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		}
 		return calls(task.ManageName, args...), nil
 	}
-	firstReceipt := mustSubmit(t, a, "batch", "start eight independent reports")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	firstReceipt := mustSubmit(t, a, "batch", initialInput)
+	workerCtx, stopWorkers := context.WithCancel(t.Context())
+	defer stopWorkers()
+	admissionCtx, cancelAdmission := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelAdmission()
 	done := make(chan error, 1)
-	go func() { done <- a.Drain(ctx) }()
+	go func() { done <- a.Drain(workerCtx) }()
 	for i := 0; i < 4; i++ {
 		select {
 		case <-entered:
-		case <-ctx.Done():
+		case <-admissionCtx.Done():
 			t.Fatal("Root concurrency missing")
 		}
 	}
@@ -469,7 +475,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	// Root entry can precede the initial Main's terminal commit. Wait for that
 	// commit before testing a distinct urgent Main; otherwise Submit correctly
 	// steers the existing Run and there can only be one completed Main.
-	for scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) == 0 && ctx.Err() == nil {
+	for scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) == 0 && admissionCtx.Err() == nil {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) != 1 {
@@ -491,8 +497,17 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		t.Fatal("blocked Root unexpectedly completed")
 	}
 	phase("urgent Main completed; releasing Roots")
-	close(release)
-	if err := <-done; err != nil {
+	releaseRoots()
+	settleCtx, cancelSettle := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelSettle()
+	var drainErr error
+	select {
+	case drainErr = <-done:
+	case <-settleCtx.Done():
+		stopWorkers()
+		drainErr = settleCtx.Err()
+	}
+	if drainErr != nil {
 		rows, queryErr := s.db.Query(`SELECT kind,status,coalesce(wait_reason,''),json_extract(checkpoint_json,'$.phase'),count(*) FROM run GROUP BY 1,2,3,4`)
 		if queryErr == nil {
 			defer rows.Close()
@@ -509,7 +524,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		} else {
 			t.Log(queryErr)
 		}
-		t.Fatal(err)
+		t.Fatal(drainErr)
 	}
 	phase("Drain joined")
 	if scalar(t, s, `SELECT count(*) FROM task WHERE status='completed'`) != 8 || scalar(t, s, `SELECT count(*) FROM main_inbox`) != 8 {
