@@ -51,6 +51,7 @@ import (
 
 type App struct {
 	meetingCache            meetingCache
+	dailyBriefCache         dailyBriefCache
 	connectedApps           *connectedapps.Service
 	connectedAppsRegistryMu sync.Mutex
 	pluginBootstrapMu       sync.Mutex

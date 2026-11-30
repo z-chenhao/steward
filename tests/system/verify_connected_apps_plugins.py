@@ -15,6 +15,7 @@ import sqlite3
 import tempfile
 
 from fixture_pool import run as owned_run
+from owner_inventory import expected_inventory
 from verify_capabilities import CapabilityHarness
 from verify_main import require
 from verify_web_plugins import model_peer
@@ -56,13 +57,14 @@ def run(binary, evidence):
                     "json_each(g.graph_json,'$.bindings') b JOIN rsi_package p ON "
                     "p.digest=json_extract(b.value,'$.package_digest') WHERE g.revision=?",
                     (selected['graph_revision'],))}
-                require(len(packages) == 41 and {'steward.connected-apps', 'steward.github-pr-followup','steward.artifact-workbench','steward.memory-inspector'}.issubset(packages) and
-                    selected['epoch'] == 1 and not selected['stopped'], 'actual CLI did not verify/select all41 packages')
+                require(len(packages) == len(expected_inventory()['instances']) and
+                    {'steward.connected-apps', 'steward.github-pr-followup', 'steward.artifact-workbench', 'steward.memory-inspector', 'steward.daily-brief'}.issubset(packages) and
+                    selected['epoch'] == 1 and not selected['stopped'], 'actual CLI did not verify/select the default bundle')
                 state = json.loads(db.execute('SELECT document_json FROM connected_apps').fetchone()[0])
                 require(not state.get('connections') and not state.get('key_ref'),
                     'package installation created account or credential authority')
             report['default_packages'] = sorted(packages)
-            report['checks'].append(dict(actual_cli_initial_default41=True, no_account_authority=True))
+            report['checks'].append(dict(actual_cli_initial_default_bundle=True, no_account_authority=True))
             h.command('chat', 'work')
             require(h.command('plugin', 'status') == selected, 'cold CLI rewrote original plugin selection')
             report['checks'].append(dict(actual_cli_cold_preserves_selection=True))
@@ -78,6 +80,17 @@ def run(binary, evidence):
     require(meeting.returncode == 0 and any(e.get('Test') == 'TestMeetingPreparationProductionWebAndRevocation' and e['Action'] == 'pass' for e in meeting_events),
             'meeting preparation did not pass against bundled Host and owned API peer: ' + meeting.stdout[-5000:] + meeting.stderr[-2000:])
     report['checks'].append(dict(readonly_next_day_meeting=True, both_source_links=True, revoked_between_reads=True))
+    brief_test = 'TestDailyBriefProductionWorkbenchAndRevocation'
+    brief_env = dict(environment, STEWARD_DAILY_BRIEF_EVIDENCE=str(evidence.parent / 'daily-brief'))
+    brief = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^' + brief_test + '$',
+                       '-count=1', '-timeout=10m'], cwd=ROOT, env=brief_env, capture_output=True, text=True, timeout=660)
+    brief_log = evidence.with_name(evidence.stem + '-daily-brief-go.jsonl')
+    brief_log.write_text(brief.stdout)
+    brief_events = [json.loads(line) for line in brief.stdout.splitlines() if line.strip()]
+    require(brief.returncode == 0 and any(e.get('Test') == brief_test and e['Action'] == 'pass' for e in brief_events),
+            'owner daily brief did not pass against the shipped bundle and Google peer: ' + brief.stdout[-5000:] + brief.stderr[-2000:])
+    report['checks'].append(dict(owner_daily_brief=True, cross_source_evidence=True, deduplicated_reads=True,
+                                 partial_unavailable_and_empty=True, manual_only=True, log=str(brief_log)))
     # Each composition owns its original 20-minute alarm; accumulated earlier
     # modes must not cancel later cold/version/unknown-effect verification.
     modes = ('managed33', 'managed32', 'prior30', 'prior29', 'prior28', 'prior24', 'prior23', 'prior22')
@@ -101,7 +114,7 @@ def run(binary, evidence):
         and event['Action'] in ('pass', 'fail', 'skip')] for suffix in modes}
     require(terminal == ['pass'] * len(modes) and all(value == ['pass'] for value in scenarios.values()),
         'default App composition coverage incomplete or duplicated')
-    report['checks'].append(dict(actual_app_default41_account_lifecycle=True,
+    report['checks'].append(dict(actual_app_account_lifecycle=True,
         test=TEST, terminal=terminal, scenarios=scenarios, log=str(log), queued_scope=True, cold_read=True,
         exact_approval=True, unknown_non_replay=True, independent_disable_and_owner_control=True))
     require(hashlib.sha256(binary.read_bytes()).hexdigest() == report['binary_sha256'],

@@ -207,7 +207,7 @@ func TestArtifactDefaultProductionHTTPChannelsFreezeCreationTypeAcrossVersions(t
 		t.Fatal(err)
 	}
 	graph, err := host.Store.Graph(ctx, first.Revision)
-	if err != nil || len(graph.Graph.Bindings) != 41 {
+	if err != nil || len(graph.Graph.Bindings) != len(readDefaultOwnerInventory(t).Instances) {
 		t.Fatal("channel used partial composition", err)
 	}
 	var policyID string
