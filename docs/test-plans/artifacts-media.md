@@ -99,9 +99,11 @@
 
 通过 CLI 保存测试 WAV 后显式启用包和转写，核对每段真实起止毫秒、可重新打开的原件和字节摘要。普通证据读取、未启用、错误模型、过大或格式不支持、无声录音、缺失时间点、失败命令和沙箱撤权分别覆盖。独立原始 CLI JSON 及二进制、模型和音频 SHA-256 记录在 [语音协议夹具](../../tests/fixtures/speech/README.md)。本地准备模型和 JFK 音频后，设置 `STEWARD_TEST_WHISPER_MODEL`、`STEWARD_TEST_WHISPER_WAV` 并运行 `go test ./internal/agent/sqlite -run '^TestAudioTranscriptOfficialLocalCLI$' -v -count=1`。常规回归通过真实验证的插件消费受控协议样本并在发布前执行 Forget；该夹具不评估会议语音准确率。
 
+设置 `STEWARD_TEST_WHISPER_STEREO_WAV` 可在同一次真实 CLI 测试检查派生的公开双声道录音。常规测试覆盖 44.1 和 48 kHz 的完整帧、错误块对齐与原件关联。模型仍以摘要验证，48 kHz 双声道走原件保存、插件选路和沙箱识别入口。[派生和验证命令](../../tests/fixtures/speech/README.md#stereo-pcm)
+
 ### F-014 DOCX 正文回归
 
-覆盖块、行内、嵌套和表格内容控件，比较旧原生解释，并从授权原件经独立构建插件读取大文档。
+覆盖块、行内、嵌套和表格内容控件。实际 Main 和 owner 工具从授权原件读取子表、子表后的段落与相邻父单元格。1.0.2 和 1.0.3 独立二进制给出不同的嵌套结果。升级、回退和退役后用原 Run 再读同一字节，核对版本和确切次序。
 
 - [插件业务集成](../../internal/rsi/docx_test.go) 编译真实独立 DOCX 程序，经 Host 安装／验证／激活后走原 Main 证据工具。覆盖大于 1 MiB 的原文件、分页、历史原生解释器、新 Run 固定图、源摘要冲突、隔离及停用后不可用、独立 v1/v1.1 二进制升级回退、所有者旧分页修订及未激活版本拒绝。SDK 输入回归覆盖坏块、截断、摘要与尺寸上限；构建命令覆盖离线封装不初始化用户状态。
 

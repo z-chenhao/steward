@@ -27,21 +27,38 @@ func TestSpeechWAVProfileAndSilence(t *testing.T) {
 	binary.LittleEndian.PutUint16(b[34:], 16)
 	copy(b[36:], "data")
 	binary.LittleEndian.PutUint32(b[40:], 32000)
-	if _, err := Duration(b); !errors.Is(err, ErrSilence) {
+	if _, err := InspectWAV(b); !errors.Is(err, ErrSilence) {
 		t.Fatal(err)
 	}
 	b[250] = 10
-	if d, err := Duration(b); err != nil || d != 1000 {
+	if d, err := InspectWAV(b); err != nil || d != (WAV{Channels: 1, SampleRate: 16000, DurationMS: 1000}) {
 		t.Fatal(d, err)
 	}
 	for _, pos := range []int{0, 4, 14, 16, 20, 22, 24, 28, 32, 34, 36, 40} {
 		t.Run(string(rune('A'+pos)), func(t *testing.T) {
 			copy := append([]byte(nil), b...)
 			copy[pos] ^= 0xff
-			if _, err := Duration(copy); !errors.Is(err, ErrFormat) {
+			if _, err := InspectWAV(copy); !errors.Is(err, ErrFormat) {
 				t.Fatal(pos, err)
 			}
 		})
+	}
+	for _, rate := range []uint32{44100, 48000} {
+		stereo := append(append([]byte(nil), b[:44]...), make([]byte, rate*4)...)
+		binary.LittleEndian.PutUint32(stereo[4:], uint32(len(stereo)-8))
+		binary.LittleEndian.PutUint16(stereo[22:], 2)
+		binary.LittleEndian.PutUint32(stereo[24:], rate)
+		binary.LittleEndian.PutUint32(stereo[28:], rate*4)
+		binary.LittleEndian.PutUint16(stereo[32:], 4)
+		binary.LittleEndian.PutUint32(stereo[40:], rate*4)
+		stereo[46] = 1 // Only the right channel has a nonzero sample.
+		if d, err := InspectWAV(stereo); err != nil || d != (WAV{Channels: 2, SampleRate: rate, DurationMS: 1000}) {
+			t.Fatal(d, err)
+		}
+		binary.LittleEndian.PutUint32(stereo[40:], rate*4-2)
+		if _, err := InspectWAV(stereo); !errors.Is(err, ErrFormat) {
+			t.Fatal("incomplete stereo frame accepted", err)
+		}
 	}
 }
 

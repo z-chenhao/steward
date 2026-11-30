@@ -1,7 +1,7 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.audio-transcript",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "feature_ids": [
     "F-014"
   ],
@@ -21,6 +21,8 @@
             "minimum": 1,
             "maximum": 600000
           },
+          "channels": {"type": "integer", "minimum": 1, "maximum": 2},
+          "sample_rate": {"type": "integer", "minimum": 1, "maximum": 48000},
           "operation": {
             "type": "string",
             "enum": [
@@ -72,7 +74,8 @@
             "type": "string",
             "enum": [
               "incompatible_output",
-              "no_speech"
+              "no_speech",
+              "unsupported_format"
             ]
           },
           "decoder": {

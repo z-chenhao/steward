@@ -168,17 +168,32 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 			resultErr = err
 		}
 	}()
-	duration, err := speech.Duration(source)
+	format, err := speech.InspectWAV(source)
 	if err != nil {
 		return invalid, err
 	}
-	planRequest, _ := json.Marshal(contract.Request{Operation: "plan", DurationMS: duration})
+	duration := format.DurationMS
+	requestFormat := contract.Request{Operation: "plan", DurationMS: duration}
+	extended := format.Channels != 1 || format.SampleRate != 16000
+	if extended {
+		requestFormat.Channels, requestFormat.SampleRate = format.Channels, format.SampleRate
+	}
+	planRequest, _ := json.Marshal(requestFormat)
 	planRaw, err := h.ReadService(ctx, status.Revision, contract.Service, planRequest, nil)
 	if err != nil {
+		if extended && errors.Is(err, rsi.ErrInvalid) {
+			return invalid, speech.ErrFormat
+		}
 		return invalid, err
 	}
 	var plan contract.Result
-	if rsiplugin.DecodeResult(planRaw, &plan) != nil || plan.Decoder != "whisper-tiny-en-cpu" || plan.Error != "" || len(plan.Segments) > 0 {
+	if rsiplugin.DecodeResult(planRaw, &plan) != nil || len(plan.Segments) > 0 {
+		return invalid, speech.ErrOutput
+	}
+	if extended && plan.Error == "unsupported_format" && plan.Decoder == "" {
+		return invalid, speech.ErrFormat
+	}
+	if plan.Decoder != "whisper-tiny-en-cpu" || plan.Error != "" {
 		return invalid, speech.ErrOutput
 	}
 	raw, err := recognize(ctx, source, model)

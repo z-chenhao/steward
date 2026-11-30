@@ -22,7 +22,7 @@ const MaxAudioBytes = 20 << 20
 const ModelDigest = "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"
 
 var (
-	ErrFormat    = errors.New("supported audio is mono 16-bit PCM WAV at 16000 Hz, up to ten minutes")
+	ErrFormat    = errors.New("unsupported PCM WAV format or size for the selected audio plugin")
 	ErrSilence   = errors.New("no speech detected in recording")
 	ErrModel     = errors.New("the official ggml-tiny.en model is missing or has a different digest")
 	ErrEngine    = errors.New("whisper-cli 1.9.2 or the local OS sandbox is unavailable")
@@ -30,49 +30,70 @@ var (
 	ErrOutput    = errors.New("local recognizer produced incompatible output")
 )
 
-// Inspect standard RIFF chunks before handing verified file bytes to the decoder.
-func Duration(wav []byte) (int64, error) {
+type WAV struct {
+	Channels   uint16
+	SampleRate uint32
+	DurationMS int64
+}
+
+// InspectWAV bounds work using the actual number of complete PCM frames.
+func InspectWAV(wav []byte) (WAV, error) {
+	var format WAV
 	if len(wav) < 44 || len(wav) > MaxAudioBytes || string(wav[:4]) != "RIFF" || int64(binary.LittleEndian.Uint32(wav[4:8])) != int64(len(wav)-8) || string(wav[8:12]) != "WAVE" {
-		return 0, ErrFormat
+		return WAV{}, ErrFormat
 	}
-	valid := false
+	var frameBytes uint16
 	var samples []byte
 	for pos := 12; pos < len(wav); {
 		if len(wav)-pos < 8 {
-			return 0, ErrFormat
+			return WAV{}, ErrFormat
 		}
 		size := int64(binary.LittleEndian.Uint32(wav[pos+4:]))
 		end := int64(pos+8) + size
 		if end > int64(len(wav)) {
-			return 0, ErrFormat
+			return WAV{}, ErrFormat
 		}
 		chunk := wav[pos+8 : end]
 		switch string(wav[pos : pos+4]) {
 		case "fmt ":
-			if valid || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk) != 1 || binary.LittleEndian.Uint16(chunk[2:]) != 1 || binary.LittleEndian.Uint32(chunk[4:]) != 16000 || binary.LittleEndian.Uint32(chunk[8:]) != 32000 || binary.LittleEndian.Uint16(chunk[12:]) != 2 || binary.LittleEndian.Uint16(chunk[14:]) != 16 {
-				return 0, ErrFormat
+			if frameBytes != 0 || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk) != 1 || binary.LittleEndian.Uint16(chunk[14:]) != 16 {
+				return WAV{}, ErrFormat
 			}
-			valid = true
+			format.Channels = binary.LittleEndian.Uint16(chunk[2:])
+			format.SampleRate = binary.LittleEndian.Uint32(chunk[4:])
+			if format.Channels < 1 || format.Channels > 2 || (format.SampleRate != 16000 && format.SampleRate != 44100 && format.SampleRate != 48000) {
+				return WAV{}, ErrFormat
+			}
+			frameBytes = format.Channels * 2
+			if binary.LittleEndian.Uint16(chunk[12:]) != frameBytes || binary.LittleEndian.Uint32(chunk[8:]) != format.SampleRate*uint32(frameBytes) {
+				return WAV{}, ErrFormat
+			}
 		case "data":
-			if samples != nil || !valid {
-				return 0, ErrFormat
+			if samples != nil || frameBytes == 0 {
+				return WAV{}, ErrFormat
 			}
 			samples = chunk
 		}
 		pos = int(end + size%2)
 		if pos > len(wav) {
-			return 0, ErrFormat
+			return WAV{}, ErrFormat
 		}
 	}
-	if !valid || len(samples) < 32 || len(samples)%2 != 0 || len(samples) > 600*32000 {
-		return 0, ErrFormat
+	if frameBytes == 0 || len(samples)%int(frameBytes) != 0 {
+		return WAV{}, ErrFormat
 	}
+	frames := int64(len(samples) / int(frameBytes))
+	rate := int64(format.SampleRate)
+	if frames*1000 < rate || frames > rate*600 {
+		return WAV{}, ErrFormat
+	}
+	format.DurationMS = (frames*1000 + rate - 1) / rate
 	for i := 0; i < len(samples); i += 2 {
 		if binary.LittleEndian.Uint16(samples[i:]) != 0 {
-			return int64((len(samples) + 31) / 32), nil
+			return format, nil
 		}
 	}
-	return 0, ErrSilence
+	return WAV{}, ErrSilence
 }
 
 func Run(ctx context.Context, wav []byte, model string) ([]byte, error) {

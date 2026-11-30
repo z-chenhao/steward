@@ -13,3 +13,14 @@ whisper-cli -m ggml-tiny.en.bin -f jfk.wav -oj -of pinned -l en -ng -np -t 2
 ```
 
 The sample is approximately eleven seconds. The observed result contains one segment from 0 to 10360 milliseconds. Source material is available in the [official v1.9.2 release](https://github.com/ggml-org/whisper.cpp/tree/v1.9.2) and the [maintainer's model repository](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.en.bin).
+
+## Stereo PCM
+
+The stereo fixture repeats each sample three times at 48 kHz and copies it into both channels. This keeps the length and content of the public recording. The pinned CLI and model are the same as in the table. The derived WAV SHA-256 is `375e84c431d0ab63ab2a3a0512bf63a5542aea7ffb1f5d67d27290d001835485`. The unmodified JSON output contains a segment from 0 to 10360 ms. [Observed stereo output](whisper-1.9.2-jfk-stereo-48k.json)
+
+Run these commands from the repository root with the official inputs in `evidence/media-web-public`.
+
+```sh
+python3 -c 'import pathlib,struct,wave; p=pathlib.Path("evidence/media-web-public"); source=wave.open(str(p/"jfk.wav"),"rb"); samples=source.readframes(source.getnframes()); source.close(); out=wave.open(str(p/"jfk-stereo-48k.wav"),"wb"); out.setparams((2,2,48000,0,"NONE","not compressed")); out.writeframes(b"".join(struct.pack("<hh",v,v)*3 for (v,) in struct.iter_unpack("<h",samples))); out.close()'
+whisper-cli -m evidence/media-web-public/ggml-tiny.en.bin -f evidence/media-web-public/jfk-stereo-48k.wav -oj -of evidence/media-web-public/pinned-stereo -l en -ng -np -t 2
+```

@@ -34,18 +34,30 @@ var (
 	ErrLimit   = errors.New("DOCX resource limit exceeded")
 )
 
+type readingMode uint8
+
+const (
+	nativeText readingMode = iota
+	contentControls
+	nestedTables
+)
+
 // Text never expands or opens external relationships or unrelated ZIP parts.
 func Text(ctx context.Context, src io.Reader) (string, error) {
-	return text(ctx, src, false)
+	return text(ctx, src, nativeText)
 }
 
 // TextWithContentControls reads the visible content of structured document tags
 // for managed readers. Text retains the historical native interpretation.
 func TextWithContentControls(ctx context.Context, src io.Reader) (string, error) {
-	return text(ctx, src, true)
+	return text(ctx, src, contentControls)
 }
 
-func text(ctx context.Context, src io.Reader, controls bool) (string, error) {
+func TextWithNestedTables(ctx context.Context, src io.Reader) (string, error) {
+	return text(ctx, src, nestedTables)
+}
+
+func text(ctx context.Context, src io.Reader, mode readingMode) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(src, MaxArchiveBytes+1))
 	if err != nil {
 		return "", err
@@ -94,7 +106,7 @@ func text(ctx context.Context, src io.Reader, controls bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return bodyText(ctx, body, controls)
+	return bodyText(ctx, body, mode)
 }
 
 func readPart(parts map[string]*zip.File, name string, limit uint64) ([]byte, error) {
@@ -241,7 +253,7 @@ type node struct {
 	contentParent int
 }
 
-func bodyText(ctx context.Context, body []byte, controls bool) (string, error) {
+func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error) {
 	var out strings.Builder
 	var namespace string
 	hasBody := false
@@ -261,7 +273,7 @@ func bodyText(ctx context.Context, body []byte, controls bool) (string, error) {
 				parent = stack[parent].contentParent
 			}
 			p := &stack[parent]
-			if controls && e.Name.Space == namespace {
+			if mode >= contentControls && e.Name.Space == namespace {
 				switch e.Name.Local {
 				case "sdt":
 					switch p.role {
@@ -292,6 +304,10 @@ func bodyText(ctx context.Context, body []byte, controls bool) (string, error) {
 					hasBody, role = true, "body"
 				case "body/p", "body/tbl", "tbl/tr", "tc/p":
 					role, separator = e.Name.Local, "\n"
+				case "tc/tbl":
+					if mode >= nestedTables {
+						role, separator = "tbl", "\n"
+					}
 				case "tr/tc":
 					role, separator = "tc", "\t"
 				case "p/r", "p/hyperlink", "hyperlink/r", "r/t":
