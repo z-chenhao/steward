@@ -10,6 +10,9 @@ const (
 type Request struct {
 	Operation  string `json:"operation"`
 	DurationMS int64  `json:"duration_ms"`
+	Channels   uint16 `json:"channels,omitempty"`
+	SampleRate uint32 `json:"sample_rate,omitempty"`
+	Encoding   string `json:"encoding,omitempty"`
 }
 type Segment struct {
 	StartMS int64  `json:"start_ms"`

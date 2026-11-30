@@ -26,6 +26,8 @@ import (
 
 func webOwnerPolicy(count, index int) rsi.Policy {
 	policy := builtin.WebPolicy()
+	policy.AllowedContracts = append(policy.AllowedContracts, webaccess.TavilyExtractContract)
+	policy.Cases = append(policy.Cases, builtin.TavilyExtractCase())
 	for _, position := range []int{0, 3} {
 		var request webaccess.SourceRequest
 		_ = json.Unmarshal(policy.Cases[position].Resources[0].Input, &request)
@@ -89,10 +91,13 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 		}
 		if name == "rsi.go" {
+			if strings.HasPrefix(version, "0.9.") || version == "1.0.1" {
+				code = strings.Replace(code, ", TavilyExtractContract: tavilyExtractService", "", 1)
+			}
 			if strings.HasPrefix(version, "0.9.") {
 				code = strings.Replace(code, ", RouteContract: routeService", "", 1)
 			}
-			code = strings.Replace(code, `Version: "1.0.1"`, `Version: "`+version+`"`, 1)
+			code = strings.Replace(code, `Version: "1.0.3"`, `Version: "`+version+`"`, 1)
 			if version == "1.3.0" {
 				code = strings.Replace(code, `Index: index,`, `Index: index+99,`, 1)
 			}
@@ -122,6 +127,13 @@ func webVersionPackage(t *testing.T, version string) string {
 				code = strings.Replace(code, "TextBytes: len(Preview(page.Page.Text, 4096))", "TextBytes: len(page.Page.Text)+(1<<20)", 1)
 			}
 		} else if name == "normalize_policy.go" {
+			if version == "1.0.1" || version == "1.0.2" {
+				code = strings.Replace(code, "\tvar text strings.Builder", `	if input.Format == "exa" && len(input.Text) > plan.LimitBytes {
+		plan.ErrorCode = "OUTPUT_LIMIT"
+		return rsiplugin.JSONResult(ctx, plan)
+	}
+	var text strings.Builder`, 1)
+			}
 			if version == "1.15.0" {
 				code = strings.Replace(code, "LimitBytes: 20000", "LimitBytes: 30000", 1)
 				code = strings.Replace(code, "Preview(row.Title, 1024)", "Preview(row.Title, 2048)", 1)
@@ -190,6 +202,9 @@ func webVersionPackage(t *testing.T, version string) string {
 		t.Fatal("invalid manifest")
 	}
 	manifest.Version = version
+	if version == "1.0.1" {
+		manifest.Provides = manifest.Provides[:8]
+	}
 	if version == "0.9.4" {
 		manifest.Provides = manifest.Provides[:7]
 	}
@@ -229,6 +244,13 @@ func selectWebVersion(t *testing.T, h rsi.Host, baseline, version string, count,
 		t.Fatal(err)
 	}
 	policy := webOwnerPolicy(count, index)
+	if version == "1.0.1" {
+		policy.AllowedContracts = policy.AllowedContracts[:8]
+		policy.Cases = policy.Cases[:10]
+	}
+	if version == "1.0.3" {
+		policy.Cases = append(policy.Cases, builtin.ExaLongSourceCase())
+	}
 	if version == "0.9.4" {
 		policy.AllowedContracts = policy.AllowedContracts[:7]
 		policy.Cases = policy.Cases[:8]

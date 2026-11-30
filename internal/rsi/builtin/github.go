@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 
@@ -16,15 +17,21 @@ var githubAcceptance []byte
 //go:embed github-issue-comment-cases.json
 var githubIssueCommentsAcceptance []byte
 
-func githubCases(includeIssueComments bool) ([]rsi.Case, error) {
+func githubCases(version string) ([]rsi.Case, error) {
 	var cases []rsi.Case
 	err := json.Unmarshal(githubAcceptance, &cases)
-	if err != nil || !includeIssueComments {
+	if err != nil || version != "1.0.2" && version != "1.0.3" {
 		return cases, err
 	}
 	var comments []rsi.Case
 	if err := json.Unmarshal(githubIssueCommentsAcceptance, &comments); err != nil {
 		return nil, err
 	}
-	return append(cases, comments...), nil
+	cases = append(cases, comments...)
+	if version == "1.0.3" {
+		for i := range cases {
+			cases[i].Expected = bytes.Replace(cases[i].Expected, []byte(`"followup": {`), []byte(`"followup": {"report":"task_action",`), 1)
+		}
+	}
+	return cases, nil
 }

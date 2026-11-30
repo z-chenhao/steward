@@ -198,7 +198,7 @@ func (t *tools) prepareTaskLabel(ctx context.Context, inv tool.Invocation) (task
 		if source == "" {
 			return nil
 		}
-		allowed, err := t.runs.checkGitHubAppend(ctx, tx, t.claim.RunID(), request)
+		allowed, err := t.runs.checkGitHubTaskAction(ctx, tx, t.claim.RunID(), request)
 		if err != nil {
 			return err
 		}

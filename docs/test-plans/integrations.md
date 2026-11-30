@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | [F-024](../features/integrations.md#f-024) | 真实协议验证发现/调用、漂移拒绝、取消回收与外部效果审批。 | 保护已接通的限定范围；Live/配置另行验证 |
 | [F-025](../features/integrations.md#f-025) | 在明确服务上完成真实读取/授权动作/失效恢复；无凭据泄漏，审批及 unknown 语义保持一致。 | 必须通过目标入口补齐闭环；不能只直接调用底层方法 |
-| [F-042](../features/integrations.md#f-042) | 受控来源重复/乱序、补读、重启、撤权、自身回流、stop/Forget fencing 与真实故障状态；完整扫描后才提交事件和成功边界。 | 已接通监听→SQLite→CLI；Main/Task/飞书接续、真实 GitHub 权限及历史保留边界需后续入口与 Live 验证 |
+| [F-042](../features/integrations.md#f-042) | 受控来源重复/乱序、补读、重启、撤权、自身回流、stop/Forget fencing 与真实故障状态；完整扫描后才提交事件和成功边界。 | 已验证监听、原 Task 接续与飞书协议 peer。真实账户权限、平台历史和飞书展示需 Live |
 
 ## 个人 Connector 验收计划
 
@@ -24,8 +24,8 @@
 
 | 独立需求 | 正常场景与可观察交付 | 关键失败／边界 | 计划层级与当前缺口 |
 | --- | --- | --- | --- |
-| [F-046 Tavily](../features/integrations.md#f-046) | 找到指定原文→读取正文→返回可打开来源与时间，摘要／全文可区分 | 零命中、正文提取失败、截断、旧文章／转载、429、恶意网页指令 | HTTP 协议 peer＋产品系统链路；真实站点／中文覆盖需 Live，全部待补 |
-| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源；正文有无明确，实际服务／工具可追溯 | 429、工具／schema 变化、缺正文、无效响应；严格过滤不能静默变成提示，取消后不换源 | 目标传输协议 peer＋产品系统，F-069 中已有协议 peer 和 opt-in 在线测试；长期限流／中文质量仍待验证 |
+| [F-046 Tavily](../features/integrations.md#f-046) | 审批原 URL，读取独立 Extract 回执并续读包含原页文字的 Artifact | 429、混合成功与失败、无正文、来源替换、过大响应、私网地址、断连和不重发 | 真实账户从 Web 分别验证 Search、独立 Extract 审批、正文和可用的额度回执 |
+| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源，明确区分搜索结果与后续正文读取 | 429、工具或 Schema 变化、缺正文、无效响应、严格过滤与取消 | 协议 peer、连续限流的托管回执和中英文公开来源摘录。长期额度和更广的质量待评测 |
 | [F-068 SearXNG](../features/integrations.md#f-068) | 查询选定实例，展示来源及已知上游失败／部分结果 | JSON 未启用、缺结果字段、403／429、跨 origin 丢认证、域名筛选／时间保证变化 | HTTP peer＋产品系统；实际实例与上游质量需 Live，未部署，全部待补 |
 | [F-069 Web Access Plugin](../features/integrations.md#f-069) | 按冻结的已验证账户能力搜索，读公开网页并续读 Artifact；原生及允许后备的真实来源可追溯 | 主模型／账户不切换，零命中不换源，取消／撤权终止；预算、过滤、来源／live 模式不能静默退化 | 已有模型／HTTP peer、SQLite 工具与 Artifact 集成；Steward 自有账户和内容质量仍需 Live |
 
@@ -47,6 +47,39 @@
 | Live | 显式免费 Exa／公开网页探测；经本人授权的临时 Steward 账户跑 Main→Code Mode→native→Artifact，并核对来源／用量／终态 | 不读取其他助手凭据；凭据、账户身份和授权 URL 不进入 PR 或测试日志。其他服务、中文质量和长期额度独立验收 |
 
 F-069 保持部分完成：已接通的核心链路不证明未接入供应商、视频／登录网页或所有账户可用。真实执行证据留在 PR／CI／忽略的 evidence/，不写入长期运行日志；macOS 临时路径或浏览器系统差异与 Ubuntu 必需门禁分别报告。
+
+### F-046 独立 Tavily Extract
+
+`go test -race ./internal/agent/sqlite -run '^TestWebAccessTavilyExtract' -count=1` 经实际 Web Access 二进制、冻结 Run、Tool Executor 与审批消费受控 Tavily 协议。公开材料使用 Go 文档的标题，附加合成中文后缀验证 UTF-8 预览与完整提取产物。回执逐项核对原 URL、正文哈希、日期估计、额度、失败位置、原始提取字节和可续读 Artifact。验证回滚后原待批 Run 仍使用原图，新的 Run 隐藏旧包不提供的工具。真实账户可在 Web 使用一条公开 URL 验证实际额度回执，并核对 Artifact 内正文的长度与摘要。各站点提取覆盖单独验收。[Go Documentation](https://go.dev/doc/) [Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+
+### F-067 匿名 Exa 公开来源
+
+```sh
+STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/plugin/webaccess -run '^TestLivePublicWebAccess$' -v -count=1
+STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/agent/sqlite -run '^TestLiveWebAccessExaEnglishAndChineseSources$' -v -count=1
+go test -race ./internal/connector/exa ./internal/agent/sqlite -run 'TestExaMCP|^TestWebAccessExaThrottlingAndStrictFilters$' -v -count=1
+```
+
+托管公开查询覆盖 RFC 9110、中国人大网民法典资料、Go `embed` 和 2023 年修正的中国慈善法。每条查询最多三个来源。核对指定原站 URL 所对应的摘录、取回时间和时效声明。把 `STEWARD_WEB_ACCESS_LIVE_EVIDENCE` 指向当前空证据目录可保留实际 Artifact JSON。再以 HTTP 或浏览器打开对应原站 URL，确认内容。中国人大网旧链接可能只提供 HTTP。这组查询用于有限样本的来源核对，长期额度和排序仍需单独评估。
+
+限流测试走真实托管工具、Exa 适配器和 Artifact。受控协议对两个独立查询返回 HTTP 429。测试核对 `RATE_LIMITED`，无重试，后续独立查询成功且只返回来源链接。域名和日期过滤分别返回 `WEB_FILTERS_UNSUPPORTED`，没有 HTTP 请求。这一检查不消耗公开 Exa 的额度。
+
+### F-069 公开页面验收
+
+```sh
+mkdir -p evidence/web-public
+curl -fLsS --max-time 20 https://go.dev/doc/ -o evidence/web-public/go-doc.html
+STEWARD_WEB_ACCESS_LIVE=1 STEWARD_WEB_ACCESS_PAGE_CAPTURE="$PWD/evidence/web-public/go-doc.html" go test ./internal/agent/sqlite -run '^TestLiveWebAccessManagedPublicPage$' -v -count=1
+orca tab create --url https://go.dev/doc/ --json
+```
+
+`public HTML with explicit HTTPS DNS` 用所有者配置的 `cloudflare_https` 直接读取同一个 Go 文档 URL，核对 HTTPS 原站、正文与托管 Artifact。`TestPublicDNSPinsNamedOriginAfterCheckingBothAddressFamilies` 检查查询类型、别名解析、原始选路、重定向拒绝，以及混合公开和保留地址时不拨号。两个解析模式各自记录结果。
+
+`TestWebAccessConfigurationChangeKeepsFrozenRunRecoverable` 保留旧授权下已排队的 Run，再切换解析配置。检查 Actor 恢复、旧工具返回不可重试的权限拒绝、旧任务仍能完成答复，以及新 Run 成功使用当前授权。真实工作台可在保留旧任务时改用临时 SearXNG，从 Wikipedia 上游搜索一条公开条目，核对供应商、原站链接和产物。
+
+`TestWebAccessRemovedTavilyKeepsFrozenApprovalRecoverable` 从待审批的已持久化 Extract 请求恢复，模拟所有者已移除 Tavily 的重启。批准原请求后，确认调用以权限拒绝完成、提供方收到零次请求、原 Run 完成且新的工具目录不再显示 Extract。
+
+检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，先验证工具返回不可重试的 `WEB_ADDRESS_BLOCKED` 且未生成 Artifact，再跳过该主机的正文校验。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
 
 ### 共同验收与完成标准
 
@@ -97,21 +130,25 @@ MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默
 
 ### GitHub 托管方法验收
 
+真实服务验收使用一次性数据目录和一个已知公开 PR。用已授权凭据读取并保存观察，再让同一配置引用无效凭据，确认 `CREDENTIAL_REJECTED` 保留原成功时间和已接纳观察。恢复原引用后，重新扫描不得产生重复观察。用真实任务配置页依次开始观察、启用自动接续并停止，核对原规则代次已经撤销，既有观察没有转成新任务。该过程不修改 GitHub PR 或账号授权。
+
 原生读取的固定27组输出与 HTTP 次序由迁移前独立捕获，包含资格过滤、Unicode／完整正文版本身份、分页、错误及异常响应；`TestGitHubPluginActualWholeScanMatchesOriginal27Oracles` 用实际隔离包、原 SecretStore／HTTP driver／SQLite 接纳对照，而非把候选输出当期望。原生27组和预览6组兼容解释器仍保持固定对照，临时捕获代码不进入产品源码。
 
 `TestGitHubPluginActualNativeInflightUpgradeRollbackDisableAndCold` 在真实 HTTP 等待期间先启用、再换版，验证旧票据、原来源键／正文、独立展示及配方、回退、停用前置拒绝和冷启动首个依赖调用，恢复不补 select／update。`TestGitHubPluginAcceptedRecipeMainScopeAndSourceGuardian` 经实际观察→原 Main→同 Task append，验证来源图与新 Main 图不同仍用旧配方、已排队输入不改写、停用保留接纳因果、来源图隔离优先及至多一次追加。`TestGitHubPluginLateForgetCannotAcceptSourceOrRecipe` 在实际纯方法返回后执行原 Forget，拒绝接受来源或配方。
 
 `TestGitHubV67SourceMethodMigrationKeepsOriginalPendingMainAndRows` 比较真实 native 观察、已排队 Main 和原执行／能力／Generation／Tool 等十二组行的完整值，前向68不得改写；旧来源保持 NULL 方法且不可后填／替换。共享系统 schema fixture 与嵌入迁移清单同步，旧迁移 fixture 按其实际版本移除新增列，不删除既有升级断言。
 
+`TestGitHubPluginRejectsOversizedPageAndRecoversAfterRestart` 使用托管扫描和 HTTP peer。先成功接纳一条观察，重复提交 101 项单页，检查 `INVALID_RESPONSE` 和原成功时间，再重开 data root。恢复后的首次扫描在原图上补入缺失观察，保留原观察和去重键。
+
 `TestGitHubPluginDefaultCadenceAndReadOnlyHealthUseAcceptedInterval` 以独立版本改变真实 HTTP 读取次序与默认间隔，验证状态按接纳的间隔判定 stale、不触发 IO，显式间隔仍不被改写。`TestGitHubPluginPreservesOriginalRowAndQuotaFailureOrder` 覆盖末页时间错误优先于历史上限，以及早先总额度错误优先于后续坏身份；整轮不接受部分观察。`TestGitHubPluginMechanicallyAcceptedBadPlansCannotCommitPartialOrEscape` 先真实验证通过仅覆盖首步的对抗包，再证明重复／越界原行、提前宣称扫描完成、重放页与改写显式间隔均被 Host 拒绝。
 
 `TestGitHubBootstrapIndependentOracleAndOriginalSelection` 用实际包和独立字面期望验证初次选择；诚实封存但改变默认间隔的合法候选须被拒绝，不能替换旧选择或复活停用。`TestGitHubPluginBadInitialPlanCannotReadCredentialOrSource` 证明坏首步不取凭据／HTTP；`TestGitHubPluginExpandedMethodSpendsOriginalScanBudget` 验证转义后的方法字节消耗原8 MiB；`TestGitHubPluginLastStepGuardianAndActualStorageFailureStayDistinct` 区分最后一步后的隔离和真实 SQL 故障。
 
-required `github-plugins` lane 通过 `make test-github-plugins` 构建真实完整30包并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 必须消费确切分发、完成实际验证 TLS 的来源读取及冷启首个依赖动作；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
+required `github-plugins` lane 通过 `make test-github-plugins` 构建当前标准完整分发并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 使用确切分发，从无模型的生产 `WithEvents` 入口启动。初次插件准备失败时不读取来源，后台重试准备成功后经验证 TLS 保存托管观察。冷启首个手动 poll 使用原选择；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
 
 可选 `--prior28-binary` 只在 Linux 使用真实原28制品：旧二进制先创建原 Task、绑定来源并崩溃于冻结模型请求边界，新版本前向迁移、显式更新完整包后立即恢复；检查完整旧请求／来源／确切分页版本引用、同 Task 至多一次 append、原键去重及新来源确切方法图。未提供归档制品明确未运行；重建制品只有与原报告逐字节同 hash 才能称为原制品。工具发现的独立原 Root／Child／Grandchild 恢复和整套升级／回退另走原门禁，不能互相替代。
 
-完整软件／系统、平台与历史制品验收仍须在固定源码／产物上闭环；以上入口和定向用例不证明全功能、Live PAT、真实模型范围判断或自动 RSI 部署完成。
+以上入口验证现有精确 PR 行为的托管迁移与兼容边界。平台 Live、可选历史制品和真实模型范围判断各自保留验证结果。
 
 | 入口 | 覆盖用途与限制 |
 | --- | --- |
@@ -122,6 +159,7 @@ required `github-plugins` lane 通过 `make test-github-plugins` 构建真实完
 | [cmd/steward/github_test.go](../../cmd/steward/github_test.go) | 真实 CLI 调度与重开 data root，在执行依赖不可用时保持状态/停止/恢复/配置移除可用，缺凭据失败可诊断 |
 
 - **F-025 剩余覆盖**：真实 PAT 权限、到期/更换与 GitHub 保留历史需 Live；OAuth、授权写动作、其他服务及对应入口仍未实现。
+- **任务专用邮件转发**：`TestTaskMailboxRealForwardingCLIAndRevocation` 验证可选托管解析包、CLI 入站、任务和 Artifact 关联、稳定投递 ID、旧地址撤销。真实 MX 和转发器需安装方验证。
 - **F-042 剩余覆盖**：已接通精确 PR→Main→原 Task；真实飞书原话题交付见渠道方案，实际模型范围判断需独立评测。真实来源删除、旧 head、中间修改与平台历史保留不由协议 peer 证明。
 
 ## 详细测试入口与证明边界
@@ -292,7 +330,9 @@ Apps 图标与目录：`TestAppLogosBundledForEverySuggestedApp` 检查每个推
 
 `TestWebPluginSourceFormattingActualHTTPUpgradeRawRowsAndRetainedRun` 经真实 SearXNG HTTP peer、原凭据和原 query 验证旧快照、标题 1024→2048、摘要 2048→4096、从原第 25 行反向选择与回退；不能以旧 Host 已裁剪字段伪造独立演进。`TestWebPluginRawSourceFactsKeepFullSanitizedRows` 对 SearXNG／Tavily 保留超过旧上限的字段／行，同时拒绝 credential URL 并在全字段中遮盖 raw／URL 编码凭据；原 legacy 格式仍保持旧软上限。
 
-`TestWebPluginSourceFormattingAcceptedBadPlanCannotReleaseOrReplay` 的已验证坏格式计划不能取得引用，原来源 unknown 后重放不发第二次 HTTP。`TestWebPluginSourceFormattingLargeSanitizedInputUsesOriginalDescriptor` 将原合法响应展开到超过 1 MiB 的已遮盖输入，证明分片／摘要输入没有收窄原能力。`TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade` 经过实际四步 MCP peer 保留原 query／numResults／无账户头，比较 20000 与 30000 文本预算，验证正文和标题原值；不是 Exa Live 验收。`TestWebPluginSourceFormattingLateForgetBeforeSourceRelease` 在格式计算后、返回来源前触发 Forget／隔离，无私密 Artifact／成功回执。
+`TestWebPluginSourceFormattingAcceptedBadPlanCannotReleaseOrReplay` 的已验证坏格式计划不能取得引用，原来源 unknown 后重放不发第二次 HTTP。`TestWebPluginSourceFormattingLargeSanitizedInputUsesOriginalDescriptor` 验证超过 1 MiB 的已经遮盖输入仍可分片读取。`TestWebPluginSourceFormattingLateForgetBeforeSourceRelease` 在格式计算后、返回来源前触发 Forget／隔离，检查私密 Artifact 与终态。
+
+`TestWebPluginSourceFormattingExaOriginalLimitAndIndependentUpgrade` 经 Main Code Mode 和四步受控 MCP，验证超展示上限的中英文结果仍保留原链接，包括摘录截断处之后的链接。校验原查询、数量、无账户头、UTF-8 边界、来源时间和未转换成正文页面。1.0.2 排队 Run 保留原 `OUTPUT_LIMIT`，1.0.3 截取摘录，独立 30,000 字节策略仍可对相同来源给出更长的摘录。生产默认 Owner 另验证相同的边界。
 
 以上根均进入 `make test-web-access` 必需 race；新增 Forget 根也进入 memory race 可达性检查。网页／媒体解析、完整 Child／原资源与最终默认分发仍需继续迁移和最终完整门禁，不把当前定向证明计为全功能完成。
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/tool"
@@ -30,6 +32,7 @@ type Policy struct {
 	AllowedHooks     []rsiplugin.Stage `json:"allowed_hooks"`
 	AllowedContracts []string          `json:"allowed_contracts"`
 	AllowedRequests  []string          `json:"allowed_requests,omitempty"`
+	Promotion        *PromotionRule    `json:"promotion,omitempty"`
 }
 type Candidate struct {
 	ID       string `json:"candidate_id"`
@@ -47,10 +50,20 @@ type Evidence struct {
 	Environment  Environment `json:"environment"`
 }
 type Activation struct {
+	OperationID     string `json:"operation_id"`
+	Expected        string `json:"expected_graph_revision"`
+	Target          string `json:"target_graph_revision"`
+	DecisionID      string `json:"decision_ref"`
+	ExpectedEpoch   *int64 `json:"expected_epoch,omitempty"`
+	PromotionPolicy string `json:"promotion_policy,omitempty"`
+}
+type GraphAbandonment struct {
 	OperationID string `json:"operation_id"`
-	Expected    string `json:"expected_graph_revision"`
-	Target      string `json:"target_graph_revision"`
-	DecisionID  string `json:"decision_ref"`
+	Revision    string `json:"graph_revision"`
+}
+type RetentionPolicy struct {
+	GraphSeconds     int64 `json:"graph_seconds"`
+	CandidateSeconds int64 `json:"candidate_seconds"`
 }
 type Receipt struct {
 	OperationID string `json:"operation_id"`
@@ -87,6 +100,7 @@ type Store interface {
 	Policy(context.Context, string) (Policy, error)
 	Propose(context.Context, Candidate) error
 	Candidate(context.Context, string) (Candidate, error)
+	BeginPromotionVerification(context.Context, string) error
 	Decide(context.Context, Evidence) (string, error)
 	Decision(context.Context, string) (Evidence, error)
 	Activate(context.Context, Activation) (Receipt, error)
@@ -95,7 +109,11 @@ type Store interface {
 	Stop(context.Context, bool) error
 	Quarantine(context.Context, string) error
 	Deactivate(context.Context, string, string) (Receipt, error)
+	AbandonGraph(context.Context, GraphAbandonment) error
+	PutRetention(context.Context, RetentionPolicy) error
 	Retire(context.Context, string) error
+	AuthorizeReclaim(context.Context, string) (bool, error)
+	FinishReclaim(context.Context, string) error
 	Audit(context.Context) ([]Audit, error)
 	Binding(context.Context, string) (string, error)
 	CheckGraph(context.Context, string) error
@@ -107,6 +125,8 @@ type Host struct {
 	Store   Store
 	Compute *Compute
 	Parser  *parserresource.Process
+	// ProposalFence is an additional Host restriction for a scoped SDK invocation.
+	ProposalFence func(context.Context, rsiplugin.Proposal) error
 }
 
 func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
@@ -123,12 +143,20 @@ func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
 	if err != nil {
 		return Receipt{}, err
 	}
+	if a.PromotionPolicy != "" {
+		if err := h.checkPromotionScope(ctx, a.Expected, g); err != nil {
+			return Receipt{}, err
+		}
+	}
 	current, err := h.environment(ctx, g)
 	if err != nil {
 		return Receipt{}, err
 	}
 	if evidence.Environment != current {
 		return Receipt{}, ErrVerification
+	}
+	if err := ctx.Err(); err != nil {
+		return Receipt{}, err
 	}
 	resolved, err := h.Catalog.Resolve(g.Graph)
 	if err != nil || resolved.Revision != a.Target {
@@ -138,13 +166,67 @@ func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
 }
 
 func (h Host) Install(ctx context.Context, source string) (Package, error) {
-	p, err := h.Catalog.Install(ctx, source)
-	if err == nil {
-		err = h.Store.Install(ctx, p)
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", true)
+	if err != nil {
+		return Package{}, err
 	}
-	return p, err
+	defer lock.Close()
+	p, err := h.Catalog.Install(ctx, source)
+	if err != nil {
+		return p, err
+	}
+	// A resumed install can publish canonical bytes while the old reclaim
+	// directory still exists. Remove it before clearing the worker's retirement row.
+	if err := os.RemoveAll(h.Catalog.reclaimPath(p.Digest)); err != nil {
+		return p, err
+	}
+	return p, h.Store.Install(ctx, p)
 }
+
+func (c Catalog) reclaimPath(digest string) string {
+	return filepath.Join(c.Root, ".reclaim-"+filepath.Base(c.Path(digest)))
+}
+
+// Reclaim removes only an unreferenced retired package's sealed bytes. The
+// immutable version record survives, so reinstall must use the original bytes.
+func (h Host) Reclaim(ctx context.Context, digest string) error {
+	if !contentDigest.MatchString(digest) {
+		return ErrInvalid
+	}
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	pending, err := h.Store.AuthorizeReclaim(ctx, digest)
+	if err != nil || !pending {
+		return err
+	}
+	path := h.Catalog.Path(digest)
+	trash := h.Catalog.reclaimPath(digest)
+	if err := os.RemoveAll(trash); err != nil {
+		return err
+	}
+	if err := os.Rename(path, trash); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(trash); err != nil {
+		return err
+	}
+	return h.Store.FinishReclaim(ctx, digest)
+}
+
 func (h Host) Prepare(ctx context.Context, g rsiplugin.Graph) (ResolvedGraph, error) {
+	candidate, err := h.Catalog.lock(ctx, ".candidate-session.lock", true)
+	if err != nil {
+		return ResolvedGraph{}, err
+	}
+	defer candidate.Close()
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", false)
+	if err != nil {
+		return ResolvedGraph{}, err
+	}
+	defer lock.Close()
 	r, err := h.Catalog.Resolve(g)
 	if err != nil {
 		return r, err
@@ -168,9 +250,23 @@ func (h Host) Propose(ctx context.Context, c Candidate) error {
 	return h.Store.Propose(ctx, c)
 }
 func (h Host) Verify(ctx context.Context, id string) (string, error) {
+	candidate, err := h.Catalog.lock(ctx, ".candidate-session.lock", true)
+	if err != nil {
+		return "", err
+	}
+	defer candidate.Close()
 	c, err := h.Store.Candidate(ctx, id)
 	if err != nil {
 		return "", err
+	}
+	p, err := h.Store.Policy(ctx, c.PolicyID)
+	if err != nil {
+		return "", err
+	}
+	if p.Promotion != nil && p.Promotion.Matches(c) {
+		if err := h.Store.BeginPromotionVerification(ctx, id); err != nil {
+			return "", err
+		}
 	}
 	g, err := h.Store.Graph(ctx, c.Target)
 	if err != nil {
@@ -183,10 +279,6 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 	resolved, err := h.Catalog.Resolve(g.Graph)
 	if err != nil || resolved.Revision != g.Revision {
 		return "", ErrInvalid
-	}
-	p, err := h.Store.Policy(ctx, c.PolicyID)
-	if err != nil {
-		return "", err
 	}
 	pd, err := rsiplugin.Digest("steward.rsi.policy/1", p)
 	if err != nil {
@@ -226,7 +318,11 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 		}
 	}
 	failedCase, failureStage := -1, ""
-	for index, result := range h.verifyCases(ctx, g.Graph, bindings, packages, p.Cases) {
+	var results []verifiedCase
+	if passed {
+		results = h.verifyCases(ctx, g.Graph, bindings, packages, p.Cases)
+	}
+	for index, result := range results {
 		if !result.passed && failedCase < 0 {
 			failedCase, failureStage = index, result.failure
 		}
@@ -234,6 +330,9 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 		if result.passed {
 			covered[result.coverage] = true
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	for _, b := range g.Graph.Bindings {
 		pkg := packages[b.InstanceID]
@@ -251,7 +350,7 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 	if env != started {
 		return "", ErrVerification
 	}
-	decision, err := h.Store.Decide(ctx, Evidence{CandidateID: c.ID, Target: g.Revision, PolicyDigest: pd, Passed: passed, Cases: len(p.Cases), Environment: env})
+	decision, err := h.Store.Decide(ctx, Evidence{CandidateID: c.ID, Target: g.Revision, PolicyDigest: pd, Passed: passed, Cases: len(results), Environment: env})
 	if err != nil {
 		return "", err
 	}
@@ -535,6 +634,11 @@ func (h Host) runner(b rsiplugin.Binding, execution rsiplugin.Execution, parent 
 		if !hasRequest(pkg.Manifest, "evolution.propose") {
 			return rsiplugin.ProposalReceipt{}, ErrRevoked
 		}
+		if h.ProposalFence != nil {
+			if err := h.ProposalFence(ctx, p); err != nil {
+				return rsiplugin.ProposalReceipt{}, err
+			}
+		}
 		digest, err := rsiplugin.Digest("steward.rsi.proposal/1", struct {
 			Execution rsiplugin.Execution
 			Instance  string
@@ -591,6 +695,9 @@ const maxVerificationCases = 512
 
 func ValidatePolicy(p Policy) error {
 	if !identifier.MatchString(p.ID) || len(p.Cases) == 0 || len(p.Cases) > maxVerificationCases {
+		return ErrInvalid
+	}
+	if p.Promotion != nil && !p.Promotion.valid() {
 		return ErrInvalid
 	}
 	for _, c := range p.Cases {

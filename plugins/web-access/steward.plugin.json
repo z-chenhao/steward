@@ -1,9 +1,10 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.web-access",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "feature_ids": [
-    "F-069"
+    "F-069",
+    "F-046"
   ],
   "runtime": {
     "entry": "plugin",
@@ -701,6 +702,35 @@
           "decoder",
           "error_code"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "contract": "steward.tavily-extract/1",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {"type": "string", "minLength": 1, "maxLength": 4096}
+          }
+        },
+        "required": ["urls"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "preview_bytes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {"type": "integer", "minimum": 0, "maximum": 1024}
+          }
+        },
+        "required": ["preview_bytes"],
         "additionalProperties": false
       }
     }

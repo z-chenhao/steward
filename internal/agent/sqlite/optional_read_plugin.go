@@ -68,6 +68,7 @@ func (s *Store) enableOptionalReadPlugin(ctx context.Context, h rsi.Host, source
 	}
 	suffix := fmt.Sprintf("%s-%d", strings.TrimPrefix(g.Revision, "sha256:")[:24], status.Epoch)
 	policy.ID = service.instance + "-" + suffix
+	policy.Promotion = nil
 	policy.AllowedContracts = append(policy.AllowedContracts, service.contract)
 	if !slices.Contains(policy.AllowedRequests, "input.read") {
 		policy.AllowedRequests = append(policy.AllowedRequests, "input.read")
@@ -91,7 +92,8 @@ func (s *Store) enableOptionalReadPlugin(ctx context.Context, h rsi.Host, source
 }
 
 func (s *Store) activeReadPolicyID(ctx context.Context, status rsi.Status) (string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.operation_id,json_extract(a.receipt_json,'$.previous_graph_revision'),a.request_hash,d.decision_id,c.policy_id
+	rows, err := s.db.QueryContext(ctx, `SELECT a.operation_id,json_extract(a.receipt_json,'$.previous_graph_revision'),a.request_hash,d.decision_id,c.policy_id,
+	  EXISTS(SELECT 1 FROM rsi_audit p WHERE p.kind='candidate.promoted' AND p.reference=a.operation_id AND json_extract(p.detail_json,'$.decision_ref')=d.decision_id)
 	  FROM rsi_activation a JOIN rsi_decision d ON d.target=json_extract(a.receipt_json,'$.graph_revision') AND d.passed=1 JOIN rsi_candidate c USING(candidate_id)
 	  WHERE d.target=? AND json_extract(a.receipt_json,'$.epoch')=?`, status.Revision, status.Epoch)
 	if err != nil {
@@ -101,8 +103,13 @@ func (s *Store) activeReadPolicyID(ctx context.Context, status rsi.Status) (stri
 	for rows.Next() {
 		request := rsi.Activation{Target: status.Revision}
 		var hash, id string
-		if err = rows.Scan(&request.OperationID, &request.Expected, &hash, &request.DecisionID, &id); err != nil {
+		var promoted bool
+		if err = rows.Scan(&request.OperationID, &request.Expected, &hash, &request.DecisionID, &id, &promoted); err != nil {
 			return "", err
+		}
+		if promoted {
+			epoch := status.Epoch - 1
+			request.ExpectedEpoch, request.PromotionPolicy = &epoch, id
 		}
 		digest, err := rsiplugin.Digest("steward.rsi.activate/1", request)
 		if err != nil {

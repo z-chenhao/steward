@@ -74,9 +74,14 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 	if revoked {
 		return agent.ErrConflict
 	}
-	var agentID, conversationID, title, brief, profile string
+	var agentID, conversationID, title, brief, profile, verificationMethod string
 	var epoch, config, pv int64
-	if err := tx.QueryRowContext(ctx, `SELECT t.agent_id,t.conversation_id,t.title,t.anchor_task,t.task_epoch,a.active_model_profile_id,a.config_version,p.version FROM task t JOIN agent_config a ON a.agent_id=t.agent_id JOIN model_profile p ON p.profile_id=a.active_model_profile_id WHERE t.task_id=? AND t.status='active' AND a.setup_status='ready' AND p.status='ready'`, taskID).Scan(&agentID, &conversationID, &title, &brief, &epoch, &profile, &config, &pv); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT t.agent_id,t.conversation_id,t.title,t.anchor_task,t.task_epoch,a.active_model_profile_id,a.config_version,p.version,
+ coalesce((SELECT c.procedure FROM experience_verification_task v JOIN skill_candidate c USING(candidate_id)
+ WHERE v.task_id=t.task_id AND t.task_epoch=1 AND c.agent_id=t.agent_id AND c.method_hash=v.method_hash),'')
+ FROM task t JOIN agent_config a ON a.agent_id=t.agent_id JOIN model_profile p ON p.profile_id=a.active_model_profile_id
+ WHERE t.task_id=? AND t.status='active' AND a.setup_status='ready' AND p.status='ready'`, taskID).
+		Scan(&agentID, &conversationID, &title, &brief, &epoch, &profile, &config, &pv, &verificationMethod); err != nil {
 		return agent.ErrSetup
 	}
 	snapshot, err := r.host.Models().FreezeProfile(ctx, tx, profile, pv)
@@ -117,6 +122,9 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 	var artifactRefs []string
 	if json.Unmarshal([]byte(refs), &artifactRefs) != nil {
 		return agent.ErrStorage
+	}
+	if verificationMethod != "" {
+		brief += "\n\n" + verificationMethod
 	}
 	messages := agent.InitialContext(agent.ContextOptions{Position: "root", Tools: specs, Title: title, Task: brief, ArtifactRefs: artifactRefs})
 	var codeWorkspace int
@@ -220,6 +228,16 @@ func (t *tools) executeTaskAdmission(ctx context.Context, inv tool.Invocation) (
 	}
 }
 
+// Only consumed inputs or accepted runtime causes may identify a Task receipt.
+func taskRequestSource(ctx context.Context, tx *sql.Tx, runID string) (string, error) {
+	var source string
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(
+ (SELECT i.message_id FROM main_input i WHERE i.run_id=r.run_id AND i.sequence<=json_extract(r.checkpoint_json,'$.input_sequence') ORDER BY i.sequence DESC LIMIT 1),
+ (SELECT request_id FROM main_inbox b WHERE b.run_id=r.run_id ORDER BY b.sequence DESC LIMIT 1),
+ (SELECT request_id FROM github_task_followup f WHERE f.run_id=r.run_id AND f.state IN('assigned','continued')),'') FROM run r WHERE r.run_id=?`, runID).Scan(&source)
+	return source, err
+}
+
 func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, label taskLabel, feedback feedbackPolicy) (tool.Result, error) {
 	result := tool.Failure("PERMISSION_DENIED")
 	completion := false
@@ -232,7 +250,6 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 		if err != nil {
 			return err
 		}
-		var source string
 		if kind != "main" {
 			return nil
 		}
@@ -278,20 +295,17 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 		if err != sql.ErrNoRows {
 			return err
 		}
-		// The source is the latest consumed input, never a late unconsumed Steering.
-		if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT i.message_id FROM main_input i WHERE i.run_id=r.run_id AND i.sequence<=json_extract(r.checkpoint_json,'$.input_sequence') ORDER BY i.sequence DESC LIMIT 1),(SELECT request_id FROM main_inbox b WHERE b.run_id=r.run_id ORDER BY b.sequence DESC LIMIT 1),'') FROM run r WHERE r.run_id=?`, t.claim.RunID()).Scan(&source); err != nil {
+		source, err := taskRequestSource(ctx, tx, t.claim.RunID())
+		if err != nil {
 			return err
 		}
 		if source == "" {
-			err = tx.QueryRowContext(ctx, `SELECT request_id FROM github_task_followup WHERE run_id=? AND state IN('assigned','continued')`, t.claim.RunID()).Scan(&source)
-			if err != nil {
-				return agent.ErrConflict
-			}
+			return agent.ErrConflict
 		}
 
 		err = tx.QueryRowContext(ctx, `SELECT receipt_json FROM task_request WHERE source_message_id=? AND request_hash=?`, source, hash).Scan(&receipt)
 		if err == sql.ErrNoRows {
-			allowed, err := t.runs.checkGitHubAppend(ctx, tx, t.claim.RunID(), request)
+			allowed, err := t.runs.checkGitHubTaskAction(ctx, tx, t.claim.RunID(), request)
 			if err != nil {
 				return err
 			}
@@ -331,7 +345,10 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 					}
 					change.title = label.Title
 				}
-				if err = t.createManagedTask(ctx, tx, &change); err != nil {
+				if err = t.runs.insertTask(ctx, tx, &change); err != nil {
+					return err
+				}
+				if err = t.runs.createRoot(ctx, tx, change.id); err != nil {
 					return err
 				}
 			} else {

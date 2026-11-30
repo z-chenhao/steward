@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
@@ -23,8 +24,9 @@ func TestExperienceAuthorizedCorrectionsBecomeOneRejectableCandidate(t *testing.
 	count := func() int { return scalar(t, s, "SELECT count(*) FROM skill_candidate") }
 	mustSubmit(t, a, "ordinary", "Please correct the release.")
 	mustDrain(t, a)
-	first := mustSubmit(t, a, "first", note)
-	retry := mustSubmit(t, a, "first", note)
+	windowsNote := strings.ReplaceAll(note, "\n", "\r\n")
+	first := mustSubmit(t, a, "first", windowsNote)
+	retry := mustSubmit(t, a, "first", windowsNote)
 	other := mustSubmit(t, a, "same-run", note)
 	if first.MessageID != retry.MessageID || first.RunID != other.RunID || count() != 0 {
 		t.Fatal("same event or same run counted twice")

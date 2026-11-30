@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/plugin/experiencelearning/contract"
 	"github.com/z-chenhao/assistant/internal/skill"
-	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -21,7 +21,7 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 		return nil, agent.ErrConflict
 	}
 	if q.Operation == "list" {
-		rows, e := r.host.db.QueryContext(ctx, `SELECT candidate_id,name,status,version FROM skill_candidate WHERE NOT `+forgottenCorrection+` ORDER BY created_at,candidate_id`)
+		rows, e := r.host.db.QueryContext(ctx, `SELECT candidate_id,name,status,version FROM skill_candidate WHERE NOT `+forgottenLearning+` ORDER BY created_at,candidate_id`)
 		if e != nil {
 			return nil, agent.ErrStorage
 		}
@@ -41,7 +41,7 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 	policy := experiencePolicy{}
 	if q.Operation == "propose" {
 		var err error
-		policy, err = r.prepareExperiencePolicy(ctx, q.Reason)
+		policy, err = r.prepareExperiencePolicy(ctx, contract.Request{Reason: q.Reason})
 		if err != nil {
 			return nil, err
 		}
@@ -65,18 +65,32 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 		}
 		id := strings.TrimPrefix(q.CandidateRef, "experience:")
 		var name, description, procedure, reason, status, hash, refs string
-		var version int64
-		if e := tx.QueryRowContext(ctx, `SELECT name,description,procedure,reason,status,method_hash,source_refs,version FROM skill_candidate WHERE candidate_id=? AND agent_id=?`, id, owner).Scan(&name, &description, &procedure, &reason, &status, &hash, &refs, &version); e != nil {
+		var version, createdAt int64
+		var automatic bool
+		if e := tx.QueryRowContext(ctx, `SELECT name,description,procedure,reason,status,method_hash,source_refs,version,created_at,
+ EXISTS(SELECT 1 FROM json_each(source_refs) WHERE value LIKE 'invocation:%')
+ FROM skill_candidate WHERE candidate_id=? AND agent_id=?`, id, owner).Scan(&name, &description, &procedure, &reason, &status, &hash, &refs, &version, &createdAt, &automatic); e != nil {
 			return e
 		}
-		if q.Operation == "view" || q.Operation == "verify" || q.Operation == "promote" {
+		if q.Operation == "view" || q.Operation == "verify" || q.Operation == "promote" || q.Operation == "start_verification" {
 			var hidden bool
-			if e := tx.QueryRowContext(ctx, "SELECT "+forgottenCorrection+" FROM skill_candidate WHERE candidate_id=?", id).Scan(&hidden); e != nil {
+			if e := tx.QueryRowContext(ctx, "SELECT "+forgottenLearning+" FROM skill_candidate WHERE candidate_id=?", id).Scan(&hidden); e != nil {
 				return e
 			}
 			if hidden {
 				return agent.ErrConflict
 			}
+		}
+		if q.Operation == "start_verification" {
+			if !automatic || (status != "candidate" && status != "verified") {
+				return agent.ErrConflict
+			}
+			command, err := experienceCandidateCommand(ctx, tx, refs)
+			if err != nil {
+				return err
+			}
+			result, err = r.startExperienceVerification(ctx, tx, owner, id, hash, version, q, command)
+			return err
 		}
 		if q.Version != version {
 			return agent.ErrConflict
@@ -86,7 +100,7 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if err := json.Unmarshal([]byte(refs), &evidence); err != nil {
 				return err
 			}
-			result = map[string]any{"candidate_ref": q.CandidateRef, "version": version, "name": name, "description": description, "procedure": procedure, "status": status, "source_refs": evidence}
+			result = map[string]any{"candidate_ref": q.CandidateRef, "version": version, "name": name, "description": description, "procedure": procedure, "reason": reason, "status": status, "source_refs": evidence}
 			return nil
 		}
 
@@ -102,25 +116,31 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if status != "candidate" && status != "verified" {
 				return agent.ErrConflict
 			}
-			var runID, raw string
-			if e := tx.QueryRowContext(ctx, `SELECT i.run_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id) WHERE i.invocation_id=? AND i.tool_name='builtin__bash' AND json_extract(i.arguments_json,'$.command')='go test -race ./...' AND i.status='succeeded' AND r.agent_id=? AND r.status='completed'`, strings.TrimPrefix(q.VerificationRef, "invocation:"), owner).Scan(&runID, &raw); e != nil {
+			var runID string
+			invocationID := strings.TrimPrefix(q.VerificationRef, "invocation:")
+			if automatic {
+				command, e := experienceCandidateCommand(ctx, tx, refs)
+				if e != nil {
+					return e
+				}
+				runID, e = checkIndependentOutcomeVerification(ctx, tx, owner, id, hash, q.VerificationRef, refs, createdAt, command)
+				if e != nil {
+					return e
+				}
+			} else {
+				var raw string
+				if e := tx.QueryRowContext(ctx, `SELECT i.run_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id) WHERE i.invocation_id=? AND i.tool_name='builtin__bash' AND json_extract(i.arguments_json,'$.command')=? AND i.status='succeeded' AND r.agent_id=? AND r.status='completed'`, invocationID, experienceTestCommand, owner).Scan(&runID, &raw); e != nil {
+					return e
+				}
+				if exit, ok := experienceCommand(experienceTestCommand).outcome(raw); !ok || exit != 0 {
+					return agent.ErrConflict
+				}
+			}
+			if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO skill_verification VALUES(?,?,?,?,?)`, id, invocationID, runID, hash, time.Now().UnixMicro()); e != nil {
 				return e
 			}
-			var value tool.Result
-			var proof struct {
-				ExitCode  *int   `json:"exit_code"`
-				TimedOut  *bool  `json:"timed_out"`
-				Command   string `json:"command"`
-				Truncated *bool  `json:"truncated"`
-			}
-			if json.Unmarshal([]byte(raw), &value) != nil || value.Error != nil || json.Unmarshal([]byte(value.Text), &proof) != nil || proof.ExitCode == nil || *proof.ExitCode != 0 || proof.TimedOut == nil || *proof.TimedOut || proof.Truncated == nil || *proof.Truncated || proof.Command != "go test -race ./..." {
-				return agent.ErrConflict
-			}
-			if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO skill_verification VALUES(?,?,?,?,?)`, id, strings.TrimPrefix(q.VerificationRef, "invocation:"), runID, hash, time.Now().UnixMicro()); e != nil {
-				return e
-			}
-			var count int
-			if e := tx.QueryRowContext(ctx, `SELECT count(DISTINCT run_id) FROM skill_verification WHERE candidate_id=? AND method_hash=?`, id, hash).Scan(&count); e != nil {
+			count, e := countExperienceVerification(ctx, tx, id, hash, automatic)
+			if e != nil {
 				return e
 			}
 			needed := binding.RequiredRuns
@@ -135,6 +155,15 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			}
 			if status != "verified" {
 				return agent.ErrConflict
+			}
+			if automatic {
+				count, e := countExperienceVerification(ctx, tx, id, hash, true)
+				if e != nil {
+					return e
+				}
+				if count < binding.RequiredRuns {
+					return agent.ErrConflict
+				}
 			}
 			var other bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_candidate WHERE agent_id=? AND name=? AND candidate_id!=? AND status='promoted')`, owner, name, id).Scan(&other); err != nil {
@@ -215,6 +244,10 @@ func (r *Runs) proposeExperience(ctx context.Context, tx *sql.Tx, owner string, 
 	if q.Reason == "correction" && !sourceUser || q.Reason == "recovered_failure" && !sourceFailure {
 		return nil, agent.ErrConflict
 	}
+	return persistExperience(ctx, tx, owner, q, originalProcedure, policy)
+}
+
+func persistExperience(ctx context.Context, tx *sql.Tx, owner string, q skill.ReviewRequest, originalProcedure string, policy experiencePolicy) (map[string]any, error) {
 	id := newID()
 	now := time.Now().UnixMicro()
 	refs, _ := encoded(q.SourceRefs)

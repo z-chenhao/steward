@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -50,6 +51,7 @@ func readControlRecord[T any](row *sql.Row) (T, error) {
 	return record, err
 }
 
+// Install records the canonical package after Host has reconciled reclaim staging.
 func (s *Store) Install(ctx context.Context, p rsi.Package) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var digest string
@@ -58,15 +60,23 @@ func (s *Store) Install(ctx context.Context, p rsi.Package) error {
 			if digest != p.Digest {
 				return rsi.ErrConflict
 			}
-			res, e := tx.ExecContext(ctx, `DELETE FROM rsi_retired WHERE digest=?`, p.Digest)
-			if e != nil {
-				return e
-			}
-			n, _ := res.RowsAffected()
-			if n == 0 {
+			var phase string
+			err = tx.QueryRowContext(ctx, `SELECT `+reclaimPhase+` FROM rsi_retired r WHERE digest=?`, digest).Scan(&phase)
+			if err == sql.ErrNoRows {
 				return nil
 			}
-			return audit(ctx, tx, "package.reinstalled", p.Digest, struct{}{})
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM rsi_retired WHERE digest=?`, digest); err != nil {
+				return err
+			}
+			if phase == "package.reclaim-authorized" {
+				if err = audit(ctx, tx, "package.reclaim-reconciled", digest, struct{}{}); err != nil {
+					return err
+				}
+			}
+			return audit(ctx, tx, "package.reinstalled", digest, struct{}{})
 		}
 		if err != sql.ErrNoRows {
 			return err
@@ -95,6 +105,13 @@ func (s *Store) PutGraph(ctx context.Context, g rsi.ResolvedGraph) error {
 		n, _ := res.RowsAffected()
 		if n == 0 {
 			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rsi_graph_expiry
+			SELECT ?, deadline, deadline FROM (
+				SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)+1000*graph_seconds AS deadline
+				FROM rsi_retention WHERE graph_seconds>0
+			)`, g.Revision); err != nil {
+			return err
 		}
 		return audit(ctx, tx, "graph.prepared", g.Revision, struct{ Bindings int }{len(g.Graph.Bindings)})
 	})
@@ -198,7 +215,27 @@ func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 		if err != sql.ErrNoRows {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO rsi_candidate VALUES(?,?,?,?)`, c.ID, raw(c), c.Target, c.PolicyID); err != nil {
+		var expired bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_audit WHERE kind='candidate.expired' AND reference=?)`, c.ID).Scan(&expired); err != nil {
+			return err
+		}
+		if expired {
+			return rsi.ErrConflict
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO rsi_candidate SELECT ?,?,revision,? FROM rsi_graph WHERE revision=?`, c.ID, raw(c), c.PolicyID, c.Target)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return rsi.ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rsi_candidate_expiry
+			SELECT ?, CAST(unixepoch('subsec')*1000 AS INTEGER)+1000*candidate_seconds
+			FROM rsi_retention WHERE candidate_seconds>0`, c.ID); err != nil {
 			return err
 		}
 		return audit(ctx, tx, "candidate.proposed", c.ID, struct{ Target string }{c.Target})
@@ -215,6 +252,9 @@ func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		var candidate, policy string
 		if err := tx.QueryRowContext(ctx, `SELECT c.candidate_json,p.policy_json FROM rsi_candidate c JOIN rsi_policy p USING(policy_id) WHERE c.candidate_id=?`, e.CandidateID).Scan(&candidate, &policy); err != nil {
+			if err == sql.ErrNoRows {
+				return rsi.ErrNotFound
+			}
 			return err
 		}
 		var c rsi.Candidate
@@ -231,10 +271,20 @@ func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 			return err
 		}
 		n, _ := res.RowsAffected()
-		if n == 0 {
+		if n != 0 {
+			if err := audit(ctx, tx, "candidate.decided", id, e); err != nil {
+				return err
+			}
+		}
+		if p.Promotion == nil || !p.Promotion.Matches(c) {
 			return nil
 		}
-		return audit(ctx, tx, "candidate.decided", id, e)
+		if !e.Passed {
+			return clearPromotion(ctx, tx, c.ID)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO rsi_promotion(candidate_id,decision_id) VALUES(?,?)
+			ON CONFLICT(candidate_id) DO UPDATE SET decision_id=excluded.decision_id,next_attempt=0`, c.ID, id)
+		return err
 	})
 	return id, err
 }
@@ -272,7 +322,7 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if stopped {
 			return rsi.ErrRevoked
 		}
-		if current != a.Expected {
+		if current != a.Expected || a.ExpectedEpoch != nil && epoch != *a.ExpectedEpoch {
 			return rsi.ErrConflict
 		}
 		var target string
@@ -285,8 +335,12 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if json.Unmarshal([]byte(candidateJSON), &candidate) != nil || !passed || target != a.Target || candidate.Baseline != a.Expected {
 			return rsi.ErrVerification
 		}
+		protectedBaseline := ""
+		if a.PromotionPolicy != "" {
+			protectedBaseline = a.Expected
+		}
 		var quarantined bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_quarantine WHERE revision=?)`, target).Scan(&quarantined); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_quarantine WHERE revision IN (?,?))`, target, protectedBaseline).Scan(&quarantined); err != nil {
 			return err
 		}
 		if quarantined {
@@ -311,6 +365,11 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 			}
 
 		}
+		if a.PromotionPolicy != "" {
+			if err := authorizePromotion(ctx, tx, a, candidate); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE rsi_control SET active_graph=?,epoch=epoch+1 WHERE singleton=1 AND epoch=? AND coalesce(active_graph,'')=? AND stopped=0`, target, epoch, a.Expected)
 		if err != nil {
 			return err
@@ -323,9 +382,42 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if _, err = tx.ExecContext(ctx, `INSERT INTO rsi_activation VALUES(?,?,?)`, a.OperationID, hash, raw(out)); err != nil {
 			return err
 		}
+		if a.PromotionPolicy != "" {
+			if err := clearPromotion(ctx, tx, candidate.ID); err != nil {
+				return err
+			}
+			detail := struct {
+				CandidateID string `json:"candidate_id"`
+				DecisionID  string `json:"decision_ref"`
+				PolicyID    string `json:"policy_id"`
+			}{candidate.ID, a.DecisionID, a.PromotionPolicy}
+			if err = audit(ctx, tx, "candidate.promoted", a.OperationID, detail); err != nil {
+				return err
+			}
+		}
 		return audit(ctx, tx, "graph.activated", a.OperationID, out)
 	})
 	return out, err
+}
+
+func authorizePromotion(ctx context.Context, tx *sql.Tx, a rsi.Activation, c rsi.Candidate) error {
+	if a.PromotionPolicy != c.PolicyID || a.OperationID != "promotion:"+c.PolicyID || a.ExpectedEpoch == nil {
+		return rsi.ErrVerification
+	}
+	p, err := readControlRecord[rsi.Policy](tx.QueryRowContext(ctx, `SELECT policy_json FROM rsi_policy WHERE policy_id=?`, c.PolicyID))
+	if err != nil {
+		return err
+	}
+	rule := p.Promotion
+	if rule == nil || !rule.Matches(c) || rule.ExpectedEpoch != *a.ExpectedEpoch || rule.ExpiresUnix <= time.Now().Unix() {
+		return rsi.ErrRevoked
+	}
+	var currentDecision string
+	err = tx.QueryRowContext(ctx, `SELECT decision_id FROM rsi_promotion WHERE candidate_id=?`, c.ID).Scan(&currentDecision)
+	if err == sql.ErrNoRows || err == nil && currentDecision != a.DecisionID {
+		return rsi.ErrVerification
+	}
+	return err
 }
 
 func (s *Store) ActivationReceipt(ctx context.Context, a rsi.Activation) (rsi.Receipt, error) {

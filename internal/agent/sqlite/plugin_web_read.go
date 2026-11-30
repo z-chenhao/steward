@@ -32,7 +32,7 @@ func (t *tools) webReaderRevision(ctx context.Context, tx *sql.Tx, ref string) (
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(b.graph_revision,''),coalesce(b.managed_services_json,'[]')
 FROM artifact a JOIN tool_invocation i ON a.put_key='tool:'||i.invocation_id AND a.run_id=i.run_id
 LEFT JOIN rsi_run b ON b.run_id=i.run_id
-WHERE a.artifact_ref=? AND i.status='succeeded' AND i.tool_name IN (?,?,?)`, ref, webaccess.SearchName, webaccess.ContentName, webaccess.CheckName).Scan(&revision, &services)
+WHERE a.artifact_ref=? AND i.status='succeeded' AND i.tool_name IN (?,?,?,?)`, ref, webaccess.SearchName, webaccess.ContentName, webaccess.CheckName, webaccess.TavilyExtractName).Scan(&revision, &services)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(graph_revision,''),managed_services_json FROM rsi_run WHERE run_id=?`, t.claim.RunID()).Scan(&revision, &services)
 		if errors.Is(err, sql.ErrNoRows) {

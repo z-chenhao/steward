@@ -125,21 +125,21 @@ sequenceDiagram
 
 ### F-042 · 可靠的环境事件监听
 
-当前消费者是显式配置一个 GitHub.com PR 的本地操作员；入口为 `github` CLI 与生产 `WithEvents` 生命周期。新增 `internal/observer/github` 私有适配器，使用固定 GitHub.com GET 路径，拒绝所有 HTTP redirect，分页由本地确切端点与页码构建，不跟随外部 Link 或响应 URL。凭据由 SecretStore 每轮重新解析；错误只保存安全代码。`/user` 身份用于排除自身评论/评审；PR 响应核对仓库全名、编号及 head，并在首次成功时固定不可变 repository ID。
+当前消费者是显式配置一个或多个 GitHub.com PR 的本机所有者；入口为 `github` CLI 与生产 `WithEvents` 生命周期。新增 `internal/observer/github` 私有适配器，使用固定 GitHub.com GET 路径，拒绝所有 HTTP redirect，分页由本地确切端点与页码构建，不跟随外部 Link 或响应 URL。凭据由 SecretStore 每轮重新解析；错误只保存安全代码。`/user` 身份用于排除自身评论/评审；PR 响应核对仓库全名、编号及 head，并在首次成功时固定不可变 repository ID。
 
-领域必需机制为可靠持久化、版本去重、短事务、停止/隐私 fencing 与健康；当前政策为一个确切 PR、只读 PAT、定期重扫和有限历史。两者分开，均只在仓库内部使用，不稳定通用 Source 插件协议、外部 schema 或新的 Task 生命周期。监听不会调用 `AcceptInbound/Submit`，以免把第三方文本变成用户话语或越过 F-045 的主动启用边界。
+领域必需机制为可靠持久化、版本去重、短事务、停止/隐私 fencing 与健康；每个 watch 独立限定一个确切 PR，使用只读 PAT、定期重扫和有界历史。两者分开，均只在仓库内部使用，不稳定通用 Source 插件协议、外部 schema 或新的 Task 生命周期。监听不会调用 `AcceptInbound/Submit`，以免把第三方文本变成用户话语或越过 F-045 的主动启用边界。
 
 每轮流程：SQLite 注册/读取 watch 并接受版本/隐私 epoch 票据 → 在事务外读取完整的评论、review 和当前 head check-runs → 单短事务重检票据、enabled、隐私 epoch、repository ID → 插入新观察及现有 EventOutbox 唤醒 → 更新 head 与成功时间。完整扫描失败只保存故障状态，不保存部分事件或推进成功边界。同类持续故障只在安全代码变化时写健康唤醒，恢复再写一次；内部唤醒不直接创建工作或用户通知。并发 poll、stop/resume 与 Forget 会使旧票据失效。运行时 shutdown 取消并等待 watcher 退出后关闭数据库。
 
 Migration 033 在 `state.db` 增加 `github_watch/github_observation`；不修改既有 Run、工具或冻结能力快照。watch 身份固定为仓库名/PR，repository ID 进一步防止名称复用。来源 ID、类型、来源时间、规范化字段及完整源正文摘要构成版本 hash，唯一键 `(scope,event_key)` 使重复扫描/重启不产生重复观察。review 的 submitted_at 不是编辑时间，因此完整源正文摘要仍参与私有 event_key，即使修改发生在 16 KiB 展示边界之外也产生新版本；原始长正文和该摘要字段不另行持久化或展示。历史观察保持不可变；Forget 后只查询当前 epoch，显式 resume 不会将旧版本重新发布。所有查询只读，不触发扫描或修改健康。
 
-选择全量有界重扫而非时间高水位：评审/CI 端点的修改和乱序不能由单个时间游标完整表示，重扫能补回 GitHub 仍保留的版本；代价是 API 读取量。每页 4 MiB、每类 20 页、总事件正文 8 MiB，超限整体失败，不伪装完整接收。正文截断保留来源链接，接收不宣称 GitHub 的历史审计或外部 exactly-once。旧 head 的 CI、删除和中间变更不受保证；不扩展 webhook 服务器、OAuth、通用工作流或自动 Task 接续。
+选择全量有界重扫而非时间高水位：评审/CI 端点的修改和乱序不能由单个时间游标完整表示，重扫能补回 GitHub 仍保留的版本；代价是 API 读取量。Host 限制响应为每页 4 MiB、100 项。每类至多接纳 20 页，满 20 页时只允许额外一页的空结果确认结束。超大单页返回 `INVALID_RESPONSE`，非空探测页或总规范化观察超过 8 MiB 返回 `HISTORY_LIMIT`。任一失败都保留上一轮已提交的成功边界。正文截断保留来源链接，补读范围止于 GitHub 仍可读取的版本。旧 head 的 CI、删除和中间变更不受保证。Task 接续沿用下文的明确关联。
 
 <a id="github-managed-method"></a>
 
 ### 精确 PR 方法的独立版本边界
 
-`github-pr-followup` 已有私有实验实现；实际消费者为 `Service.Poll/Run`、观察接纳后的原 Main 恢复和所有者绑定目标预览。已纳入标准30包和8条独立 owner 用例；保留原28包的全部封存内容与版本。当前完整分发、真实旧引用与整体验收仍在进行，不能把定向回归等同完整迁移。
+`github-pr-followup` 已有私有实验实现；实际消费者为 `Service.Poll/Run`、观察接纳后的原 Main 恢复和所有者绑定目标预览。现有业务迁移通过真实读取、在途换版、回退、停用、冷恢复和旧回执验证。当前标准分发包含该插件。原 28 包制品的可选兼容回归及 Live 验证见测试方案。
 
 ```mermaid
 sequenceDiagram
@@ -157,11 +157,11 @@ sequenceDiagram
     H->>D: 复用旧配方、同 Task 至多一次 append
 ```
 
-插件持有真实扫描次序、分页推进、资格行的选择、正文显示字节数、零配置轮询间隔以及 Main 的目标／来源预览配方。只接收三类源的页号／条数、资格位和显式轮询秒数，不接收正文、来源 ID／URL、凭据、Task 或存储对象。Host 保留固定 origin／GET／redirect 拒绝、原身份与已发布第三方事件资格、页与总扫描资源边界、完整扫描验证、原行投影及 UTF-8 字节裁剪机制。显式轮询间隔不能被候选改写；改变缺省间隔仍在原5–3600秒界内。逐页纯调用与 HTTP 分开，保留原每次 HTTP 20秒及整个扫描90秒上限，不把多次网络等待塞入一个30秒插件进程。
+插件持有真实扫描次序、分页推进、资格行的选择、正文显示字节数、零配置轮询间隔以及 Main 的目标／来源预览配方。只接收经授权来源的页号、条数、资格位和显式轮询秒数，不接收正文、来源 ID／URL、凭据、Task 或存储对象。Host 保留固定 origin／GET／redirect 拒绝、原身份与已发布第三方事件资格、页与总扫描资源边界、完整扫描验证、原行投影及 UTF-8 字节裁剪机制。显式轮询间隔不能被候选改写；改变缺省间隔仍在原5–3600秒界内。逐页纯调用与 HTTP 分开，保留原每次 HTTP 20秒及整个扫描90秒上限，不把多次网络等待塞入一个30秒插件进程。
 
 event_key 的 V1 身份投影继续绑定原16 KiB规范化正文及完整源正文摘要，显示配方换版不会制造新来源版本。相同键保留首次接纳的原正文与配方，不回写历史观察。schema68 新增可空且受原不可变 trigger 保护的 `source_method_json`，并记录 watch 实际接纳的 `selected_interval_seconds`，只读健康查询以最后接纳的间隔判断过期，不从 GET 执行当前方法：新受管观察保存确切图和完整续接配方，旧行明确为 native；不改旧 Main、冻结请求或工具回执。Main 在原短事务中使用已接纳配方，不再调用当前方法、不新建效果账本。第三方授权边界仍由 Host 固定；可变方法文字单独标为不可信，不能授权新 Task、扩大范围、重复 append 或重试 unknown。
 
-新安装的 `github poll` 在取凭据／HTTP 前经现有 Host 验证选择完整30包，无需模型配置、Skills 或执行 runtime 准备；已有选版、停用与 stop 原样保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的8条字面期望覆盖首步、资格位、三类源推进、满页／历史上限及显式间隔；候选不能提供自身 oracle。实际政策共239条，保留原256条上限。
+新安装的手动 `github poll` 与生产 `WithEvents` 后台监听使用同一轮询准备步骤，在取票据、凭据或发 GitHub HTTP 请求前由 Host 验证并选择当前完整默认组合。后台准备失败按原轮询间隔重试，Web 可继续启动。无需模型配置、Skills 或执行 runtime，已有选版、停用与 stop 保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的字面期望覆盖首步、资格位、三类默认来源的推进、满页和显式间隔。`builtin/github-issue-comment-cases.json` 独立验证明确授权的 PR 会话评论。
 
 首个方案在读凭据与身份请求前验证；完整扫描前的所有原行和后续配方都按原8 MiB总量计价，包括 JSON 转义后的新增方法元数据。最后一步返回后再次裁决原来源图的 Guardian；stop／隔离不接受任何观察，真实存储故障保留原错误类别，不能误报撤权或回 native。
 
@@ -177,7 +177,7 @@ event_key 的 V1 身份投影继续绑定原16 KiB规范化正文及完整源正
 
 交给 Main 的原目标与来源正文默认各最多 4 KiB，截断明确标记为 preview；native 来源保持原配方，受管来源按接纳时固定的有界配方解释。完整 Task/观察继续保存在原存储，不改写版本身份。信息不足时沿已有授权读取原 Task 或询问所有者，不凭缺失细节继续。这样单个长评审不能制造无法压缩的受保护上下文。
 
-只有因果 Main 受此附加裁决：同一 Task 至多一个新 append，来源/hash 已接纳的重复仍按 Task 原规则复用回执；新 Task、另一 Task、Automation/Memory 控制及直接副作用被拒绝。原 Task Worker 继续原工具、审批和 unknown 裁决。成功 append 在同一事务记录 continued_epoch 并推进 binding 期望代次，使合法接续不会撤销自己，其他动作不能借此重新授权。
+只有因果 Main 受此附加裁决：同一 Task 至多一个新 append 或新配方允许的明确提问。来源/hash 已接纳的重复仍按 Task 原规则复用回执。新 Task、另一 Task、Automation/Memory 控制及直接副作用被拒绝。原 Task Worker 继续原工具、审批和 unknown 裁决。成功 append 在同一事务记录 continued_epoch 并推进 binding 期望代次，使合法接续不会撤销自己，其他动作不能借此重新授权。[报告配方与任务追问](automation.md#f-045--主动规则的观察与启用)
 
 执行 runtime 准备必须在发现 Tool/依赖、公开可执行 Actor 或运行任何恢复前，以可信 owner 配置调用 ConfigureGitHub，包括配置为空；Store 当前 exact scope 私有且默认拒绝。OpenControl 的 status/evidence/model 等只读打开不调用持久配置协调，不改变既有 binding/generation；显式 owner bind 在 CAS/Task/watch 校验通过后与其他 scope 撤销同事务提交，read-only 操作不替代执行启动。单事务禁用其他 scope 的绑定、增加 generation 并撤销旧 Main；配置重加不恢复绑定，须显式 bind。恢复查询只接纳当前确切 scope；调度选择、可执行等待、claim 与 append 都核对当前 scope，旧进程跳过其他 scope 的 Main，普通 Worker 仍可前进。停止中的原 join 边界不变。既有 claim/模型接受/Host 工具写入继续用 DB generation、Task epoch/status 与隐私 fence 拒绝迟到结果，不增加新的 claim 授权层。只有具有该私有因果行的 Main 增加这些条件，普通 Main/Worker 仍采用原权限与运行语义。unbind、watch stop、Task pause/cancel/manual complete、配置移除/切换、明确 CREDENTIAL_REJECTED 或 REPOSITORY_IDENTITY_CHANGED 原子撤销旧因果 Main；私有终止原因仍由同一个 stop recovery 排空，Run 终态不可逆。Forget 继续使用现有屏障。新用户输入将外部 Main 标为 superseded，并用既有后继 Main 接纳输入，避免真实用户消息因旧观察授权失效而遗失。
 
@@ -313,7 +313,11 @@ flowchart TD
     S --> K["平台配置绑定与 SecretStore"]
 ```
 
-**必要复杂度**：具名源顺序与允许目的地防止静默扩大查询披露；结构化 HTTP／模型错误决定是否切换；DNS 连接固定和重定向复验防止 SSRF。解析进程的独立 HOME、禁用 fetch、有限输入／输出与进程组回收来自文档安全和取消需求。辅助模型交换复用 frozen Snapshot、负 step、预算与账户 observer；每个 invocation／call key 记录请求哈希，重入不重新发送或套用不同证据。工具 namespace 显式带 description，以满足真实账户 Responses 契约；SIWC hosted search 不发送不支持的 max_tool_calls。
+**必要复杂度**：具名源顺序与允许目的地防止静默扩大查询披露；结构化 HTTP／模型错误决定是否切换；DNS 连接固定和重定向复验防止 SSRF。 Host 将已知的地址拒绝投影为不可重试的 `WEB_ADDRESS_BLOCKED`，公开回执只包含固定错误码。解析进程的独立 HOME、禁用 fetch、有限输入／输出与进程组回收来自文档安全和取消需求。辅助模型交换复用 frozen Snapshot、负 step、预算与账户 observer；每个 invocation／call key 记录请求哈希，重入不重新发送或套用不同证据。工具 namespace 显式带 description，以满足真实账户 Responses 契约；SIWC hosted search 不发送不支持的 max_tool_calls。
+
+公开下载继续由 Host 负责选用解析方式。所有者可显式选用固定的 Cloudflare HTTPS DNS，解决系统返回保留地址时的公开域名读取问题。仅通过该解析器查询本次主机名的 A／AAAA 记录。返回记录须对应原问题与可达的别名，全部候选地址仍经原拨号校验，源站 TLS 继续使用原域名。两种解析方式都进入工具范围身份，省略设置时沿用原身份。
+
+Run 恢复使用原冻结工具身份和已有回执。即使所有者关闭 Tavily，也仅在具备原冻结声明的 Run 内恢复标准 Extract 声明。首次网络派发时，Host 根据当前范围重新校验；失效返回 `PERMISSION_DENIED`。持久化结果继续按原值重放，在途未知效果继续由原恢复状态机处理。
 
 **证据与媒体契约**：Steward 自有版本化 `Document` 保存来源、原文、claim 和片段；分页为 UTF-8 字节坐标，case-insensitive 查找保留大小写转换后的原文字节映射。fuzzy 只提供按序词组匹配，不推断语义。片段分别记录内容哈希和来源全文哈希；有片段／来源不等于支持或反驳。媒体通过内部 AttachmentOutput 与证据和终态同事务提交，配额或终态失败回滚全部元数据。它是已有媒体消费者需要的机制，不新增公共存储协议。
 
@@ -405,6 +409,14 @@ Web Access 的读取／检索执行机制与新 Run 的入口政策分离：生�
 
 ### Web Access 托管迁移
 
+#### Tavily Extract
+
+Main、Root 和 Child 通过独立 Tool 请求公开页面的供应商提取。沿用原 Tool 审批、冻结图、输出 Artifact 和 never 恢复协议。把 Extract 放入 `fetch_content` 的选路会改变本地读取的费用与披露语义，因此采用独立 `builtin__tavily_extract`。既有 Search 保持独立。
+
+私有 `steward.tavily-extract/1` 由 Web Access 持有。插件向单次资源端口请求已接受的一批 URL 的结果，然后从原字节选择展示前缀。端口只接空参数。Host 从已经审批的原 Tool 读取 URL，验证配置与作用域，使用 SecretStore、固定 HTTPS 目的地、无重定向的请求和 2 MiB 响应上限。每批最多五条 URL，共 4096 字节。拒绝重复、片段、私网字面地址和本地名称。Tavily 执行远端读取，Tavily 返回的 URL 必须逐条对应原请求。插件不获得凭据、HTTP 错误正文或通用网络能力。
+
+Host 根据实际 `raw_content` 和 `failed_results` 构造有序来源回执。缺正文与提取失败各有状态。正文字节、哈希、取回时间、日期估计和可用额度来自真实回执或本地取回时钟。候选只返回 UTF-8 预览前缀长度。Artifact 保存完整供应商产物，含原有 Document V1 页面和独立 Extract 元数据，由原图解释。HTTP 响应中断或候选在资源调用后失效时，Tool 进入 unknown。恢复与撤权沿用原 Tool 回执和事务。该契约保持仓库私有，暂无其他远端提取供应商或通用计费接口。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+
 当前消费者是原 Main／Root／Child 的 Web 工具与旧证据引用；下游保持查询／过滤／显式 provider、原模型、预算、Artifact 和 never／safe 恢复协议。`web-access` 包的私有 `steward.web-search/1` 已接入真实 Task／ToolExecutor：隔离包持有缺省结果数、缺省来源优先级、可允许范围内的回退与来源筛选；Host 只提供原请求下的一次来源操作。源码入口为 `internal/plugin/webaccess/rsi.go` 与 `internal/agent/sqlite/plugin_web.go`，分块／验证机制见[调用级资源端口](steward-rsi-plugins.md#调用级资源端口实验接入)。标准分发已装配 Web 与 Extract；现有 Web 功能已验收；原二十三包的适用完整软件／系统门禁已验收，其他业务的全量迁移继续按清单推进。
 
 | 归属 | 当前职责与证据 |
@@ -482,6 +494,10 @@ flowchart LR
 凭据遮盖先于插件输入，覆盖 raw／QueryEscape／PathEscape，含凭据 URL 不进入来源池；一次替换不递归修改遮盖标记。只释放现有结果字段，不把整个 HTTP 响应、认证头、MCP session 或内部配置给插件。字段因遮盖／JSON 转义而超过普通帧时，通过原 `input.read` 的摘要校验／分片输入传送；实际超过 1 MiB 的已遮盖字段回归验证不收窄原 256 KiB HTTP 响应能力，纯输入 8 MiB 上限覆盖其最坏编码开销。
 
 Host 只核对行位置／字段前缀／UTF‑8 和固定 V1 记录编码，不再硬编码新 Run 的 1024 标题上限或 20 行排名。实际独立包能把标题改到 2048、摘要改到 4096、从原第 25 行反向选择，并把 Exa 20000→30000 文本预算换版；旧快照继续原值。格式包崩溃、缺失、超时或输出非法不伪装成供应商失败／换源；已经调用原来源后不能接纳的结果进入原 never Tool unknown，不能重发来源。纯格式计算不生成 rsi_call。
+
+Web Access 1.0.3 的 Exa 格式化按原位置选取来源，再对搜索摘录执行 20,000 字节的 UTF-8 截断。长度上限只作用于摘录，处于截断点后的已解析链接仍可按原查询范围引用。首次默认激活用独立 Owner 用例验证原链接和截断位置。256 KiB 原 HTTP 输入上限、原地址校验及历史 `OUTPUT_LIMIT` 回执仍适用于各自原路径。服务契约和 Tool 输入保持原有字段。
+
+Exa 的固定 MCP 传输为每条查询初始化并核对查询字段的字符串类型。HTTP 429 作为 `RATE_LIMITED` 回到原选路，调用方取消返回 `GENERATION_CANCELLED`，无法解析的响应返回 `INVALID_PROVIDER_RESPONSE`。单次传输不重试。托管搜索根据原冻结配置决定是否允许换源，显式只选 Exa 的查询直接交付限流回执。严格域名或时间过滤在网络请求前拒绝。搜索 Artifact 区分来源摘录和读取的页面，时效记录为 `provider_managed_unknown`。[Exa MCP 说明](https://exa.ai/docs/get-started/exa-mcp)
 
 旧显示配方集中保留在 `search_legacy.go:LegacyFormatSourceV2`；旧 fetch 预览集中保留在 `fetch_legacy.go`。消费者是缺少相应冻结契约的旧 Run、明确未打包载体及已有十九包选择的具名历史边界；清点无依赖后才能删除。原 connector Search／searchhttp.Do 显示接口和共用内联软裁剪已删除，当前受管路径没有第二套默认规范化。
 

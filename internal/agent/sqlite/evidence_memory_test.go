@@ -99,7 +99,7 @@ func testMemoryEvidencePages(t *testing.T, managed bool) {
 	if err := m.Apply(ctx, replacement); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"missing", "other-user", "other-agent", "deleted", "replaced"} {
+	for _, id := range []string{"missing", "other-user", "other-agent", "deleted"} {
 		page, err := r.ReadMemoryEvidence(ctx, evidence.Request{Ref: "memory:" + id}, m, vault)
 		if !errors.Is(err, artifact.ErrNotFound) || page.Ref != "" {
 			t.Fatal("hidden record differed from a missing reference", id, err)
@@ -154,6 +154,57 @@ func TestMemoryEvidenceSourceRejectsForeignOwnerEvenWithLocalIntent(t *testing.T
 	page, err := r.ReadMemoryEvidence(ctx, evidence.Request{Ref: "memory:owner-fact"}, m, vault)
 	if err != nil || page.Text != fact.Content || len(page.Links) != 0 {
 		t.Fatal("foreign scope or fallback was visible", page, err)
+	}
+}
+
+func TestMemoryEvidenceFollowsExactRevisionAndOriginalSourceBeforeForget(t *testing.T) {
+	ctx := context.Background()
+	s, r, _, a, _ := loopFixture(t)
+	installEvidencePlugin(t, s, r)
+	m, vault := evidenceMemoryVault(t, s)
+	owner := idAgent(t, s)
+	original := mustSubmit(t, a, "original-memory-source", "Original wording before correction")
+	corrected := mustSubmit(t, a, "corrected-memory-source", "Corrected wording in a distinct message")
+	source := func(id string) memory.SourceRef {
+		return memory.SourceRef{Type: "conversation", Ref: "conversation:" + id}
+	}
+	prior := evidenceFact("revision-one", owner, source(original.MessageID))
+	head := evidenceFact("revision-two", owner, source(corrected.MessageID))
+	head.Supersedes = prior.ID
+	for _, record := range []memory.Record{prior, head} {
+		if err := m.Apply(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(ref string) evidence.Page {
+		t.Helper()
+		page, err := r.ReadMemoryEvidence(ctx, evidence.Request{Ref: ref}, m, vault)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	latest := read("memory:" + head.ID)
+	if len(latest.Links) != 2 || latest.Links[1].Relation != "supersedes" {
+		t.Fatal(latest)
+	}
+	historical := read(latest.Links[1].Ref)
+	if historical.Ref != "memory:"+prior.ID || historical.Representation != "memory_history" || historical.Text != "" ||
+		len(historical.Links) != 2 || historical.Links[1].Relation != "superseded_by" || historical.Links[1].Ref != latest.Ref ||
+		historical.Links[0].Ref != source(original.MessageID).Ref {
+		t.Fatal(historical)
+	}
+	page, err := r.ReadEvidence(ctx, evidence.Request{Ref: historical.Links[0].Ref})
+	if err != nil || page.Text != "Original wording before correction" {
+		t.Fatal(page, err)
+	}
+	if err = m.Forget(ctx, recall.Scope{UserID: artifact.LocalUser, AgentID: owner}, prior.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{historical.Ref, latest.Ref} {
+		if page, err = r.ReadMemoryEvidence(ctx, evidence.Request{Ref: ref}, m, vault); !errors.Is(err, artifact.ErrNotFound) || page.Ref != "" {
+			t.Fatal("forgotten revision remained navigable", page, err)
+		}
 	}
 }
 

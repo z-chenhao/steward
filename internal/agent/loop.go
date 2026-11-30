@@ -219,10 +219,13 @@ func (l *agentLoop) modelTurn(r Run) (bool, error) {
 		l.emit(r, "generation_reused", "", "")
 	}
 	keepUIPrefixes := false
+	preview := generation.Compaction == nil && !r.SuppressReplyPreview
 	if result == nil {
 		visible := generation.Compaction == nil
 		if visible {
 			l.emit(r, "turn_start", "", "")
+		}
+		if preview {
 			start := l.event(r, "message_start", "", "")
 			start.GenerationID = generation.Request.GenerationID
 			if r.Kind == MainRole {
@@ -248,12 +251,12 @@ func (l *agentLoop) modelTurn(r Run) (bool, error) {
 			}
 		}()
 		var previewQueue *uiPreviewQueue
-		if visible && r.Kind == MainRole {
+		if preview && r.Kind == MainRole {
 			previewQueue = newUIPreviewQueue(callCtx, l.projectUIPreviewContext, func(key string, preview ui.Preview) { l.publishUIPreview(r, "ui_preview_update", key, &preview) })
 			defer previewQueue.stop()
 		}
 		value, callErr := generate(callCtx, generation.Request, func(e llm.GenerationEvent) {
-			if visible && r.Kind == MainRole && callCtx.Err() == nil && e.Kind == "ui_delta" && e.ToolCall != nil && e.ToolCall.Name == ui.ShowName {
+			if previewQueue != nil && callCtx.Err() == nil && e.Kind == "ui_delta" && e.ToolCall != nil && e.ToolCall.Name == ui.ShowName {
 				key := generation.Request.GenerationID + ":" + e.ToolCall.ID
 				if len(prefixes) < 16 || prefixes[key] != "" {
 					if len(prefixes[key])+len(e.ToolCall.Arguments) <= 128<<10 {
@@ -265,7 +268,7 @@ func (l *agentLoop) modelTurn(r Run) (bool, error) {
 					}
 				}
 			}
-			if visible && e.Kind == "text_delta" && e.Text != "" && callCtx.Err() == nil {
+			if preview && e.Kind == "text_delta" && e.Text != "" && callCtx.Err() == nil {
 				update := l.event(r, "message_update", e.Text, "")
 				update.GenerationID = generation.Request.GenerationID
 				l.publish(update)
@@ -350,9 +353,11 @@ func (l *agentLoop) modelTurn(r Run) (bool, error) {
 	if err = l.options.Store.Checkpoint(l.work, l.claim, r.Version, cp); err != nil {
 		return false, err
 	}
-	end := l.event(r, "message_end", "", "")
-	end.GenerationID = cp.ExchangeID
-	l.publish(end)
+	if preview {
+		end := l.event(r, "message_end", "", "")
+		end.GenerationID = cp.ExchangeID
+		l.publish(end)
+	}
 	keepUIPrefixes = cp.Phase == ToolsPhase
 	keepPreview = cp.Phase == ReplyPhase
 	return false, nil
@@ -433,11 +438,15 @@ func (l *agentLoop) finishTools(r Run, results []tool.Result) (bool, error) {
 
 func (l *agentLoop) replyTurn(r Run) (bool, error) {
 	cp := r.Checkpoint
-	ready, err := l.options.Store.PrepareReply(l.work, l.claim, r)
+	disposition, err := l.options.Store.PrepareReply(l.work, l.claim, r)
 	if err != nil {
 		return false, err
 	}
-	if !ready {
+	switch disposition {
+	case ReplyQuiet:
+		l.emit(r, "turn_end", "", "")
+		return false, nil
+	case ReplySuperseded:
 		l.discardPreview()
 		// A completed generation may have been overtaken by user steering.
 		// Keep it as model context, then inject separate user messages.
@@ -449,6 +458,9 @@ func (l *agentLoop) replyTurn(r Run) (bool, error) {
 			return false, err
 		}
 		return false, nil
+	case ReplyReady:
+	default:
+		return false, ErrStorage
 	}
 	if err = l.options.Store.DeliverReply(l.work, l.claim, r); err != nil {
 		return false, err

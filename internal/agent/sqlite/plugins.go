@@ -111,7 +111,7 @@ func (r *Runs) pluginModel(ctx context.Context, c agent.RunClaim, run agent.Run,
 func (r *Runs) pluginSpecs(ctx context.Context, tx *sql.Tx, base []tool.Spec) ([]tool.Spec, error) {
 	var preparations capabilityPreparations
 	for _, project := range []func(context.Context, *sql.Tx, []tool.Spec) ([]tool.Spec, error){
-		r.mcpNamespaceSpecs, r.appsGuidanceSpecs, r.uiDefinitionSpecs, r.scheduleGuidanceSpecs,
+		r.mcpNamespaceSpecs, r.appsGuidanceSpecs, r.uiDefinitionSpecs, r.scheduleGuidanceSpecs, r.tavilyExtractSpecs,
 	} {
 		projected, err := project(ctx, tx, base)
 		if err != nil {

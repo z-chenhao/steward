@@ -91,7 +91,7 @@ func validPolicy(d Definition) bool {
 		}
 		if d.Host {
 			family, trusted := HostFamily(d.Spec.Name)
-			return trusted && family == EnvironmentBuiltin && p.Replay == "never" && d.Invoke == nil
+			return trusted && (family == EnvironmentBuiltin || d.Spec.Name == "builtin__tavily_extract") && p.Replay == "never" && d.Invoke == nil
 		}
 		return d.Invoke != nil
 	}
@@ -119,7 +119,7 @@ func Normalize(r Result) Result {
 		return r
 	}
 	switch r.Error.Code {
-	case "STALE_SURFACE_HANDLE", "STALE_ELEMENT_REFERENCE", "STALE_CAPABILITY_HANDLE", "SCREENSHOT_REQUIRED", "WAIT_TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND", "CONFLICT", "PERMISSION_DENIED", "APPROVAL_DENIED", "TIMEOUT", "CANCELLED", "PROVIDER_UNAVAILABLE", "RESOURCE_LIMIT", "UNKNOWN_SIDE_EFFECT", "NON_DETERMINISTIC_REPLAY":
+	case "STALE_SURFACE_HANDLE", "STALE_ELEMENT_REFERENCE", "STALE_CAPABILITY_HANDLE", "SCREENSHOT_REQUIRED", "WAIT_TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND", "CONFLICT", "PERMISSION_DENIED", "APPROVAL_DENIED", "TIMEOUT", "CANCELLED", "PROVIDER_UNAVAILABLE", "RESOURCE_LIMIT", "UNKNOWN_SIDE_EFFECT", "NON_DETERMINISTIC_REPLAY", "WEB_ADDRESS_BLOCKED":
 		out := Failure(r.Error.Code)
 		// Only the Host's bounded observation summary survives normalization.
 		if r.Error.Code == "WAIT_TIMEOUT" {

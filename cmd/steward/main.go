@@ -76,6 +76,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if command.kind == commandPlugin && flags.Arg(1) == "seal" {
 		return sealPlugin(flags.Arg(2), out)
 	}
+	if command.kind == commandPlugin && flags.Arg(1) == "trial" {
+		return runPluginTrial(ctx, in, out)
+	}
 	if command.kind == commandPlugin && flags.Arg(1) == "parser-bundle" {
 		return bundleParser(ctx, flags.Arg(2), flags.Arg(3), flags.Arg(4))
 	}

@@ -25,9 +25,8 @@ type taskChange struct {
 	source                  string
 }
 
-// These helpers join executeTask's fenced transaction. Request/source replay
-// admission and final receipts remain with the caller and commit together.
-func (t *tools) createManagedTask(ctx context.Context, tx *sql.Tx, change *taskChange) error {
+// Task creation joins the caller's authorized transaction with its receipt.
+func (r *Runs) insertTask(ctx context.Context, tx *sql.Tx, change *taskChange) error {
 	var err error
 	change.id, change.reference = newID(), "task:"+newID()
 	policy := change.request.CompletionPolicy
@@ -45,12 +44,9 @@ func (t *tools) createManagedTask(ctx context.Context, tx *sql.Tx, change *taskC
 		return err
 	}
 	for _, inputRef := range change.request.ArtifactRefs {
-		if err = t.runs.host.Artifacts().PinTx(ctx, tx, change.scope, inputRef, "task", change.id); err != nil {
+		if err = r.host.Artifacts().PinTx(ctx, tx, change.scope, inputRef, "task", change.id); err != nil {
 			return err
 		}
-	}
-	if err = t.runs.createRoot(ctx, tx, change.id); err != nil {
-		return err
 	}
 	return nil
 }

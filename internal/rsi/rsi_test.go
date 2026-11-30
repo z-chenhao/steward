@@ -81,9 +81,21 @@ func runFixture() {
 	var config struct {
 		Tag string `json:"tag"`
 	}
+	var recipe struct {
+		Suffix string `json:"suffix"`
+	}
 	h := rsiplugin.Handlers{PluginID: manifest.PluginID, Version: manifest.Version, OnPrepare: func(_ context.Context, p rsiplugin.PrepareInput) error {
 		if err := rsiplugin.Decode(p.Config, &config); err != nil {
 			return err
+		}
+		if manifest.PluginID == "steward.trial-fixture" && manifest.Version == "1.0.1" {
+			data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "trial-recipe.json"))
+			if err != nil {
+				return err
+			}
+			if err = rsiplugin.Decode(data, &recipe); err != nil {
+				return err
+			}
 		}
 		if config.Tag == "prepare-fail" {
 			return errors.New("fixture preparation rejected")
@@ -96,6 +108,34 @@ func runFixture() {
 	verificationCalls := 0
 	for _, s := range manifest.Provides {
 		h.Services[s.Contract] = func(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
+			if c.Contract == "steward.trial-draft/1" {
+				var draft struct {
+					Suffix string `json:"suffix"`
+				}
+				if err := rsiplugin.Decode(c.Input, &draft); err != nil {
+					return rsiplugin.Result{}, err
+				}
+				if draft.Suffix == "" {
+					draft.Suffix = "-generated"
+				}
+				return rsiplugin.JSONResult(ctx, map[string]any{
+					"config": map[string]string{"tag": "-candidate"}, "recipe": map[string]string{"suffix": draft.Suffix},
+				})
+			}
+			if c.Contract == "steward.trial-proposal/1" {
+				var in rsiplugin.Proposal
+				if err := rsiplugin.Decode(c.Input, &in); err != nil {
+					return rsiplugin.Result{}, err
+				}
+				if in.Target == "" {
+					return rsiplugin.JSONResult(ctx, map[string]bool{"ready": true})
+				}
+				receipt, err := rsiplugin.Propose(ctx, in)
+				if err != nil {
+					return rsiplugin.Result{}, err
+				}
+				return rsiplugin.JSONResult(ctx, receipt)
+			}
 			var in struct {
 				Text    string `json:"text"`
 				Path    string `json:"path"`
@@ -202,7 +242,7 @@ func runFixture() {
 				change := json.RawMessage(value)
 				return rsiplugin.Result{Output: json.RawMessage(fmt.Sprintf(`{"text":"%d"}`, state.Count)), State: &change}, nil
 			}
-			value, _ := json.Marshal(map[string]string{"text": strings.TrimSpace(in.Text) + config.Tag})
+			value, _ := json.Marshal(map[string]string{"text": strings.TrimSpace(in.Text) + config.Tag + recipe.Suffix})
 			return rsiplugin.Result{Output: value}, nil
 		}
 	}
@@ -697,11 +737,11 @@ func TestLoopAdmitsTransformedToolArgumentsAndProjectsReply(t *testing.T) {
 	if !strings.Contains(string(raw), "formatted:observed:") || !strings.Contains(string(raw), "changed-service") {
 		t.Fatal("reply projection missing", string(raw))
 	}
-	processed, err := f.store.Plugins().Work(ctx, f.host.Catalog)
+	processed, err := f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 1 {
 		t.Fatal("durable settled hook", processed, err)
 	}
-	processed, err = f.store.Plugins().Work(ctx, f.host.Catalog)
+	processed, err = f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 0 {
 		t.Fatal("event redelivered", processed, err)
 	}

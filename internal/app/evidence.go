@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/config"
+	configsetup "github.com/z-chenhao/assistant/internal/config/setup"
 	"github.com/z-chenhao/assistant/internal/evidence"
 	"github.com/z-chenhao/assistant/internal/memory"
 
@@ -15,9 +16,12 @@ import (
 // Evidence control uses the normal data-root startup checks without attaching
 // Memory maintenance or the embedding index. The Vault is read-only here.
 func OpenEvidenceControl(ctx context.Context, cfg config.Config, fixture, secretsPath string) (*App, error) {
-	var keyRef string
-	if cfg.Memory != nil {
-		keyRef = cfg.Memory.EncryptionKeyRef
+	keyRef := configsetup.ExistingMemoryKeyRef(cfg)
+	if cfg.Defaults != nil {
+		defaults := *cfg.Defaults
+		defaults.Memory = false
+		defaults.Search = false
+		cfg.Defaults = &defaults
 	}
 	cfg.Memory = nil
 	cfg.Embedding = nil

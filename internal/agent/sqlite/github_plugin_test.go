@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,11 +41,14 @@ func githubVersionPackage(t *testing.T, version string, fault ...string) string 
 		t.Fatal(err)
 	}
 	code := string(raw)
-	for old, next := range map[string]string{`Version: "1.0.2"`: `Version: "` + version + `"`} {
+	for old, next := range map[string]string{`Version: "1.0.3"`: `Version: "` + version + `"`} {
 		if !strings.Contains(code, old) {
 			t.Fatal("missing version source")
 		}
 		code = strings.Replace(code, old, next, 1)
+	}
+	if version != "1.0.3" {
+		code = strings.Replace(code, "\tplan.Followup.Report = contract.ReportTaskAction\n", "", 1)
 	}
 	if version == "1.1.0" {
 		for old, next := range map[string]string{`DisplayBytes: 16384`: `DisplayBytes: 1024`, `ObservationBytes: 4096, GoalBytes: 4096`: `ObservationBytes: 512, GoalBytes: 512`, `plan.IntervalSeconds = 60`: `plan.IntervalSeconds = 30`, `[]string{"review_comment", "review", "check_run"}`: `[]string{"check_run", "review", "review_comment"}`} {
@@ -630,6 +634,102 @@ func TestGitHubPluginPreservesOriginalRowAndQuotaFailureOrder(t *testing.T) {
 	}
 }
 
+func TestGitHubPluginRejectsOversizedPageAndRecoversAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.Close() }()
+	r := s.Runs(nil, nil)
+	host := installRuntimePackage(t, s, r, "github-pr-followup", githubOwnerPolicy("1.0.2"), githubVersionPackage(t, "1.0.2"))
+	selection, err := s.Plugins().Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := githubConfig()
+	var count atomic.Int64
+	count.Store(1)
+	service := githubServicePeer(t, s, cfg, func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"id":1,"login":"owner"}`)
+		case "/repos/owner/repo/pulls/7":
+			fmt.Fprint(w, `{"number":7,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":{"repo":{"id":99,"full_name":"owner/repo"}}}`)
+		case "/repos/owner/repo/pulls/7/comments":
+			rows := []map[string]any{}
+			if req.URL.Query().Get("page") == "1" {
+				for i := int64(1); i <= count.Load(); i++ {
+					rows = append(rows, map[string]any{
+						"id": i, "body": "review feedback", "updated_at": "2026-11-01T10:00:00Z",
+						"html_url": fmt.Sprintf("https://github.com/owner/repo/pull/7#discussion_r%d", i),
+						"user":     map[string]any{"id": 2, "login": "reviewer"},
+					})
+				}
+			}
+			if err := json.NewEncoder(w).Encode(rows); err != nil {
+				t.Error(err)
+			}
+		case "/repos/owner/repo/pulls/7/reviews":
+			fmt.Fprint(w, `[]`)
+		case "/repos/owner/repo/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs":
+			fmt.Fprint(w, `{"check_runs":[]}`)
+		default:
+			t.Errorf("unexpected scoped GET %s", req.URL.RequestURI())
+			http.NotFound(w, req)
+		}
+	})
+	if err = service.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := s.GitHubStatus(ctx, cfg)
+	if err != nil || previous.State != "healthy" || previous.EventCount != 1 || previous.LastSuccess == nil {
+		t.Fatal(previous, err)
+	}
+	original, err := s.GitHubObservations(ctx, cfg, 0)
+	if err != nil || len(original) != 1 {
+		t.Fatal(original, err)
+	}
+	count.Store(101)
+	for range 2 {
+		var failure *github.Failure
+		if err = service.Poll(ctx); !errors.As(err, &failure) || failure.Code != "INVALID_RESPONSE" {
+			t.Fatal("oversized page was accepted", err)
+		}
+	}
+	interrupted, err := s.GitHubStatus(ctx, cfg)
+	if err != nil || interrupted.State != "interrupted" || interrupted.FailureCode != "INVALID_RESPONSE" ||
+		interrupted.EventCount != 1 || interrupted.LastSuccess == nil || !previous.LastSuccess.Equal(*interrupted.LastSuccess) {
+		t.Fatal("oversized page advanced the successful scan", interrupted, err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Runs(nil, nil).ConfigurePlugins(host.Catalog)
+	service.Store, service.ReadStep = s, s.ReadGitHubStep
+	count.Store(2)
+	if err = service.Poll(ctx); err != nil {
+		t.Fatal("first poll after restart", err)
+	}
+	recovered, err := s.GitHubStatus(ctx, cfg)
+	if err != nil || recovered.State != "healthy" || recovered.EventCount != 2 || recovered.LastSuccess == nil ||
+		!recovered.LastSuccess.After(*previous.LastSuccess) {
+		t.Fatal("recovery missed retained feedback", recovered, err)
+	}
+	events, err := s.GitHubObservations(ctx, cfg, 0)
+	if err != nil || len(events) != 2 || events[0].SourceID != 2 || !reflect.DeepEqual(events[1], original[0]) {
+		t.Fatal("recovery rewrote history or failed to add the missing observation", events, err)
+	}
+	if coldSelection, err := s.Plugins().Status(ctx); err != nil || coldSelection != selection {
+		t.Fatal("recovery changed the selected plugin graph", coldSelection, err)
+	}
+}
+
 func TestGitHubPluginDefaultCadenceAndReadOnlyHealthUseAcceptedInterval(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(ctx, t.TempDir())
@@ -877,6 +977,9 @@ func githubOwnerPolicy(version string) rsi.Policy {
 		nextKind = "check_run"
 	}
 	expected := fmt.Sprintf(`{"next":{"kind":%q,"number":1,"count":0},"rows":[],"display_bytes":%d,"display_suffix":"\n[truncated; open the source URL for full text]","followup":{"observation_bytes":%d,"goal_bytes":%d,"notice":"\n[Preview truncated; consult the original Task/source before relying on missing details.]"},"interval_seconds":5}`, nextKind, display, preview, preview)
+	if version == "1.0.3" {
+		expected = strings.Replace(expected, `"followup":{`, `"followup":{"report":"task_action",`, 1)
+	}
 	return rsi.Policy{ID: "github-owner-" + version, AllowedContracts: []string{contract.Contract}, AllowedRequests: []string{"input.read"}, Cases: []rsi.Case{{InstanceID: "github-pr-followup", Contract: contract.Contract, Input: json.RawMessage(`{"history":[],"poll_seconds":5}`), Inputs: []rsi.InputData{{ID: contract.InputID, Data: []byte{}}}, Expected: json.RawMessage(expected)}}}
 }
 

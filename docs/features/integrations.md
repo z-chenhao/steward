@@ -46,13 +46,15 @@
 
 **需求**：用户授权监听实际工作来源后，外部评审、CI 等变化能可靠进入助手，断连恢复后仍能追溯接收与处理情况。
 
-**插件化边界**：`github-pr-followup` 已实现私有实验的实际扫描／展示／轮询和续接配方路径，Host 保留来源、凭据、完整接纳与同 Task 授权；在途票据和已接纳来源保留原版，停用后新扫描不可用。当前默认完整插件组合已包含此包，首次执行独立验证组合用例，无需模型配置；已有选版不重选。组合分发已验收，完整功能兼容与整体验收继续进行；这也不代表通用 GitHub Connector 已实现。边界与清理条件见[独立版本设计](../designs/integrations.md#github-managed-method)。
+**插件化边界**：`github-pr-followup` 已实现私有实验的实际扫描／展示／轮询和续接配方路径，Host 保留来源、凭据、完整接纳与同 Task 授权；在途票据和已接纳来源保留原版，停用后新扫描不可用。当前默认完整插件组合已包含此包，首次执行独立验证组合用例，无需模型配置；已有选版不重选。现有精确 PR 行为已通过托管迁移验收，覆盖实际扫描、在途换版、回退、停用、冷恢复与原回执保留。真实账户、平台历史和其他来源仍按下文范围验收。边界与清理条件见[独立版本设计](../designs/integrations.md#github-managed-method)。
 
-**当前实现**：显式配置一个 GitHub.com 仓库/PR 后，前台 Web/TUI/Automation 运行时持续读取 review comments、已提交 reviews 与当前 PR head 的已完成 check-runs。完整分页扫描后，将来源版本身份、观察内容、健康及补读成功时间原子保存到 `state.db`，通过 `github status/events` 查看；重复和乱序不重复保存同一来源版本，自身份的评论/评审不回流。
+**当前实现**：显式配置一个或多个 GitHub.com 仓库/PR 后，前台 Web/TUI/Automation 运行时持续读取 review comments、已提交 reviews 与当前 PR head 的已完成 check-runs。完整分页扫描后，将来源版本身份、观察内容、健康及补读成功时间原子保存到 `state.db`，通过 `github status/events` 查看；重复和乱序不重复保存同一来源版本，自身份的评论/评审不回流。
 
-**边界与剩余工作**：未绑定的观察只供本机诊断；本机所有者可将当前精确 PR 显式关联到已有 Task，只有绑定后新观察才交 Main 作为不可信外部证据，再由 Main 判断是否在原目标内追加工作。事件不能创建新 Task 或扩大权限；移除/切换配置与明确撤权持久停止旧绑定，暂时轮询故障保留已接纳观察；GitHub 因果 Main/Task 结果复用 F-020 回原渠道/话题，显式通知偏好仍优先。补读重扫 GitHub 仍保留的当前资源；不保证已删除评论、扫描间消失的中间修改、旧 head 的 CI 或 legacy commit statuses。需要普通 PR Conversation 评论时，所有者把该 Task 的绑定规则设为 `event_kind: issue_comment`；托管包 1.0.2 才读取同一 PR 的评论，按既有观察／自动模式去重、继续原 Task。其他规则及未绑定监听只读原有来源。每类至多接纳 20 页、每页 100 项。当前托管扫描在第 20 页满时额外探测一页：空页确认恰好 2,000 项，非空页报告超限且整批不提交。总规范化内容至多 8 MiB，超过界限显示 `HISTORY_LIMIT` 并保留原成功边界，不能称为完整审计流。
+**边界与剩余工作**：未绑定的观察只供本机诊断；本机所有者可将当前精确 PR 显式关联到已有 Task，只有绑定后新观察才交 Main 作为不可信外部证据，再由 Main 判断是否在原目标内追加工作。事件不能创建新 Task 或扩大权限；移除/切换配置与明确撤权持久停止旧绑定，暂时轮询故障保留已接纳观察；GitHub 因果 Main/Task 结果复用 F-020 回原渠道/话题，显式通知偏好仍优先。补读重扫 GitHub 仍保留的当前资源；不保证已删除评论、扫描间消失的中间修改、旧 head 的 CI 或 legacy commit statuses。需要普通 PR Conversation 评论时，所有者把该 Task 的绑定规则设为 `event_kind: issue_comment`；托管包 1.0.2 才读取同一 PR 的评论，按既有观察／自动模式去重、继续原 Task。其他规则及未绑定监听只读原有来源。每个 PR 的每类来源最多接纳 20 页，每页最多 100 项。响应超出单页限额时，整批拒绝并显示 `INVALID_RESPONSE`。当前托管扫描在第 20 页满时额外探测一页：空页确认恰好 2,000 项，非空页报告超限且整批不提交。总规范化内容至多 8 MiB，超过界限显示 `HISTORY_LIMIT` 并保留原成功边界，不能称为完整审计流。
 
 **验收目标**：重复接收不重复接单；断连、重启、乱序和来源权限撤销后按明确边界恢复或停止；监听中断不展示为正常。接收信息不授予任务执行或外部动作权限。
+
+真实 GitHub PR 验收覆盖凭据被服务拒绝后的停止和恢复，保留原观察与最近成功时间。已配置的飞书所有者个人会话通过真实客户端回复验收，平台记录的父消息和会话与原话题一致。GitHub 事件到原 Task 和渠道的接续由产品系统场景覆盖。
 
 ## 如何使用
 
@@ -70,7 +72,7 @@ github:
   poll_seconds: 60
 ```
 
-启动既有 `web serve`、TUI 或 `automation work` 的生产运行时即持续监听；不要求模型已就绪。`poll_seconds` 默认 60 秒，允许 5–3600 秒。配置变更在重启后生效；移除配置即不启动监听，当前命令不再展示旧范围为活动来源。仅配置 SecretStore 引用，不会自动选择模型。
+启动 `web serve`、TUI 或 `automation work` 后会在后台持续监听。后台监听与手动 `github poll` 首次读取前均准备默认插件组合，无需等待模型就绪。`poll_seconds` 默认 60 秒，允许 5–3600 秒。配置变更在重启后生效；移除配置即不启动监听，当前命令不再展示旧范围为活动来源。仅配置 SecretStore 引用，不会自动选择模型。
 
 ```sh
 steward -config /absolute/config.yaml github status
@@ -96,7 +98,7 @@ steward -config /absolute/config.yaml github bind <<'JSON'
 JSON
 ```
 
-绑定不回放已经收下的历史观察。上述旧格式绑定明确启用所有新观察。可先按一种事件类型观察匹配结果，再显式启用规则内的自动接续，见 [F-045 规则用法](automation.md#f-045)。接纳的新版本经现有单 Main/Actor 读取 JSON 证据框，判断是否需要 `task_manage append` 继续同一 Task。同一观察只接受一次不同的追加动作；相同来源与相同参数重复请求复用原回执。歧义、超范围、未知副作用或不需继续时，Main 应解释/询问用户，不建立新工作或猜测外部授权。source Main 可读已有授权数据和保存本地产物，不能直接发外部动作、创建 Automation 或写长期 Memory；真正工作交既有 Task Worker 和审批管线。
+绑定不回放已经收下的历史观察。上述旧格式绑定明确启用所有新观察。可先按一种事件类型观察匹配结果，再显式启用规则内的自动接续。接纳的新版本经现有单 Main/Actor 读取 JSON 证据框，判断是否需要 `task_manage append` 继续同一 Task。新配方在确需所有者回答时允许用 `task_manage request_input` 询问原 Task，普通的无需行动判断保持安静。同一观察只接受一次 Task 动作，相同来源与相同参数的重复请求复用原回执。source Main 可读已有授权数据和保存本地产物。Task Worker 和审批管线继续执行接续工作。[F-045 规则用法](automation.md#f-045)
 
 ```sh
 steward -config /absolute/config.yaml github unbind <<'JSON'
@@ -151,11 +153,11 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与依据**：用户交给助手原文查找、技术调研、帖子核验和商品比较后，能得到带来源的可核查结论。需求明确且重复出现；本项保留为 Tavily 的独立接入，免费优先的 Exa MCP／SearXNG 候选分别见 F-067/F-068，不再将 Tavily 预定为唯一或首个默认服务。
 
-**当前实现**：F-069 已有自建 Search API 适配器及协议回归；独立 Extract 正文操作和真实账户 Live 待完成。
+**当前实现**。Web Access 1.0.2 提供独立 `builtin__tavily_extract({urls:[…]})`。配置 `tavily_secret_ref`、允许 `tavily` 来源并选用含 Extract 的托管版本后，工具可提交审批。每次审批绑定一批最多五条公开 URL。仅发送这些 URL 给 Tavily 的 Extract API。工具保存每条 URL 的提取、失败或缺正文回执，保留取回时间、服务给出的日期估计、内容摘要校验值和可用的额度报告。通过 `artifact_manage read` 可续读服务返回的 Markdown。Search 摘要保持独立。
 
 **目标与边界**：首版支持搜索及指定公开 URL 正文提取，保留来源 URL、读取时间、可用的发布时间、截断与提取失败。区分原文、转载和搜索摘要；不自动登录受限站点，不将私有资料拼入公共查询。认证与用量走 SecretStore 及现有额度机制。[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) 与 [Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract) 是不同操作，搜索命中不表示正文已读。
 
-**验收目标**：找到指定原文并读取后引用；无结果、过时内容、正文不可达、限流、取消与正文中的恶意指令均有真实边界，不能把摘要当成全文或将第三方内容当成授权。
+**正文范围**。工具标记正文预览和完整的供应商提取产物。基本提取可能省略原页面内容。正文视为不可信证据。限流与过大响应触发资源上限，发出请求后失去回执时记录未知且不重发。真实账户已在 Web 分别验证 Search 的来源和 Extract 的原始回执。Extract 的额度字段保留服务实际报告值，原站覆盖需逐站确认。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
 
 <a id="f-067"></a>
 
@@ -163,11 +165,13 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与依据**：为个人研究提供低设置成本的公开网络搜索，优先验证免密钥方案。[Exa 官方说明](https://exa.ai/blog/best-web-search-mcp-servers)确认其托管 MCP 可免密钥、按免费限流使用，不能推导为无限免费或长期服务保证。
 
-**当前实现**：F-069 内已实现免密钥 Exa 托管 MCP 搜索，经初始化和工具发现后调用 `web_search_exa`。在显式 `source_order` 中允许 Exa，或兼容配置 `exa_fallback: true` 时启用；支持固定源，不支持高级过滤。当前为部分完成，真实中文质量与服务长期可用性仍待验证。
+**当前实现**。F-069 内的免密钥 Exa 托管 MCP 搜索经初始化和工具发现后调用 `web_search_exa`。在显式 `source_order` 中允许 Exa，或通过兼容配置 `exa_fallback: true` 启用。公开验收核对英文标准、Go 文档和中文法律资料的原站链接与对应摘录。HTTP 429 在工具和 Artifact 中标明 `RATE_LIMITED`。单次查询对 Exa 至多发起一次搜索，随后新查询可独立执行。调用取消、服务不可用和不兼容的 Schema 有各自的错误。严格域名与时间过滤仍明确拒绝且不会向 Exa 发请求。
+
+Web Access 1.0.3 对可接纳的长 Exa 响应保留符合当前查询范围的原站链接。搜索摘录最多保留 20,000 字节，并在 UTF-8 字符边界截断。需要页面正文时，从链接另行读取公开页面。原网络响应上限与地址校验继续适用，既有 Run 使用冻结的格式化版本。
 
 **候选范围与边界**：先接固定官方服务的公开搜索、来源结果及服务实际返回的内容，不复制 Pi 的配置、会话或订阅认证。实际工具名称／schema 需在目标服务核实，不能依赖插件中硬编码的旧名称。高级过滤不支持时明确说明限制；只有显式允许时才可退为查询文字提示，并区分硬过滤、本地筛选与检索提示。带 API key 的付费／额度路径需独立授权和用量边界，不因免费限流自动切到付费调用。
 
-**目标验收与未决项**：无密钥真实查询可返回可打开来源；429、不可用、协议／工具变化、取消和不完整内容准确呈现。缺正文不能称为已读全文；严格时间／域名条件不能静默降级。真实中文／英文任务、时效和成本需要对比后再选默认服务。
+**目标验收与未决项**：免密钥查询须返回可打开的来源，摘录须与原站内容相符。搜索结果与已读取页面分别交付，时效由提供商决定。更广的主题覆盖、长期免费额度和默认服务选择需要独立比较。
 
 <a id="f-068"></a>
 
@@ -175,7 +179,7 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与依据**：个人搜索可选择已有或自行部署的搜索服务，减少对单一商业 API 的依赖。SearXNG 是聚合搜索服务，软件开源不代表机器、维护或所有上游均无成本。
 
-**当前实现**：F-069 已有自建 JSON Search API 适配器及 HTTP peer；未选择或部署真实实例，实例位置、上游、网络和维护责任待确认。
+**当前实现**：F-069 使用自建 JSON Search API 适配器。已通过本机临时 SearXNG 与 Wikipedia 上游的真实查询验证工作台来源与回执。长期实例的位置、上游、网络和维护责任待确认。
 
 **候选范围与边界**：只连接所有者明确选择的实例，通过[官方 JSON 搜索接口](https://docs.searxng.org/dev/search_api.html)获得标题、URL、摘要和可用的时间信息。实例认证经 SecretStore 引用；受信搜索服务端点与任意网页 URL 的访问范围分别校验。不自动使用随机公共实例或部署服务；不少公共实例禁用 JSON，接口可达也不能证明所有上游正常。时间／域名能力按实际引擎验证，不把查询运算符当作统一硬过滤保证。
 
@@ -187,9 +191,9 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **需求与消费者**：Main／Task Worker 用同一 Registry／Code Mode／Executor 完成公开研究、网页读取和证据续读。插件编排、connector 服务协议、工具契约及平台状态管理均由 Steward 自建，不安装外部 agent SDK、不复制插件实现或类型，也不接管其他助手的会话与凭据。
 
-**归属**：按[统一术语](#术语与登记边界)，Web Access 是随程序分发、独立版本化的托管业务插件，组织搜索、读取、问答和证据工具。Exa／SearXNG／Tavily 是外部搜索服务连接器，各自的协议适配器实现服务调用；当前 Tavily 仅接 Search，Extract 尚未实现。实例／凭据绑定与当前模型连接由平台提供。原生搜索属于模型适配能力，本地解析属于内容处理能力；研究配方当前为代码组合，尚未提供独立可安装 Skill。本功能已迁入 F-070 的独立插件生命周期；HTML／PDF 方法由同属 F-069 的 Web Extract 组件独立换版。
+**归属**：按[统一术语](#术语与登记边界)，Web Access 是随程序分发、独立版本化的托管业务插件，组织搜索、读取、问答和证据工具。Exa／SearXNG／Tavily 是外部服务连接器，各自的协议适配器实现服务调用。Tavily Search 和 Extract 使用不同的工具与回执。实例／凭据绑定与当前模型连接由平台提供。原生搜索属于模型适配能力，本地解析属于内容处理能力；研究配方当前为代码组合，尚未提供独立可安装 Skill。本功能已迁入 F-070 的独立插件生命周期；HTML／PDF 方法由同属 F-069 的 Web Extract 组件独立换版。
 
-**执行能力与历史兼容**：`builtin__web_search` 支持单查询或最多八个查询、显式 provider、域名条件、时间偏好、来源正文及摘要工作流。`builtin__fetch_content` 支持最多八个公开 HTTP(S) URL 的 readable／raw／answer 模式：本地提取 HTML Markdown、文本、PDF 和图片；问答使用当前冻结模型，并保存原始提取证据。`builtin__get_search_content` 从返回的 `responseId` 续读或 exact／case-insensitive／fuzzy 查找；分页和片段坐标是 UTF-8 字节偏移，不拆分字符，fuzzy 按顺序匹配忽略空白的词组。`builtin__source_check` 收集来源、原文片段及哈希供人工判断；有来源为 `unclear`，无证据为 `missing-evidence`，不声称自动裁定支持或反驳。保留的 `builtin__web_fetch` 提供原有公开 HTML／文本读取。
+**执行能力与历史兼容**：新 Run 使用 `builtin__web_search` 查询公开来源，使用 `builtin__web_fetch` 读取公开 HTML／文本，并用 `artifact_manage` 续读保存的证据。搜索可选 provider、域名条件与时间偏好。历史冻结 Run 可继续调用 `builtin__fetch_content` 读取 HTML、文本、PDF 和图片，调用 `builtin__get_search_content` 查找原证据，以及调用 `builtin__source_check` 收集待人工核对的来源。这三个历史入口不出现在新 Run 的发现和执行列表中。
 
 **选路与配置**：默认按已配置 SearXNG → 当前账户原生搜索 → 显式启用的 Exa → 已配置 Tavily 顺序尝试。零命中成功即停止；认证拒绝、预算阻断、无效响应和取消不换源。临时不可用、限流和明确不支持可进入下一来源。显式 provider 不换源，也不能绕过冻结的 `source_order` 目的地限制；不并发广播或自动部署／选择公共实例。
 
@@ -206,9 +210,17 @@ web_access:
 
 **提取与持久化**：网络访问在 Go Host 校验并固定公开 DNS，重定向重新检查，拒绝内网／保留地址、非标准端口及任意本机路径；不带浏览器登录或账户认证。提取进程只收到本次有界文档，使用独立 HOME／TMPDIR、不继承密钥且禁用解析器网络请求。HTML 通过通用 Readability／Defuddle／Turndown 解析，PDF 通过 unpdf 本地提取；未配置解析程序时 HTML 可用基本正文提取，PDF 明确不可用。标准安装自动装配 `web-extract.mjs`；显式安装可指定绝对路径 `extract_command`／`extract_script`。下载至多 8 MiB，PDF 至多 200 页，文本至多 5 MiB，证据集至多 24 MiB；超限明确失败。图片限 32M 像素并转为最大 2000×2000 JPEG；至多八个媒体附件，与状态和工具终态原子提交。
 
+公开网页直读默认使用系统 DNS。系统为公开域名返回保留地址时，所有者可在 `web_access` 中显式设置 `public_dns: cloudflare_https`。该选项将网页主机名的 A／AAAA 查询发送到 Cloudflare 1.1.1.1 的 HTTPS DNS，只适用于公开正文读取。Host 仍在每次连接前检查全部候选地址、固定拨号地址，并以原域名验证 HTTPS 证书。重定向重新执行相同检查。解析错误不会切回系统 DNS；配置变化受原 Run 的网络范围约束。[Cloudflare DNS wireformat](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-wireformat/)
+
+改动网络配置后，旧 Run 仍可恢复并读取原回执。撤掉 Tavily 时，旧 Run 内已经冻结的 Extract 定义仍可用于恢复。受撤销授权约束的首次外部调用返回 `PERMISSION_DENIED`，在途未确定的外部调用保留原恢复规则。新 Run 使用当前配置，关闭 Tavily 后不再发现 Extract。
+
+更改已配置的网络范围后，旧 Run 仍可按冻结的工具声明恢复，并通过 `artifact_manage` 读取可见的保存结果。旧 Run 申请新的网络访问时，Host 按当前授权核对范围并拒绝已变更的权限。新 Run 使用所有者当前配置。
+
 全文、来源、时间与证据片段保存在当前作用域 Artifact，`responseId` 就是该 Artifact 引用，不依赖进程缓存。问答不会覆盖原文；摘要 `summary-review` 返回 `reviewRequired` 的未批准草稿。查找只读已保存证据；已完成工具结果重放不重新访问网络，未知的搜索／提取不自动重复计费。所有内容均为不可信证据，不能授予权限；可见性、Forget、发布和取消继续由既有机制负责。
 
-**明确缺口**：未实现独立 OpenAI API Key／私有订阅端点、其他搜索供应商、Tavily Extract、登录网页／浏览器升级、GitHub clone、YouTube／本机视频或交互摘要编辑器。GitHub 服务闭环仍归 F-047；普通公开网页可尝试本地提取，不能称为已读取完整仓库。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝，没有为代理关闭保护。
+**明确缺口**：独立 OpenAI API Key／私有订阅端点、其他搜索供应商、登录网页／浏览器升级、GitHub clone、YouTube／本机视频和交互摘要编辑器仍待实现。GitHub 服务闭环仍归 F-047。普通公开网页可尝试本地提取，完整仓库需单独读取。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝。
+
+真实公开内容验收覆盖 `web_fetch` 的 HTTPS 公网 IP 和 Go 文档 HTML。网络使用 fake-IP 时，可用另行抓取的公开 HTML 验证同一 Tool 的托管解析、原 URL、取回元数据和完整 Artifact。该方法单独记录主机名直连的安全拒绝。[公开页面验收](../test-plans/integrations.md#f-069-公开页面验收)
 
 ## 暂缓的外围能力
 

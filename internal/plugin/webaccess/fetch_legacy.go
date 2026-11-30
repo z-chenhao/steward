@@ -23,7 +23,7 @@ func (p Plugin) fetchLegacy(ctx context.Context, args string) (tool.Result, erro
 	}
 	fetch := p.Fetch
 	if fetch == nil {
-		fetch = webcontent.Fetch
+		fetch = p.Config.Extraction().Fetch
 	}
 	page, e := fetch(ctx, a.URL)
 	if e != nil {

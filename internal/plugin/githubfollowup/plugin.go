@@ -10,7 +10,7 @@ import (
 )
 
 func Plugin() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.2", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Contract: step}}
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Contract: step}}
 }
 func step(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	var req contract.Request
@@ -32,6 +32,7 @@ func step(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 		return rsiplugin.Result{}, errors.New("incomplete source eligibility")
 	}
 	plan := contract.Plan{Rows: []int{}, DisplayBytes: 16384, DisplaySuffix: "\n[truncated; open the source URL for full text]", Followup: contract.Recipe{ObservationBytes: 4096, GoalBytes: 4096, Notice: "\n[Preview truncated; consult the original Task/source before relying on missing details.]"}, IntervalSeconds: req.PollSeconds}
+	plan.Followup.Report = contract.ReportTaskAction
 	if plan.IntervalSeconds == 0 {
 		plan.IntervalSeconds = 60
 	}

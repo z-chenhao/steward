@@ -76,6 +76,25 @@ func webImageCase() rsi.Case {
 	return rsi.Case{InstanceID: "web-access", Contract: webimage.Contract, Input: json.RawMessage(`{"media_type":"image/png"}`), Inputs: []rsi.InputData{{ID: "image", Data: source.Bytes()}}, Expected: plan, Resources: []rsi.ResourceFixture{{Contract: webimage.OutputContract, Key: "decoded", Input: raw, Output: json.RawMessage(`{}`)}}}
 }
 
+func TavilyExtractCase() rsi.Case {
+	return rsi.Case{InstanceID: "web-access", Contract: webaccess.TavilyExtractContract,
+		Input:     json.RawMessage(`{"urls":["https://example.com/article","https://example.com/missing"]}`),
+		Expected:  json.RawMessage(`{"preview_bytes":[11,0]}`),
+		Resources: []rsi.ResourceFixture{{Contract: webaccess.TavilyExtractSource, Key: "accepted-urls", Input: json.RawMessage(`{}`), Output: json.RawMessage(`{"texts":["Source text",""]}`)}},
+	}
+}
+
+func ExaLongSourceCase() rsi.Case {
+	const url = "https://www.gov.cn/"
+	text := strings.Repeat("慈", 6667) + "\nTitle: 来源\nURL: " + url
+	facts, _ := json.Marshal(webaccess.NormalizeRequest{Format: "exa", Text: text, Rows: []webaccess.SourceRow{{URL: url, Title: "来源"}}})
+	return rsi.Case{InstanceID: "web-access", Contract: webaccess.NormalizeContract,
+		Input:    json.RawMessage(`{"input_id":"facts"}`),
+		Inputs:   []rsi.InputData{{ID: "facts", Data: facts}},
+		Expected: json.RawMessage(`{"rows":[{"index":0,"title_bytes":6,"content_bytes":0}],"text_bytes":19998,"limit_bytes":20000,"error_code":""}`),
+	}
+}
+
 // WebExtract is trusted initial-composition input, not a candidate/SDK field.
 // Custom expectations come from the independently frozen original owner method
 // before a candidate package is installed. Default expectations are literal data.

@@ -44,17 +44,19 @@ func audioFixture(t *testing.T) (*Store, *Runs, rsi.Host, string, func([]byte, .
 	}
 	return s, r, host, source, run
 }
-func recording(seconds int) []byte {
-	b := make([]byte, 44+seconds*32000)
+func recording(seconds int, channels uint16, rate uint32) []byte {
+	frameBytes := channels * 2
+	byteRate := rate * uint32(frameBytes)
+	b := make([]byte, 44+seconds*int(byteRate))
 	copy(b, "RIFF")
 	binary.LittleEndian.PutUint32(b[4:], uint32(len(b)-8))
 	copy(b[8:], "WAVEfmt ")
 	binary.LittleEndian.PutUint32(b[16:], 16)
 	binary.LittleEndian.PutUint16(b[20:], 1)
-	binary.LittleEndian.PutUint16(b[22:], 1)
-	binary.LittleEndian.PutUint32(b[24:], 16000)
-	binary.LittleEndian.PutUint32(b[28:], 32000)
-	binary.LittleEndian.PutUint16(b[32:], 2)
+	binary.LittleEndian.PutUint16(b[22:], channels)
+	binary.LittleEndian.PutUint32(b[24:], rate)
+	binary.LittleEndian.PutUint32(b[28:], byteRate)
+	binary.LittleEndian.PutUint16(b[32:], frameBytes)
 	binary.LittleEndian.PutUint16(b[34:], 16)
 	copy(b[36:], "data")
 	binary.LittleEndian.PutUint32(b[40:], uint32(len(b)-44))
@@ -64,7 +66,7 @@ func recording(seconds int) []byte {
 func TestAudioTranscriptManagedOwnerReadAndLateForget(t *testing.T) {
 	ctx := context.Background()
 	s, r, host, packageDir, run := audioFixture(t)
-	wav := recording(11)
+	wav := recording(11, 2, 48000)
 	raw, err := run(wav, "artifact", "save", "meeting.wav", "audio/wav")
 	if err != nil {
 		t.Fatal(string(raw), err)
@@ -73,7 +75,7 @@ func TestAudioTranscriptManagedOwnerReadAndLateForget(t *testing.T) {
 	if err = json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	observed, err := os.ReadFile("../../../tests/fixtures/speech/whisper-1.9.2-jfk.json")
+	observed, err := os.ReadFile("../../../tests/fixtures/speech/whisper-1.9.2-jfk-stereo-48k.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +143,6 @@ func TestAudioTranscriptOfficialLocalCLI(t *testing.T) {
 		t.Skip("set paths to the official tiny.en and JFK fixture")
 	}
 	_, _, _, packageDir, run := audioFixture(t)
-	wav, err := os.ReadFile(sample)
-	if err != nil {
-		t.Fatal(err)
-	}
 	check := func(input []byte, args ...string) []byte {
 		t.Helper()
 		raw, err := run(input, args...)
@@ -153,18 +151,35 @@ func TestAudioTranscriptOfficialLocalCLI(t *testing.T) {
 		}
 		return raw
 	}
-	var doc artifact.Descriptor
-	if err = json.Unmarshal(check(wav, "artifact", "save", "jfk.wav", "audio/wav"), &doc); err != nil {
-		t.Fatal(err)
-	}
 	check(nil, "audio", "enable-plugin", packageDir)
-	raw := check(nil, "audio", "transcribe-local", doc.Ref, model)
-	var result AudioTranscript
-	if json.Unmarshal(raw, &result) != nil || result.OriginalRef != doc.Ref || result.ContentHash != doc.ContentHash || result.ModelSHA256 != speech.ModelDigest || len(result.Segments) == 0 || result.Segments[0].StartMS != 0 || result.Segments[0].EndMS <= 0 || !strings.Contains(strings.ToLower(result.Segments[0].Text), "fellow americans") {
-		t.Fatal(string(raw))
+	for _, recording := range []struct {
+		path, media, expected, durationSource string
+	}{
+		{sample, "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_STEREO_WAV"), "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_FLAC"), "audio/flac", "its place amidst the tents", "flac_streaminfo"},
+		{os.Getenv("STEWARD_TEST_WHISPER_PCM24_WAV"), "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_AVI"), "video/x-msvideo", "fellow americans", "avi_audio_frames"},
+	} {
+		if recording.path == "" {
+			continue
+		}
+		audio, err := os.ReadFile(recording.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc artifact.Descriptor
+		if err = json.Unmarshal(check(audio, "artifact", "save", filepath.Base(recording.path), recording.media), &doc); err != nil {
+			t.Fatal(err)
+		}
+		raw := check(nil, "audio", "transcribe-local", doc.Ref, model)
+		var result AudioTranscript
+		if json.Unmarshal(raw, &result) != nil || result.OriginalRef != doc.Ref || result.ContentHash != doc.ContentHash || result.ModelSHA256 != speech.ModelDigest || result.DurationSource != recording.durationSource || len(result.Segments) == 0 || result.Segments[0].StartMS != 0 || result.Segments[0].EndMS <= 0 || !strings.Contains(strings.ToLower(result.Segments[0].Text), recording.expected) {
+			t.Fatal(string(raw))
+		}
+		if !bytes.Equal(check(nil, "artifact", "open", result.OriginalRef), audio) {
+			t.Fatal("original recording changed")
+		}
+		t.Log(string(raw))
 	}
-	if !bytes.Equal(check(nil, "artifact", "open", result.OriginalRef), wav) {
-		t.Fatal("original recording changed")
-	}
-	t.Log(string(raw))
 }

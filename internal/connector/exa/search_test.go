@@ -67,3 +67,48 @@ func TestExaMCPContract(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestExaMPCCancelledRequestDoesNotBecomeFallbackFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		cancel()
+		return nil, r.Context().Err()
+	})}
+	facts, err := SearchFacts(ctx, "public query", 1, client)
+	if !errors.Is(err, llm.GenerationCancelled) || calls != 1 || len(facts.Rows) != 0 || facts.Text != "" {
+		t.Fatal(facts, calls, err)
+	}
+}
+
+func TestExaMCPRejectsChangedToolSchemaBeforeDispatch(t *testing.T) {
+	var methods []string
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		var request struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			return nil, err
+		}
+		methods = append(methods, request.Method)
+		var result json.RawMessage
+		switch request.Method {
+		case "initialize":
+			result = json.RawMessage(`{"protocolVersion":"2025-03-26"}`)
+		case "notifications/initialized":
+			return response(r, 202, "application/json", ""), nil
+		case "tools/list":
+			result = json.RawMessage(`{"tools":[{"name":"web_search_exa","inputSchema":{"properties":{"query":{"type":"array"}}}}]}`)
+		default:
+			t.Fatal("incompatible tool dispatched", request.Method)
+		}
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+		return response(r, 200, "application/json", string(raw)), nil
+	})}
+	if _, err := SearchFacts(context.Background(), "public query", 1, client); !errors.Is(err, llm.ModelIncompatible) || len(methods) != 3 {
+		t.Fatal(methods, err)
+	}
+}

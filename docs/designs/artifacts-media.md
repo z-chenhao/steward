@@ -84,16 +84,25 @@ Main 在新执行的上下文政策中固定 `private_pdf_text`，Child 继承�
 
 ### DOCX 正文证据（F-014）
 
+DOCX 1.0.3 沿用证据工具、文件引用和 UTF-8 分页契约。插件将单元格内的子表按 OOXML 次序读出，使用换行分隔块和表行，制表符分隔同一行单元格。选择子表时已有正文与表格路径都能复用。基于 Office 渲染结果恢复浮动位置和跨行列几何需要不同的版面数据。当前权威输入是已授权主文档 XML，旧引用仍由原图解释。原 ZIP、XML 深度、token 和输出限制涵盖每层嵌套。
+
 托管解释器只将 w:sdt 的 w:sdtContent 接入已有正文结构，沿用 XML 预算和段落／单元格边界；忽略控件属性与原本不可读取的子树。
 
 - 用户提供 DOCX Artifact ref 后，Main 与本地操作者可沿用证据读取。工具定义、输入 schema、角色、审批与授权均沿用现有入口。新 Run 在 `run_context_policy` 冻结 `docx_text:true`；缺失字段时沿用原二进制元数据结果，已提交调用照常复用。统一停止旧进程后再升级。
 - Host 按标准 DOCX MIME 选择冻结解释器。已启用的独立 `docx-reader` 包使用 `steward.docx-text/1`，通过本次调用的不可变分块输入解析原始字节；插件不接触文件路径或数据库。新 Run 在首次成功激活该服务后冻结 `docx_plugin:true`，并绑定确切插件图；缺失该标记的历史 Run 保留原生解释器，Child 继承父政策。停用后的新工作明确返回不可用，不绕回原生实现。所有者可携带上一页的 `reader_revision` 继续已验收旧版本；该字段不进入 Main 工具 schema，未激活候选、停机和被隔离解释器拒绝读取。读取同一授权 fd 并校验哈希，在 SQLite 事务外提取；返回前重检源文件存活、授权、claim 和隐私。结果是低信任 Tool 回执文本，正文和 ZIP 字节不另存为派生产物。没有 schema migration 或新 Tool。
-- ZIP 只打开三个固定部件。根关系必须唯一选择内部 `word/document.xml`，且内容类型声明为普通 Word 主文档。拒绝歧义部件、重定向或声明型 XML 实体，正常 XML 字符转义可以解码。只提取正文普通段落、直接表格单元格及超链接标签；换行分段或分行，Tab 分单元格。布局、样式、修订、嵌套表格、页眉页脚、绘图与其他嵌入内容不参与正文投影。解析器不加载关系目标、运行宏或渲染 Office。
+- ZIP 只打开三个固定部件。根关系必须唯一选择内部 `word/document.xml`，且内容类型声明为普通 Word 主文档。拒绝歧义部件、重定向或声明型 XML 实体，正常 XML 字符转义可以解码。正文投影包含段落、表格、内容控件及超链接标签。换行分段或分行，Tab 分单元格。1.0.3 开始读取嵌套表格，1.0.4 增加正文中的 Word DrawingML 或 VML 文本框。样式、修订、页眉页脚、绘图和嵌入对象仍在投影范围外。解析器不加载关系目标、运行宏或渲染 Office。
+- 文本框随包含它的正文位置读出，前后各一个换行。兼容包装根据实际命名空间绑定选择支持的 Word 形状 `Choice`，否则可读取 VML `Fallback`。每个包装只读一个分支。原 `docx_text` 分页契约和 ZIP/XML 预算适用，分组形状、视觉坐标以及跨部件的注释保持在范围外。新规则由 `docx-reader` 独立版本提供，已验收的分页和 Run 继续使用原版本。[Word DrawingML 文本框规则](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/1ba79d37-c640-41dc-ba4e-9180ed31651e)
 - ZIP 限 8 MiB、512 个条目、声明解压总量 32 MiB；主文档 XML 限 2 MiB，两个包描述 XML 各 64 KiB。实际打开的部件校验长度和 CRC，XML 限 64 层、每部件 200,000 个 token，完整提取文字限 256 KiB。页长 4–4096 字节，`docx_text` 表示按提取文本而非压缩包分页。托管 Run 将确切输入摘要和提取结果写入原插件调用回执，分页复用同一结果；每次仍检查源对象和执行权，Forget 清除调用正文。所有者的纯只读入口不写回执，历史 Run 保留原提取路径。
 
 ### 本地录音转写（F-014）
 
-操作者对单个已保存 WAV 执行本地转写命令。Host 验证原件字节、当前 owner、可见期、图和 Guardian，再请求所选独立 audio-transcript 包给出解码方案。当前包只选英文 tiny.en CPU 方案，随后解析固定版本识别器的结果，校验时间范围并封装去除外围空白的本地片段。Host 只可运行固定参数的已审核本地驱动，校验实际模型文件的 SHA-256，网络隔离，临时目录随请求清理。每次插件读及交付前重新检查原件、图和隐私 epoch。操作没有外部提交，也不生成自动进入任务历史的文本。命令自愿输出的副本由其保存者管理。
+保留原 WAV 和原段落时间坐标。Host 核算原始 RIFF 的 PCM 帧、采样率、声道数、数据长度和时长，再把有界格式标量给冻结音频插件。旧单声道 16 kHz 请求保持原参数。新包承认更多常见 PCM 配置，并仍选择固定的 CPU 英文驱动。使用原 whisper.cpp 的 miniaudio 下混和重采样，避免另建转换器或更改原件。20 MiB、十分钟、两线程、两分钟和沙箱边界保留。私有 plan 请求增加可选字段，老包仍可执行原调用。[whisper.cpp v1.9.2 的音频解码](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/common-whisper.cpp)
+
+1.0.2 通过同一私有 plan 承认 FLAC。Host 检查 `fLaC` 标识、首个 `STREAMINFO`、16 kHz 单声道 16 位和有效的声明帧数。接受有界的 padding、seek table 和 Vorbis comment，元数据最多 64 块且在前 1 MiB 内。FLAC 通过标准输入交给固定 CLI 的 miniaudio 路径。该路径以 `STREAMINFO` 的帧数限制解码与分配，同时核对每帧的块大小和声道数。按文件名调用会在部分构建中尝试另一套解码器，因此仅 FLAC 采用标准输入。结果用 `duration_source` 注明时长来源，原件与时间戳关联沿用已有回执。[FLAC RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2) [whisper.cpp v1.9.2 音频入口](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/common-whisper.cpp) [同版本 miniaudio](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/miniaudio.h)
+
+1.0.3 接受普通或带标准 PCM 子类型的 24 位 WAV，以及经典 AVI 的单条 16 位 PCM 声轨。AVI 要求一个视频流和一个可用的零起点音频流。Host 只从原件的 `movi` 读取帧，检查轨道样本大小、时间基、帧数和边界，将声轨封装成有界的 WAV 供已有沙箱驱动读取。视频画面和 AVI 索引不交给解码器。`avi_audio_frames` 标明时长按实际音频帧计算。20 MiB 输入、十分钟和固定识别器继续适用。私有计划只增加 `pcm24` 与 `avi_pcm` 两个编码值，由独立音频包决定是否允许。旧包的计划 Schema 继续拒绝新增值。选择这个窄的容器路径即可复用现有 whisper.cpp，避免引入通用容器运行时或任意解码指令。[AVI RIFF 结构](https://learn.microsoft.com/en-us/windows/win32/directshow/avi-riff-file-reference) [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible)
+
+操作者对单个已保存原件执行本地转写命令。Host 验证原件字节、当前 owner、可见期、图和 Guardian，再请求所选独立 audio-transcript 包给出解码方案。当前包只选英文 tiny.en CPU 方案，随后解析固定版本识别器的结果，校验时间范围并封装去除外围空白的本地片段。Host 只可运行固定参数的已审核本地驱动，校验实际模型文件的 SHA-256，网络隔离，临时目录随请求清理。每次插件读及交付前重新检查原件、图和隐私 epoch。操作没有外部提交，也不生成自动进入任务历史的文本。命令自愿输出的副本由其保存者管理。
 
 ### 短事务与文件所有权（F-039）
 
@@ -117,7 +126,7 @@ sequenceDiagram
 
 - **F-012**：Artifact 存储、哈希校验、发布选择、Task 引用与渠道文件入口已实现。 保存文件不等于理解内容；发布仅选择当前 Run 最终输出，不授予外部发送权限。
 - **F-013**：新 Run 将显式用户图片投影为 ImageRefs。Host 在 dispatch 时以当前 claim/隐私 fence 和 Run grant 读取、验证及缩图，通过既有 Bridge 送给冻结的视觉模型；文本模型保留引用并显式说明无像素，可另经默认本地 OCR 工具读取文字。
-- **F-014**：授权 DOCX 证据读取提供段落和普通表格文字，保留原文件引用。音视频、其他文档格式和复杂版面仍待覆盖。
+- **F-014**：授权 DOCX 证据读取提供正文与受支持的复杂元素，PDF 提供分页正文。所有者可显式转写受支持的 WAV、FLAC 和 AVI 声轨。各入口保留原文件引用。更多容器、扫描文档和视觉版面仍待覆盖。
 
 ## 代码与依赖
 

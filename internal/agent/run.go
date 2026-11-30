@@ -125,6 +125,8 @@ type Run struct {
 	Snapshot        llm.Snapshot `json:"model_snapshot"`
 	Tools           []tool.Spec  `json:"tools"`
 	Checkpoint      Checkpoint   `json:"checkpoint"`
+
+	SuppressReplyPreview bool `json:"-"`
 }
 type Input struct {
 	Context  []AgentMessage // Frozen input-scoped UI evidence, absent on other channels.
@@ -164,12 +166,20 @@ type RunStore interface {
 	Steering(context.Context, RunClaim, int64) ([]Input, error)
 	Checkpoint(context.Context, RunClaim, int64, Checkpoint) error
 	Generation(context.Context, RunClaim, Run) (Generation, error)
-	PrepareReply(context.Context, RunClaim, Run) (bool, error)
+	PrepareReply(context.Context, RunClaim, Run) (ReplyDisposition, error)
 	DeliverReply(context.Context, RunClaim, Run) error
 	Complete(context.Context, RunClaim, int64) (bool, error)
 	Fail(context.Context, RunClaim, int64, string) error
 	Wait(context.Context, RunClaim, int64, string) error
 }
+
+type ReplyDisposition uint8
+
+const (
+	ReplySuperseded ReplyDisposition = iota
+	ReplyReady
+	ReplyQuiet
+)
 
 // These types model persisted runtime states. Their wire strings are frozen.
 type Phase string

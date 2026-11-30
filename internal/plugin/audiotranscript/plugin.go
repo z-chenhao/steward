@@ -14,7 +14,7 @@ import (
 )
 
 func Handlers() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.0", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Service: transcript}}
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Service: transcript}}
 }
 
 func transcript(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
@@ -23,9 +23,17 @@ func transcript(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error)
 		return rsiplugin.Result{}, errors.New("invalid recording duration")
 	}
 	if req.Operation == "plan" && len(c.Inputs) == 0 {
+		legacy := req.Channels == 0 && req.SampleRate == 0
+		pcm := req.Channels >= 1 && req.Channels <= 2 && (req.SampleRate == 16000 || req.SampleRate == 44100 || req.SampleRate == 48000)
+		wav := req.Encoding == "" && (legacy || pcm)
+		flac := req.Encoding == "flac" && req.Channels == 1 && req.SampleRate == 16000
+		addedPCM := (req.Encoding == "pcm24" || req.Encoding == "avi_pcm") && pcm
+		if !wav && !flac && !addedPCM {
+			return rsiplugin.JSONResult(ctx, contract.Result{Error: "unsupported_format"})
+		}
 		return rsiplugin.JSONResult(ctx, contract.Result{Decoder: "whisper-tiny-en-cpu"})
 	}
-	if req.Operation != "segments" || len(c.Inputs) != 1 || c.Inputs[0].ID != "inference" || c.Inputs[0].Size > 1<<20 {
+	if req.Operation != "segments" || req.Channels != 0 || req.SampleRate != 0 || req.Encoding != "" || len(c.Inputs) != 1 || c.Inputs[0].ID != "inference" || c.Inputs[0].Size > 1<<20 {
 		return rsiplugin.Result{}, errors.New("invalid recognition input")
 	}
 	raw, err := rsiplugin.ReadInput(ctx, c.Inputs[0])

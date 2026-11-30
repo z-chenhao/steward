@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/config"
 	secretmemory "github.com/z-chenhao/assistant/internal/llm/memory"
@@ -38,7 +39,7 @@ func (p githubDefaultTransport) RoundTrip(req *http.Request) (*http.Response, er
 func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	carrier := os.Getenv("STEWARD_TEST_APP_DEFAULT_BUNDLE")
 	if carrier == "" {
-		t.Skip("requires actual complete40 distribution;required github-plugins system gate supplies it")
+		t.Skip("requires the complete default distribution supplied by the github-plugins system gate")
 	}
 	carrier, err := filepath.Abs(carrier)
 	if err != nil {
@@ -46,7 +47,7 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	}
 	directories, err := builtin.ShippedDirectories(carrier)
 	if err != nil || directories.GitHub == "" {
-		t.Fatal("actual complete40 distribution missing", err)
+		t.Fatal("complete default distribution missing", err)
 	}
 	ctx := context.Background()
 	root := t.TempDir()
@@ -61,6 +62,7 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls, commentVersion atomic.Int64
+	var unavailable atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		calls.Add(1)
 		if req.Header.Get("Authorization") != "Bearer synthetic-source-only-token" {
@@ -72,6 +74,10 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 		case "/repos/owner/repo/pulls/7":
 			fmt.Fprint(w, `{"number":7,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":{"repo":{"id":99,"full_name":"owner/repo"}}}`)
 		case "/repos/owner/repo/pulls/7/comments":
+			if unavailable.Load() {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			fmt.Fprintf(w, `[{"id":1,"body":"PRIVATE review text %d","updated_at":"2026-11-01T10:00:00Z","html_url":"https://github.com/owner/repo/pull/7#discussion_r1","user":{"id":2,"login":"reviewer"}}]`, commentVersion.Load())
 		case "/repos/owner/repo/pulls/7/reviews":
 			fmt.Fprint(w, `[]`)
@@ -95,7 +101,7 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 		a.runtimeRuns().ConfigurePlugins(host.Catalog)
 		// Only the trusted executable-path seam is injected. App/Store/policies,
 		// full independent bootstrap and fixed-origin verified TLS reads are real.
-		a.prepareGitHubPlugins = func(ctx context.Context) error {
+		a.githubWatches[watch.Scope()].Prepare = func(ctx context.Context) error {
 			web, err := prepareWebDefault(ctx, host, cfg, directories.Extract)
 			if err != nil {
 				return err
@@ -121,16 +127,45 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	if err != nil || status.Epoch != 0 || calls.Load() != 0 {
 		t.Fatal("read-only control initialized runtime or source", status, err)
 	}
-	if err = a.PollGitHub(ctx); err != nil {
-		t.Fatal(err)
+	service := a.githubWatches[watch.Scope()]
+	prepare := service.Prepare
+	var startupAttempts atomic.Int64
+	service.Prepare = func(ctx context.Context) error {
+		if startupAttempts.Add(1) == 1 {
+			return errors.New("synthetic initial plugin preparation failure")
+		}
+		if calls.Load() != 0 {
+			t.Error("background watch used the source before plugin preparation succeeded")
+		}
+		return prepare(ctx)
+	}
+	if err = a.WithEvents(ctx, cfg, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			status, err := a.GitHubStatus(ctx)
+			if err != nil || status.State == "healthy" {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
+		}
+	}); err != nil {
+		t.Fatal("fresh background watcher failed", err)
 	}
 	selected, err := a.Plugins().Store.Status(ctx)
-	if err != nil || selected.Epoch != 1 {
+	if err != nil || selected.Epoch != 1 || startupAttempts.Load() != 2 {
 		t.Fatal(selected, err)
 	}
+	service.Prepare = prepare
 	graph, err := a.Plugins().Store.Graph(ctx, selected.Revision)
 	if err != nil || len(graph.Graph.Bindings) != 41 {
-		t.Fatal("source did not use all41", err)
+		t.Fatal("source did not use the full default graph", err)
 	}
 	var source, method string
 	if err = a.store.Transaction(ctx, func(tx *sql.Tx) error {
@@ -142,7 +177,9 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	if json.Unmarshal([]byte(method), &frozen) != nil || frozen.GraphRevision != selected.Revision {
 		t.Fatal("actual App bypassed source method")
 	}
-	t.Run("Task workbench rule lifecycle", func(t *testing.T) { verifyGitHubRuleWorkbench(t, a, carrier, func() { commentVersion.Add(1) }) })
+	t.Run("Task workbench rule lifecycle", func(t *testing.T) {
+		verifyGitHubRuleWorkbench(t, a, carrier, func() { commentVersion.Add(1) }, unavailable.Store)
+	})
 	if err = a.Close(); err != nil {
 		t.Fatal(err)
 	}

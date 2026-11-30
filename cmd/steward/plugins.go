@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -10,8 +11,22 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/app"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/internal/rsi/trial"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
+
+func runPluginTrial(ctx context.Context, in io.Reader, out io.Writer) error {
+	var plan trial.Plan
+	data, err := io.ReadAll(io.LimitReader(in, rsiplugin.MaxControlBytes+1))
+	if err != nil {
+		return err
+	}
+	if err := rsiplugin.DecodeControl(data, &plan); err != nil {
+		return err
+	}
+	report, err := trial.Run(ctx, plan)
+	return errors.Join(err, json.NewEncoder(out).Encode(report))
+}
 
 func pluginInput(in io.Reader, v any) error {
 	b, err := io.ReadAll(io.LimitReader(in, rsiplugin.MaxFrameBytes+1))
@@ -72,6 +87,22 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 		return emit(struct {
 			Digest string `json:"digest"`
 		}{f.Arg(2)}, h.Store.Retire(ctx, f.Arg(2)))
+	case "abandon":
+		var input rsi.GraphAbandonment
+		if err := pluginInput(in, &input); err != nil {
+			return err
+		}
+		return emit(input, h.Store.AbandonGraph(ctx, input))
+	case "retention":
+		var policy rsi.RetentionPolicy
+		if err := pluginInput(in, &policy); err != nil {
+			return err
+		}
+		return emit(policy, h.Store.PutRetention(ctx, policy))
+	case "reclaim":
+		return emit(struct {
+			Digest string `json:"digest"`
+		}{f.Arg(2)}, h.Reclaim(ctx, f.Arg(2)))
 	case "calls":
 		v, e := a.PluginCalls(ctx, f.Arg(2))
 		return emit(v, e)
@@ -117,7 +148,13 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 		if e := pluginInput(in, &v); e != nil {
 			return e
 		}
+		if v.PromotionPolicy != "" {
+			return rsi.ErrInvalid
+		}
 		result, e := h.Activate(ctx, v)
+		return emit(result, e)
+	case "promote":
+		result, e := h.Promote(ctx, f.Arg(2), f.Arg(3))
 		return emit(result, e)
 	case "status":
 		v, e := h.Store.Status(ctx)

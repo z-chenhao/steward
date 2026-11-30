@@ -39,13 +39,21 @@ func (h Host) verifyCases(ctx context.Context, graph rsiplugin.Graph, bindings m
 	results := make([]verifiedCase, len(cases))
 	var running sync.WaitGroup
 	sem := make(chan struct{}, verificationWorkers)
+schedule:
 	for i, test := range cases {
+		if ctx.Err() != nil {
+			break
+		}
 		if hasRequest(packages[test.InstanceID].Manifest, "compute.ocr") {
 			running.Wait()
 			results[i] = h.verifyCase(ctx, graph, bindings, packages[test.InstanceID], test)
 			continue
 		}
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break schedule
+		}
 		running.Add(1)
 		go func(index int, test Case) {
 			defer func() {

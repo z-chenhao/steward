@@ -34,7 +34,7 @@
 | [tests/system/verify_capabilities.py](../../tests/system/verify_capabilities.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
 | [tests/system/verify_memory_maintenance.py](../../tests/system/verify_memory_maintenance.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
 
-- **F-023 剩余覆盖**：接入纠正/结果事件与可信 Reviewer；当前验证证据限于经审批的 bash 精确测试命令，需明确其他方法的证据标准。
+- **F-023 剩余覆盖**：当前结果与验证覆盖经审批的 Go 和 Node 精确测试命令。其他执行类型需要可核验的结果标准。浏览器样例复验仍属于私有草案流程。
 
 ## 执行与完成判定
 
@@ -44,7 +44,7 @@
 
 方法库发现／资源入口已迁入独立策略包，冻结文件与权限仍归 Host；设计边界见[插件设计](../designs/plugins-evolution.md#已提取的方法库边界)。相关回归为 `TestSkillPlugin*`、`make test-prompts` 与 `capabilities` 实际分发包场景。经验 Reviewer 的原始证据、验证和晋升不因此开放给普通插件。
 
-经验配方已迁入私有独立服务；候选原始方法、版本、可信最低门槛与发布归属仍由 Host 持有。组合固定、升级回退与拒绝降低门槛的边界见[插件设计](../designs/plugins-evolution.md#已提取的经验配方边界)，回归为 `TestExperiencePlugin*` 与 `memory-maintenance` 真实 Reviewer 场景。多次标记的纠正已有自动入口，恢复失败和重复成功的自动编排仍待实现。
+经验配方独立升级、回退与门槛由 `TestExperiencePlugin*` 验证。组合边界见[插件设计](../designs/plugins-evolution.md#已提取的经验配方边界)。
 
 ### 从本机示范生成私有草案
 
@@ -52,4 +52,16 @@
 
 ### 独立授权纠正
 
-`TestExperienceAuthorizedCorrectionsBecomeOneRejectableCandidate` 经实际 Main 入口提交普通输入、同键重试、同一 Run 的第二条输入和另一 Run 的纠正。检查候选引用原始两条证据、拒绝未验证晋升、CAS 拒绝后不再创建、停用后拒绝新学习且旧输入仍可读回。memory-maintenance 系统门禁复验真实 CLI Chat 和本机 Reviewer 列出、查看、拒绝自动候选。
+`TestExperienceAuthorizedCorrectionsBecomeOneRejectableCandidate` 经实际 Main 入口提交普通输入、同键重试、同一 Run 的第二条输入和另一 Run 的纠正。第一条纠正用 CRLF，后续用 LF。检查候选引用原始两条证据、拒绝未验证晋升、CAS 拒绝后不再创建、停用后拒绝新学习且旧输入仍可读回。memory-maintenance 系统门禁复验真实 CLI Chat 和本机 Reviewer 列出、查看、拒绝自动候选。
+
+### 已授权的测试结果
+
+`TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence` 经真实 Actor 的 Task、工具审批和结果回执提交学习授权。Web 接纳 CRLF，CLI 接纳混合换行。同一方法的两个独立 Task 创建一个候选，候选引用两条授权，Conversation 可读回各自的原始字节。未授权结果、普通命令成功、重复回执和方法变更均达不到门槛。触发回执、无关 Task 的后续获批测试、旧无绑定回执和重复验证回执都不能推进审核。Reviewer 在执行前创建复验 Task。直接调用 bash 和通过 Code Mode 调用 bash 的两次独立复验，都检查重试复用、Root 收到的确切方法、等待审批及审批后的回执。退役后保持原记录，Forget 后旧证据不可学习或读取。
+
+`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 用真实 Task 追加触发新的 Root，并用混合换行提交恢复授权。交叉 Task、无失败和旧代次被拒绝。合格候选保留已审批的失败与恢复回执及授权消息。拒绝后重报仍保留拒绝状态。
+
+`memory-maintenance` 让真实 CLI 在一次性工作区执行测试，核对自动候选的原始回执和后续独立验证。运行 `make build` 后执行 `python3 tests/system/runner.py --gate memory-maintenance --binary bin/steward --evidence "$(mktemp -d)"`。`make test-memory` 包含新结果触发的 race 回归。
+
+`memory-maintenance` 在一次性项目用正式 Bash 入口运行固定 Node 命令。它确认零测试即使退出为零也被拒绝，混合 Go 和 Node 回执不形成候选，两份不同样例的 Node 回执保留原始授权。Reviewer 启动两个分别审批的 Task，复跑各自样例并检查晋升门槛。报告记录实际 Node 版本和二进制 SHA-256。`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 分别验证 Go 与 Node 的原失败和同 Task 后继成功。
+
+真实模型复验使用同一 Node 项目和候选，通过本地模型 Bridge 启动新的 Reviewer Task。记录模型在测试前读取的项目说明和工作区文件指纹。所有者拒绝无关命令，只批准指定测试命令的参数哈希。验收须在执行前看到零次尝试的待审批调用，并在执行后记录真实 TAP 输出、Root 收到的工具结果以及 `skill manage verify` 接纳的回执。首次独立确认后，候选仍需第二份独立证据。

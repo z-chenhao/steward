@@ -25,14 +25,21 @@ type ReviewRequest struct {
 	Reason          string   `json:"reason,omitempty"`
 	SourceRefs      []string `json:"source_refs,omitempty"`
 	VerificationRef string   `json:"verification_ref,omitempty"`
+	RequestKey      string   `json:"request_key,omitempty"`
 }
 
 func (r ReviewRequest) Valid() bool {
+	if r.Operation == "start_verification" {
+		return validReviewKey(r.RequestKey) && r.candidateSelection() && r.VerificationRef == ""
+	}
+	if r.RequestKey != "" {
+		return false
+	}
 	if r.Operation == "list" {
 		return true
 	}
 	if r.Operation != "propose" {
-		return strings.HasPrefix(r.CandidateRef, "experience:") && len(r.CandidateRef) <= 256 && r.Version > 0 && r.Name == "" && r.Description == "" && r.Procedure == "" && r.Reason == "" && len(r.SourceRefs) == 0 && (r.Operation == "verify" && strings.HasPrefix(r.VerificationRef, "invocation:") || r.VerificationRef == "" && (r.Operation == "view" || r.Operation == "promote" || r.Operation == "reject" || r.Operation == "retire"))
+		return r.candidateSelection() && (r.Operation == "verify" && strings.HasPrefix(r.VerificationRef, "invocation:") || r.VerificationRef == "" && (r.Operation == "view" || r.Operation == "promote" || r.Operation == "reject" || r.Operation == "retire"))
 	}
 	if r.Name == "" || len(r.Name) > 80 || r.Description == "" || len(r.Description) > 1024 || len(r.Procedure) < 20 || len(r.Procedure) > 8192 || len(r.SourceRefs) == 0 || len(r.SourceRefs) > 16 {
 		return false
@@ -54,6 +61,14 @@ func (r ReviewRequest) Valid() bool {
 		}
 	}
 	return strings.Contains(r.Procedure, "\n")
+}
+
+func (r ReviewRequest) candidateSelection() bool {
+	return strings.HasPrefix(r.CandidateRef, "experience:") && len(r.CandidateRef) <= 256 && r.Version > 0 && r.Name == "" && r.Description == "" && r.Procedure == "" && r.Reason == "" && len(r.SourceRefs) == 0
+}
+
+func validReviewKey(key string) bool {
+	return len(key) > 0 && len(key) <= 128 && strings.TrimSpace(key) == key
 }
 func ParseReview(raw []byte) (ReviewRequest, bool) {
 	var r ReviewRequest

@@ -96,6 +96,9 @@ func TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead(t 
 	if describe(rolledBack).ContentType() != "image" || describe(current).ContentType() != "file" {
 		t.Fatal("rollback rewrote existing type facts")
 	}
+	if err := host.Store.AbandonGraph(ctx, rsi.GraphAbandonment{OperationID: "abandon-artifact-graph", Revision: newGraph}); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatal("abandonment of an Artifact's retained graph", err)
+	}
 	if _, err := store.db.Exec(`UPDATE artifact SET semantic_kind='file' WHERE artifact_ref=?`, old); err == nil {
 		t.Fatal("accepted semantic kind mutable")
 	}
@@ -117,7 +120,11 @@ func TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead(t 
 	owner := artifactOwner(t, cold)
 	for ref, kind := range map[string]string{old: "image", current: "file", rolledBack: "image"} {
 		d, err := cold.Artifacts().Describe(ctx, owner, ref)
-		if err != nil || d.ContentType() != kind {
+		graph := status.Revision
+		if ref == current {
+			graph = newGraph
+		}
+		if err != nil || d.ContentType() != kind || d.MethodGraph != graph {
 			t.Fatal("cold read depended on candidate health", d, err)
 		}
 		if readArtifact(t, cold, owner, ref) != pixels.String() {

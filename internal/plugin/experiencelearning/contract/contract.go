@@ -4,9 +4,11 @@ package contract
 
 const PluginID = "steward.experience-learning"
 const Contract = "steward.experience-policy/1"
+const NodeTAPSuite = "node_tap"
 
 type Request struct {
-	Reason string `json:"reason"`
+	Reason       string `json:"reason"`
+	OutcomeSuite string `json:"outcome_suite,omitempty"`
 }
 type Policy struct {
 	RequiredRuns int    `json:"required_runs"`

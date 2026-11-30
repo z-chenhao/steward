@@ -93,3 +93,19 @@ func TestContentControlsPreserveVisibleOrderAndNativeHistory(t *testing.T) {
 		t.Fatal("historical reader", got, err)
 	}
 }
+
+func TestTextBoxesUseSupportedFallbackAndIgnoreUnrelatedDrawings(t *testing.T) {
+	const box = `<w:pict><v:rect xmlns:v="` + vmlNS + `"><v:textbox><w:txbxContent><w:sdt><w:sdtContent><w:p><w:r><w:t>Legacy note</w:t></w:r></w:p></w:sdtContent></w:sdt></w:txbxContent></v:textbox></v:rect></w:pict>`
+	body := start + `<w:p><w:r><w:t>start</w:t><mc:AlternateContent xmlns:mc="` + compatibilityNS + `" xmlns:v="` + vmlNS + `">` +
+		`<mc:Choice Requires="v">` + strings.Replace(box, "Legacy note", "Skipped note", 1) + `</mc:Choice><mc:Fallback>` + box +
+		`</mc:Fallback></mc:AlternateContent><w:drawing>` + box + `</w:drawing><w:t>end</w:t></w:r></w:p>` + end
+	data := fixture(t, rels, types, body)
+	got, err := TextWithTextBoxes(context.Background(), bytes.NewReader(data))
+	if err != nil || got != "start\nLegacy note\nend" {
+		t.Fatal(got, err)
+	}
+	got, err = TextWithNestedTables(context.Background(), bytes.NewReader(data))
+	if err != nil || got != "startend" {
+		t.Fatal(got, err)
+	}
+}

@@ -11,26 +11,33 @@ import (
 	"github.com/z-chenhao/assistant/internal/observer/github"
 )
 
-// The same persisted causal association authorizes both directions. Earlier
-// completed appends remain visible within the same live binding generation.
-const githubEvidenceRows = ` FROM github_task_followup f
- JOIN github_task_binding b ON b.scope=f.scope AND b.generation=f.generation AND b.task_id=f.task_id
+// Both directions share the live binding and a durable receipt. Main needs a
+// causal follow-up. The owner can also read a matched observation-only rule.
+const githubEvidenceRows = ` FROM github_observation o
+ JOIN github_task_binding b ON b.scope=o.scope
  JOIN github_watch w ON w.scope=b.scope
- JOIN github_observation o ON o.sequence=f.observation_sequence AND o.scope=f.scope
- JOIN task t ON t.task_id=f.task_id
+ JOIN task t ON t.task_id=b.task_id
  WHERE b.scope IN (SELECT value FROM json_each(?)) AND t.agent_id=? AND t.conversation_id=? AND b.privacy_epoch=?
  AND t.agent_id=(SELECT agent_id FROM agent_config WHERE singleton=1)
  AND t.created_at>? AND o.received_at>?
- AND b.enabled=1 AND b.rule_mode='automatic' AND w.enabled=1 AND w.repository_id IS NOT NULL
+ AND b.enabled=1 AND w.enabled=1 AND w.repository_id IS NOT NULL
  AND w.failure_code NOT IN ('REPOSITORY_IDENTITY_CHANGED','CREDENTIAL_REJECTED')
- AND f.privacy_epoch=b.privacy_epoch AND w.intent_privacy_epoch=b.privacy_epoch AND o.intent_privacy_epoch=b.privacy_epoch
- AND (o.binding_generation=b.generation OR (o.binding_generation IS NULL AND b.rule_event_kind=''))
+ AND w.intent_privacy_epoch=b.privacy_epoch AND o.intent_privacy_epoch=b.privacy_epoch
  AND b.task_epoch=t.task_epoch AND t.status IN ('active','completed') AND t.explicit_end_epoch<t.task_epoch
- AND ((f.state='assigned' AND f.task_epoch=t.task_epoch)
-   OR (f.state='continued' AND f.continued_epoch>f.task_epoch AND f.continued_epoch<=t.task_epoch))`
+ AND ((b.rule_mode='automatic' AND (o.binding_generation=b.generation OR (o.binding_generation IS NULL AND b.rule_event_kind=''))
+  AND EXISTS(SELECT 1 FROM github_task_followup f WHERE f.observation_sequence=o.sequence
+   AND f.scope=b.scope AND f.generation=b.generation AND f.task_id=b.task_id AND f.privacy_epoch=b.privacy_epoch
+   AND (?='' OR EXISTS(SELECT 1 FROM github_task_followup cause WHERE cause.run_id=?
+    AND cause.task_id=f.task_id AND cause.scope=f.scope AND cause.generation=f.generation AND cause.privacy_epoch=f.privacy_epoch))
+   AND ((f.state='assigned' AND f.task_epoch=t.task_epoch)
+    OR (f.state='continued' AND f.continued_epoch>f.task_epoch AND f.continued_epoch<=t.task_epoch))))
+ OR (?='' AND b.rule_mode='observe' AND o.binding_generation=b.generation
+  AND (` + validGitHubSourceMethod + `)
+  AND EXISTS(SELECT 1 FROM github_rule_decision d WHERE d.observation_sequence=o.sequence
+   AND d.task_id=b.task_id AND d.mode='observe' AND d.matched=1)))`
 
 func (a evidenceAccess) githubEvidenceArgs() []any {
-	return []any{a.githubScopesJSON, a.scope.AgentID, a.conversation, a.epoch, a.floor, a.floor}
+	return []any{a.githubScopesJSON, a.scope.AgentID, a.conversation, a.epoch, a.floor, a.floor, a.githubRunID, a.githubRunID, a.githubRunID}
 }
 
 // ReadGitHubLinkedEvidence takes the owner's configured source without
@@ -73,12 +80,13 @@ func (r *Runs) readGitHubObservation(ctx context.Context, a evidenceAccess, q ev
 		return artifact.ErrNotFound
 	}
 	var raw, taskRef string
+	var source github.Config
 	err := r.evidenceReadTx(ctx, func(tx *sql.Tx) error {
 		if err := r.evidenceFence(ctx, tx, a); err != nil {
 			return err
 		}
-		err := tx.QueryRowContext(ctx, `SELECT o.content_json,t.task_ref`+githubEvidenceRows+` AND o.sequence=?`,
-			append(a.githubEvidenceArgs(), sequence)...).Scan(&raw, &taskRef)
+		err := tx.QueryRowContext(ctx, `SELECT o.content_json,t.task_ref,w.repository,w.pull_number`+githubEvidenceRows+` AND o.sequence=?`,
+			append(a.githubEvidenceArgs(), sequence)...).Scan(&raw, &taskRef, &source.Repository, &source.PullNumber)
 		if err == sql.ErrNoRows {
 			return artifact.ErrNotFound
 		}
@@ -93,6 +101,9 @@ func (r *Runs) readGitHubObservation(ctx context.Context, a evidenceAccess, q ev
 	}
 	page.Kind = "github_observation"
 	page.Title = observation.Kind
+	if a.scope.Owner {
+		page.SourceURL = observation.SourceURL(source)
+	}
 	if len(observation.Actor) <= 128 {
 		page.Author = observation.Actor
 	}

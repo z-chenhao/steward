@@ -32,7 +32,7 @@ func (r *Runs) webResourceIdentity(run agent.Run, name string) string {
 func (r *Runs) webRegistryForRun(ctx context.Context, c agent.RunClaim, base *tool.Registry) (*tool.Registry, error) {
 	hasWeb := false
 	for _, spec := range base.Describe() {
-		if webToolName(spec.Name) {
+		if webToolName(spec.Name) || spec.Name == webaccess.TavilyExtractName {
 			hasWeb = true
 			break
 		}
@@ -41,19 +41,43 @@ func (r *Runs) webRegistryForRun(ctx context.Context, c agent.RunClaim, base *to
 		return base, nil
 	}
 	managed, err := r.managedRunService(ctx, c.RunID(), webextract.Contract)
-	if err != nil || !managed {
-		return base, err
+	if err != nil {
+		return nil, err
+	}
+	run, err := r.Load(ctx, c)
+	if err != nil {
+		return nil, err
 	}
 	definitions := []tool.Definition{}
 	for _, spec := range base.Describe() {
 		definition, _ := base.Resolve(spec.Name)
-		if webToolName(spec.Name) {
-			definition.Spec.ResourceHash = r.webAccess.ScopeIdentity()
+		if webToolName(spec.Name) || spec.Name == webaccess.TavilyExtractName {
+			live := definition.Spec.ResourceHash
+			if managed && webToolName(spec.Name) {
+				live = r.webAccess.ScopeIdentity()
+			}
+			frozen := runWebResource(run, spec.Name)
+			version, _, _ := strings.Cut(live, ":")
+			// Keep the frozen declaration available for replay. The Host
+			// executor compares it to the live authority before any access.
+			if (version == "web-access-v2" || version == "web-access-v3") && strings.HasPrefix(frozen, version+":") {
+				live = frozen
+			}
+			definition.Spec.ResourceHash = live
+			definition.PreviousSpecs = append([]tool.Spec(nil), definition.PreviousSpecs...)
 			for i := range definition.PreviousSpecs {
-				definition.PreviousSpecs[i].ResourceHash = definition.Spec.ResourceHash
+				definition.PreviousSpecs[i].ResourceHash = live
 			}
 		}
 		definitions = append(definitions, definition)
+	}
+	// This optional declaration can be absent from the live catalog. Restore
+	// it only for an existing frozen Run so replay can reach the Host fence.
+	if _, ok := base.Resolve(webaccess.TavilyExtractName); !ok {
+		frozen := runWebResource(run, webaccess.TavilyExtractName)
+		if strings.HasPrefix(frozen, "web-access-v3:") {
+			definitions = append(definitions, webaccess.TavilyExtractDefinition(frozen))
+		}
 	}
 	return tool.NewRegistry(definitions)
 }

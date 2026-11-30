@@ -25,6 +25,7 @@ type Config struct {
 	TavilySecretRef  string   `yaml:"tavily_secret_ref" json:"tavily_secret_ref,omitempty"`
 	ExtractCommand   string   `yaml:"extract_command" json:"extract_command,omitempty"`
 	ExtractScript    string   `yaml:"extract_script" json:"extract_script,omitempty"`
+	PublicDNS        string   `yaml:"public_dns" json:"public_dns,omitempty"`
 }
 
 // ScopeIdentity authorizes Tools whose graph owns immutable parser code.
@@ -117,5 +118,5 @@ func ToolResult(v any) tool.Result {
 }
 
 func (c Config) Extraction() webcontent.Config {
-	return webcontent.Config{ExtractCommand: c.ExtractCommand, ExtractScript: c.ExtractScript}
+	return webcontent.Config{ExtractCommand: c.ExtractCommand, ExtractScript: c.ExtractScript, PublicDNS: c.PublicDNS}
 }

@@ -26,8 +26,7 @@ import (
 func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
 	for _, mode := range []string{"revoke_during_token", "forget_during_token", "legacy_question_after_receipt", "review_missing_during_token", "review_missing_after_receipt", "review_forget_after_receipt", "review_rebind_after_receipt", "review_changed_origin"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
+			ctx := t.Context()
 			s, runs, a, p, taskRef := feedbackFixture(t)
 			binding, err := s.BindChannel(ctx, "feishu", "tenant:app:owner", "chat", true, 0)
 			if err != nil {
@@ -100,7 +99,6 @@ func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
 				}
 			}))
 			defer peer.Close()
-			defer cancel()
 			secrets := memory.New()
 			if err := secrets.Put(ctx, "secret:app", []byte("test-app-secret")); err != nil {
 				t.Fatal(err)
@@ -110,11 +108,13 @@ func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
 			}
 			client := feishu.NewClient(feishu.Config{TenantKey: "tenant", AppID: "app", AppSecretRef: "secret:app", APIBase: peer.URL, WorkspaceURL: workspace}, secrets)
 			adapter := feishu.Adapter{Client: *client, Store: s}
+			sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
 			done := make(chan delivery.Observation, 1)
-			go func() { done <- adapter.Send(ctx, envelope) }()
+			go func() { done <- adapter.Send(sendCtx, envelope) }()
 			select {
 			case <-tokenStarted:
-			case <-ctx.Done():
+			case <-sendCtx.Done():
 				t.Fatal("credential request did not start")
 			}
 			agentID := idAgent(t, s)
@@ -148,9 +148,13 @@ func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
 			var observed delivery.Observation
 			select {
 			case observed = <-done:
-			case <-ctx.Done():
+			case <-sendCtx.Done():
 				t.Fatal("card delivery did not settle")
 			}
+			if err := sendCtx.Err(); err != nil {
+				t.Fatal("card delivery exceeded its deadline", err)
+			}
+			cancel()
 			if !strings.HasSuffix(mode, "_after_receipt") {
 				if observed.Outcome != delivery.Failed || replies.Load() != 0 || scalar(t, s, `SELECT count(*) FROM channel_receipt WHERE delivery_id=?`, request.DeliveryID) != 0 {
 					t.Fatal("revoked card crossed the credential boundary", observed, replies.Load())

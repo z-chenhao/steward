@@ -4,6 +4,7 @@ version: 1
 # when native search is unsupported or temporarily unavailable. Default: false.
 # web_access:
 #   exa_fallback: true
+#   public_dns: cloudflare_https # Optional HTTPS DNS for public page reads.
 # Optional exact-PR GitHub observation (read-only PAT from SecretStore).
 # Reception is separate from Task continuation and does not authorize work.
 # github:

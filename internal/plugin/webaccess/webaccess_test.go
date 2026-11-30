@@ -108,7 +108,7 @@ func TestLivePublicWebAccess(t *testing.T) {
 	}
 	// A public literal IP with a valid TLS certificate also works in fake-IP
 	// DNS environments without weakening the production address checks.
-	page, e := webcontent.Fetch(context.Background(), "https://1.1.1.1/cdn-cgi/trace")
+	page, e := (webcontent.Config{}).Fetch(context.Background(), "https://1.1.1.1/cdn-cgi/trace")
 	if e != nil || !strings.Contains(page.Text, "ip=") {
 		t.Fatalf("live public text fetch: %v", e)
 	}

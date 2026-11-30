@@ -94,6 +94,9 @@ func TestV62NativePluginBindingMigrationPreservesOriginalRequestsAndReceipts(t *
 	if scalar(t, s, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('run_artifact_request','run_artifact_recipe')`) != 0 {
 		t.Fatal("schema62 fixture retained later Artifact protocol tables")
 	}
+	if scalar(t, s, `SELECT count(*) FROM sqlite_schema WHERE tbl_name='experience_verification_task'`) != 0 {
+		t.Fatal("schema62 fixture retained schema88 Experience verification objects")
+	}
 	root := filepath.Dir(s.path)
 	if err = s.Close(); err != nil {
 		t.Fatal(err)

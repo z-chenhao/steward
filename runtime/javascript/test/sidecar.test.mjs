@@ -168,3 +168,13 @@ test('CUA errors remain structured through catch and uncaught cell failure',asyn
  const caught=await f.run('try{await tools.mcp__fixture__echo({});}catch(e){return {code:e.code,state:e.details.observation.state};}',[echo]);
  assert.deepEqual(caught.result?.output,[{type:'return',value:{code:'WAIT_TIMEOUT',state:'latest'}}]);
 });
+
+test('a blocked public address remains an uncaught Tool error', async t => {
+  const code = 'WEB_ADDRESS_BLOCKED';
+  const f = await fixture(t, async () => ({error: {code, message: code, retryable: false}}));
+  const result = await f.run('await tools.mcp__fixture__echo({});', [echo]);
+  assert.equal(result.result?.kind, 'failed');
+  assert.equal(result.result?.error?.code, code);
+  const caught = await f.run('try { await tools.mcp__fixture__echo({}); } catch (e) { return e.retryable; }', [echo]);
+  assert.deepEqual(caught.result?.output, [{type: 'return', value: false}]);
+});

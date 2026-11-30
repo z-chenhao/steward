@@ -35,6 +35,7 @@ import (
 	servicewatchdog "github.com/z-chenhao/assistant/internal/plugin/servicewatchdog/contract"
 	terminalinterface "github.com/z-chenhao/assistant/internal/plugin/terminalinterface/contract"
 	discovery "github.com/z-chenhao/assistant/internal/plugin/tooldiscovery/contract"
+	"github.com/z-chenhao/assistant/internal/plugin/webaccess"
 	extract "github.com/z-chenhao/assistant/internal/plugin/webextract/contract"
 	webworkbench "github.com/z-chenhao/assistant/internal/plugin/webworkbench/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
@@ -204,6 +205,13 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		policy.AllowedRequests = append(policy.AllowedRequests, "resource.call", "compute.web-extract")
 		policy.AllowedContracts = append(policy.AllowedContracts, extract.Contract)
 		policy.Cases = append(policy.Cases, value.Cases...)
+		if offers(selected["web-access"], webaccess.TavilyExtractContract) {
+			policy.AllowedContracts = append(policy.AllowedContracts, webaccess.TavilyExtractContract)
+			policy.Cases = append(policy.Cases, TavilyExtractCase())
+		}
+		if selected["web-access"].Manifest.Version == "1.0.3" {
+			policy.Cases = append(policy.Cases, ExaLongSourceCase())
+		}
 		cases, err := webExtractCases(web[0])
 		if err != nil {
 			return err
@@ -228,7 +236,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 
 	addOwnerCases(&policy, d.Discovery, toolDiscoveryCases, discovery.Contract)
 	if d.GitHub != "" {
-		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version == "1.0.2")
+		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version)
 		if err != nil {
 			return err
 		}

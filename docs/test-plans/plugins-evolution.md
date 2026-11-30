@@ -4,7 +4,7 @@
 
 ## 范围与证据
 
-覆盖 F-070／F-072 的 0.1 协议基础：Go SDK、真实隔离进程、不可变包和组合、Run 绑定、独立验证、事务激活、调用结果与生命周期事件。DOCX／OCR 已接入独立业务包，其他功能尚未整体迁入插件，自动生成代码、质量监测、自动回退与跨 Run 状态迁移不由这些基础测试代替。
+覆盖 F-070／F-072 的 0.1 协议基础，以及冻结视图挂载、到期清理、候选进程配额、本地预授权试验和目标根纯服务自动晋级。失败驱动的新候选触发、长期质量监测和跨 Run 状态迁移有独立验收范围。
 
 主要入口为 [SDK 协议回归](../../pkg/rsiplugin/protocol_test.go) 与 [Host 集成回归](../../internal/rsi/rsi_test.go)。Host 回归使用真实 SQLite、真实插件子进程、实际 Actor／模型账本和工具接纳管线；受控模型输出不调用生产模型。平台沙箱不可用时隔离用例会明确跳过，跳过不能作为该平台安全验收。
 
@@ -36,6 +36,18 @@
 | 工具与回复贯穿 Loop | 原始模型结果不变，Hook 参数修改进入正常工具接纳；纯插件工具实际执行；回复只改变投影；settled 事件持久消费一次 | `TestLoopAdmitsTransformedToolArgumentsAndProjectsReply` |
 | 停用与卸载 | 活动包不可直接卸载；停用只改变新工作默认组合；卸载保留旧 Run 所需代码，拒绝新选择 | `TestDeactivateRetainsOldBindingsAndUninstallBlocksNewSelection` |
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
+| 权限预检与独立激活 | 真实 OCR 候选的计算权限缺失时，原生计算调用为零，失败裁定不能激活。明确授予权限后重验，证明 stop、过期 epoch 及确切目标的所有者激活 | `TestPluginVerificationRejectsUnapprovedComputeBeforeDispatch` |
+| 放弃准备图 | 所有者显式放弃未引用的图，冷启仍查询不到原图，同操作重试保留新准备。拒绝直接删除、审计故障、候选和隔离图；共用包仍由其余图保留 | `TestPluginAbandonPreparedGraphThroughControl`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
+| 到期清理 | 到期的未发布候选和可选择裁定退出，原裁定审计保留，候选 ID 不可复用；清理未引用的图及已退役包，原 Run 使用历史图，启用保留期之前准备的图继续保留 | `TestPluginRetentionExpiresUnusedCandidateAndReclaimsOnlyUnreferencedRetiredPackage` |
+| 冻结引用 | 拒绝放弃活动图和已停用的历史 Run、Root／Child 及 Artifact 图。冷启保留原树的方法、Artifact 原图与字节 | `TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestDelegationPluginIndependentUpgradeRetainedTreesRollbackAndDisable`、`TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead` |
+| 后台自动回收 | 放弃最后一张图后，插件任务处理退役包。模拟目录改名后进程中断，冷启继续清理，重试只留一份完成审计。同摘要可重新安装 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity` |
+| 中断回收后重装 | 冷启重装后首次后台任务清理状态收敛，原摘要的包可正常准备图，重试只保留一份收尾和重装审计 | `TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick` |
+| 候选进程配额 | 有候选占用配额时，第二个准备请求按时限退出，冻结 Run 仍可调用 | `TestVerificationQuotaDoesNotHoldLiveDispatch` |
+| 本地预授权试验 | 隔离生成配置与配方并封存实际候选，使用真实 SDK 提案。独立用例和切换后的新 Run 都读取生成字节。拒绝错误包、越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用只接纳一次 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
+| 所有者导出并晋级试验候选 | 普通试验清理临时根。错误包、越权图、验证失败及观察偏离、未知或不可用均无导出。使用实际 CLI 核对导出字节与图摘要，在目标根安装并准备。目标根拒绝试验裁定，本根重验通过后由运行时后台任务晋级，重复轮次只留一条晋级审计 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure`、`TestPluginTrialExportSupportsOwnerPromotion` |
+| 预授权边界 | 拒绝未授权、其他候选或目标、不同 epoch、已过期、失败裁定与扩展服务。审计写入失败则选择与 epoch 均保持原值。真实旧 Run 与新 Run 调用各自版本，重试保留原回执和人工停机 | `TestPluginPromotionRequiresExactRuleAndLocalDecision` |
+| 自动晋级调度 | 重验不可用时原裁定不再参与晋级。拒绝扩大服务范围的候选后，退役包照常回收。两个符合规则的候选竞争同一 epoch 时只提交一个 | `TestPluginWorkerPromotionKeepsProcessingAfterRejectedCandidate` |
+| 组合图围栏 | 真实后台任务升级有不变 Hook 的组合图。即使用例已通过，第二个绑定变化、纯服务的直接入边或出边也拒绝切换 | `TestPluginTrialExportSupportsOwnerPromotion`、`TestPluginWorkerPromotionRejectsSecondBindingAndDirectDependencies` |
 | 验证环境绑定 | 不同 Host 内容的证据不可用于激活，失败不改变活动组合 | `TestActivationRejectsEvidenceFromDifferentHost` |
 | 历史数据库升级 | 历史 schema 夹具可升级；既有 Run 绑定内置组合；既有审批／回放测试继续通过 | Agent SQLite 迁移与现有回归 |
 
@@ -47,6 +59,8 @@
 
 真实默认组合通过 `first-reply` 验证首次启动后可正确执行；模型策略的独立验收通过 `model-recovery` 验证升级、回退、停用以及原模型继续可用。两条旅程由[产品测试入口](product.md#critical-user-journeys)运行。
 
+冻结视图挂载用正式发布的 Cards 数据验收。执行 `make build`，再执行 `PYTHONPATH=tests/system:scripts python3 tests/system/verify_ui_cards_plugins.py --binary bin/steward --evidence evidence/cards-lifecycle`，为每次运行指定新的证据目录。该流程验证流式预览、正式页、冷读、换版、回退、停用和原引用。领域回归 `TestUICardsChildAdmissionAfterUpgradeKeepsParentGraphAndService` 核对 Child 继承原图。
+
 跨模块变更执行 `make test lint`，相关 Agent／工具行为执行 `make test-e2e E2E_EVIDENCE=<fresh-path>`；插件状态并发执行 `go test -race ./pkg/rsiplugin ./internal/rsi/...`。Linux 需另外进行真实 bubblewrap／seccomp 运行验证，交叉编译只证明构建兼容。macOS 验证 Seatbelt 的文件／网络／fork 拒绝，不宣称提供硬内存配额。
 
 ## 仍需补齐的目标验收
@@ -56,8 +70,8 @@
 | 每个完整功能原子的无损迭代 | 逐个迁移真实业务；覆盖旧 Run／Child 树、审批、连接撤权、取消、Forget 与升级竞态 |
 | 跨 Run 可持久复用状态、迁移与回退 | 当前仅有 Run 内状态；需真实新旧格式、迁移中断与回退兼容夹具 |
 | 计划／观察器插件 | 双版本游标交接、租约失效、重启及重复 fire 不重复推进 |
-| Skills／Widget／Artifact 挂载与回收 | 当前仅声明／保留资源；需旧引用读取、解释器兼容、所有权和引用回收验证 |
-| 自动演化与部署策略 | 真实失败触发、预算、独立评测、分批启用、效果监测、自动停派／回退的完整闭环 |
+| 生产自动演化与部署策略 | 真实失败触发、费用授权、分批启用、持续效果监测和生产停派／回退 |
+| 进一步回收与隔离 | 历史图及其全部引用的退役条件，以及跨数据根汇总配额 |
 | 更强隔离 | Linux 实机负向用例与资源压测；macOS 硬内存限制需新的载体机制 |
 | 演化来源的隐私清理 | 当前 Run 结果／状态／事件正文支持 Forget；未来自动生成的候选源码、资料和验证产物需独立清理契约 |
 | 真实质量收益 | 同任务／环境对照，报告成功率、成本和延迟；不把机制通过当作效果提升 |

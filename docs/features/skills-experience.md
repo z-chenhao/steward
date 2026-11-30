@@ -32,9 +32,9 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 **需求**：用户纠正、恢复失败或重复成功能进入候选、验证和晋升流程。
 
-**当前实现**：可信 Reviewer 有 propose/verify/promote/reject/retire；目前由 CLI 显式驱动，缺自动触发与编排。
+**当前实现**：本机所有者在 CLI 或 Web Chat 标记纠正、合格测试成功或恢复结果。Steward 按独立来源自动创建候选并保留原始授权和回执引用。Reviewer 校验候选，所有者决定晋升、拒绝或退役。
 
-**边界与剩余工作**：接入纠正/结果事件与可信 Reviewer；当前验证证据限于经审批的 bash 精确测试命令，需明确其他方法的证据标准。
+**边界与剩余工作**：结果触发与独立复验支持已审批且完整返回的 `go test -race ./...` 和 `node --test --test-reporter=tap`。Node 必须运行实际测试并返回完整、与退出码一致的 TAP 汇总。其他方法需要可核验的结果标准和独立复验入口。
 
 **与插件自进化的关系**：本项负责方法经验学习；[F-070／F-072](plugins-evolution.md) 分别负责功能插件托管及候选验证、审计、激活与回退。现有 Reviewer 不代表插件可自行修改、验收或部署，也不替代独立 Guardian。
 
@@ -44,7 +44,11 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 配置受控 Skills 目录后，Agent 按需 list/view 使用已有方法。操作员可经 `steward skill manage` 从 stdin 提交 Reviewer 请求。
 
-当前不会仅因一次任务成功就自动形成可复用 Skill；F-023 的触发、证据和晋升编排尚未闭环。
+要学习试验结果，请在本机 Chat 提交一条纯文本授权消息。Web 和 CLI 均接受 LF 或 CRLF 换行。使用 `/learn-success NAME` 时，第二行填确切的 `invocation:REF`。接着写一行说明和至少两行可复用步骤。用另一 Task 的已审批成功回执发送相同名称、说明和步骤。配方达到独立试验门槛后创建一个候选。
+
+要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执须来自同一精确测试命令。命令必须已审批且未超时，结果必须完整。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用。
+
+对结果触发的候选，向 `skill manage` 提交 `start_verification`，附上 `candidate_ref`、当前 `version` 和每次试验独立的 `request_key`。返回的 `task_ref` 对应已固定候选方法的新 Task。按标准流程审批该次测试，再用该 Task 的 Root 执行回执提交 `verify`。相同请求键重试返回同一 Task。
 
 ## 详细操作参考
 
@@ -57,19 +61,20 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 The Experience Reviewer is a trusted local control workflow. Ordinary Main and
 Worker Skill capabilities remain list/view. `skill manage` reads a JSON operation:
-`propose`, `verify`, `promote`, `reject`, `retire` or `list`. A proposal includes
+`propose`, `start_verification`, `verify`, `promote`, `reject`, `retire`, `view` or `list`. A proposal includes
 `name`, `description`, a short reusable `procedure`, `reason` (`correction`,
 `recovered_failure`, `success`) and accessible `source_refs`.
 
-Verification supplies a `candidate_ref`, current `version` and `verification_ref`
-(`invocation:REF`). It must resolve to a successful real builtin__bash invocation with the exact accepted command
-in a completed authorized Run, reporting exit_code=0, timed_out=false and untruncated output for `go test -race ./...`.
-Ordinary success requires two independent Runs; correction/recovered-failure
-candidates require one. Correction candidates require an original user source;
-recovered-failure candidates require a failed Run source. Later independent
-verification Runs add their own provenance without rewriting the candidate.
-The procedure is immutable and binds all verification
-records. Promotion is impossible before that gate. Publication is staged, protects
+Verification supplies a `candidate_ref`, current `version`, and `verification_ref` (`invocation:REF`). The receipt must come from a successful `builtin__bash` invocation in a completed authorized Run. Outcome candidates use the exact command in their original receipts. Explicit proposals and correction candidates use `go test -race ./...`. Verification requires a zero exit code and complete output before the timeout.
+The default policy requires two independent successes for verification of
+success candidates and one for correction or recovery. The Reviewer starts a
+separate Task bound to the method before each outcome verification. Explicit
+proposals retain their original source contract. Later
+verification adds its own provenance and preserves the original candidate.
+The Reviewer Task reads applicable instructions and checks whether the procedure
+requires an edit. For a review-and-test procedure, it runs the pinned test against
+the existing files after normal Bash approval. The procedure is immutable and binds
+all verification records. Promotion is impossible before that gate. Publication is staged, protects
 existing files and is recoverable if the process dies before the status commit.
 Retirement retains an audit copy. New catalog versions affect new Runs; existing
 frozen resources fail closed on drift. Raw logs and secrets are rejected as Skill
@@ -82,7 +87,7 @@ quality of the written method; model-quality review remains a release check.
 
 方法库发现／资源入口已迁入独立策略包，冻结文件与权限仍归 Host；设计边界见[插件设计](../designs/plugins-evolution.md#已提取的方法库边界)。相关回归为 `TestSkillPlugin*`、`make test-prompts` 与 `capabilities` 实际分发包场景。经验 Reviewer 的原始证据、验证和晋升不因此开放给普通插件。
 
-经验配方已迁入私有独立服务；候选原始方法、版本、可信最低门槛与发布归属仍由 Host 持有。组合固定、升级回退与拒绝降低门槛的边界见[插件设计](../designs/plugins-evolution.md#已提取的经验配方边界)，回归为 `TestExperiencePlugin*` 与 `memory-maintenance` 真实 Reviewer 场景。已授权纠正的自动入口与独立来源门槛见本页，重复成功和恢复失败的自动编排仍待实现。
+经验配方在私有独立服务运行。Host 持有原始授权、结果、可信最低门槛和发布事务。组合固定、升级回退与门槛见[插件设计](../designs/plugins-evolution.md#已提取的经验配方边界)，回归为 `TestExperiencePlugin*`、`TestExperienceApproved*` 与 `memory-maintenance` 真实 Reviewer 场景。
 
 ### 本机浏览器示范
 

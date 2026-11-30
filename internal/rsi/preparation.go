@@ -11,7 +11,6 @@ import (
 // Bound independent sandbox starts; retain the resolved dependency barriers and
 // publish the graph only after every fresh process passes its integrity fences.
 func (h Host) prepareBindings(ctx context.Context, r ResolvedGraph) error {
-	const workers = 4
 	bindings := map[string]rsiplugin.Binding{}
 	for _, b := range r.Graph.Bindings {
 		bindings[b.InstanceID] = b
@@ -31,7 +30,7 @@ func (h Host) prepareBindings(ctx context.Context, r ResolvedGraph) error {
 			if ready {
 				batch = append(batch, b)
 			}
-			if len(batch) == workers {
+			if len(batch) == verificationWorkers {
 				break
 			}
 		}

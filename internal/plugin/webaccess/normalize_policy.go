@@ -46,10 +46,6 @@ func normalizeService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Resul
 		return rsiplugin.Result{}, err
 	}
 	plan := NormalizePlan{Rows: []NormalizeChoice{}, LimitBytes: 20000}
-	if input.Format == "exa" && len(input.Text) > plan.LimitBytes {
-		plan.ErrorCode = "OUTPUT_LIMIT"
-		return rsiplugin.JSONResult(ctx, plan)
-	}
 	var text strings.Builder
 	for index, row := range input.Rows {
 		if len(plan.Rows) >= 20 {

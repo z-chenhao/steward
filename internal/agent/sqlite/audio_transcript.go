@@ -32,6 +32,7 @@ type AudioTranscript struct {
 	ModelSHA256    string         `json:"model_sha256"`
 	Language       string         `json:"language"`
 	DurationMS     int64          `json:"duration_ms"`
+	DurationSource string         `json:"duration_source,omitempty"`
 	Segments       []AudioSegment `json:"segments"`
 }
 
@@ -96,6 +97,7 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 	}
 	var a evidenceAccess
 	var opened *artifactsqlite.Opened
+	var media string
 	err = r.evidenceReadTx(ctx, func(tx *sql.Tx) error {
 		var e error
 		a, e = r.evidenceAccess(ctx, tx, nil)
@@ -109,8 +111,8 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 		if d.CreatedAt.UnixMicro() <= a.floor {
 			return artifact.ErrNotFound
 		}
-		media, _, _ := mime.ParseMediaType(d.MediaType)
-		if !wavMediaType(media) {
+		media, _, _ = mime.ParseMediaType(d.MediaType)
+		if !wavMediaType(media) && media != "audio/flac" && media != "audio/x-flac" && media != "video/x-msvideo" && media != "video/avi" {
 			return speech.ErrFormat
 		}
 		if d.ByteSize > speech.MaxAudioBytes {
@@ -168,17 +170,47 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 			resultErr = err
 		}
 	}()
-	duration, err := speech.Duration(source)
+	var format speech.Format
+	var encoding, durationSource string
+	switch media {
+	case "audio/flac", "audio/x-flac":
+		format, err = speech.InspectFLAC(source)
+		encoding, durationSource = "flac", "flac_streaminfo"
+	case "video/x-msvideo", "video/avi":
+		format, source, err = speech.UnwrapAVI(source)
+		encoding, durationSource = "avi_pcm", "avi_audio_frames"
+	default:
+		format, err = speech.InspectWAV(source)
+		if errors.Is(err, speech.ErrFormat) {
+			format, err = speech.InspectWAV24(source)
+			encoding = "pcm24"
+		}
+	}
 	if err != nil {
 		return invalid, err
 	}
-	planRequest, _ := json.Marshal(contract.Request{Operation: "plan", DurationMS: duration})
+	duration := format.DurationMS
+	requestFormat := contract.Request{Operation: "plan", DurationMS: duration, Encoding: encoding}
+	extended := encoding != "" || format.Channels != 1 || format.SampleRate != 16000
+	if extended {
+		requestFormat.Channels, requestFormat.SampleRate = format.Channels, format.SampleRate
+	}
+	planRequest, _ := json.Marshal(requestFormat)
 	planRaw, err := h.ReadService(ctx, status.Revision, contract.Service, planRequest, nil)
 	if err != nil {
+		if extended && errors.Is(err, rsi.ErrInvalid) {
+			return invalid, speech.ErrFormat
+		}
 		return invalid, err
 	}
 	var plan contract.Result
-	if rsiplugin.DecodeResult(planRaw, &plan) != nil || plan.Decoder != "whisper-tiny-en-cpu" || plan.Error != "" || len(plan.Segments) > 0 {
+	if rsiplugin.DecodeResult(planRaw, &plan) != nil || len(plan.Segments) > 0 {
+		return invalid, speech.ErrOutput
+	}
+	if extended && plan.Error == "unsupported_format" && plan.Decoder == "" {
+		return invalid, speech.ErrFormat
+	}
+	if plan.Decoder != "whisper-tiny-en-cpu" || plan.Error != "" {
 		return invalid, speech.ErrOutput
 	}
 	raw, err := recognize(ctx, source, model)
@@ -214,5 +246,5 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 		previous = seg.EndMS
 	}
 	r.host.boundary("before_local_audio_transcript")
-	return AudioTranscript{OriginalRef: ref, OriginalName: d.Name, ContentHash: d.ContentHash, ReaderRevision: status.Revision, ModelSHA256: speech.ModelDigest, Language: "en", DurationMS: duration, Segments: segments}, nil
+	return AudioTranscript{OriginalRef: ref, OriginalName: d.Name, ContentHash: d.ContentHash, ReaderRevision: status.Revision, ModelSHA256: speech.ModelDigest, Language: "en", DurationMS: duration, DurationSource: durationSource, Segments: segments}, nil
 }

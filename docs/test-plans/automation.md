@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | [F-015](../features/automation.md#f-015) | 验证时区、重复触发、修改/取消竞态、停机补偿及重启不重复工作。 | 保护已接通的限定范围；Live/配置另行验证 |
 | [F-016](../features/automation.md#f-016) | 验证跨入、持续在内、跨出再跨入、旧 fire 及缺失观察值的行为。 | 保护已接通的限定范围；Live/配置另行验证 |
-| [F-045](../features/automation.md#f-045) | 确切 PR 类型和 CI 失败筛选验证关闭/观察/自动、命中/未命中、代次变更、撤权、重复接纳和重启。观察仅记录判断，无模型调用、执行 Task 或外部动作。 | 确定性筛选已接通，其他来源、语义误接单/漏接单及通知噪音需独立评测 |
+| [F-045](../features/automation.md#f-045) | 确切 PR 类型和 CI 失败筛选验证关闭/观察/自动、命中/未命中、代次变更、撤权、重复接纳和重启。观察仅记录判断，无模型调用、执行 Task 或外部动作。 | 真实工作台和公开 PR 已验证状态切换及旧观察不补跑。飞书 peer 验证具体规则投递次数，真实飞书所有者个人会话另验回复原话题。真实模型的范围判断、通知质量和其他来源仍需独立验收 |
 
 ## 层级与关键路径
 
@@ -33,13 +33,21 @@
 | 入口 | 覆盖用途与限制 |
 | --- | --- |
 | [tests/system/verify_automation.py](../../tests/system/verify_automation.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
-| [internal/app/github_rule_workbench_test.go](../../internal/app/github_rule_workbench_test.go) | 参照 Grok Bot 先观察再启用的例程。真实工作台表单和受控 PR 轮询覆盖观察、查看命中依据、自动接续、停止和过期表单。 |
+| [internal/app/github_rule_workbench_test.go](../../internal/app/github_rule_workbench_test.go) | 参照 Grok Bot 先观察再启用的例程。真实工作台表单和受控 PR 轮询覆盖观察、查看命中依据、启用自动接续、来源失败期间停止和过期表单。首次恢复扫描不得恢复停止的绑定。 |
 | [internal/agent/sqlite/github_rule_test.go](../../internal/agent/sqlite/github_rule_test.go) | 真实 Store 轮询事务和 Actor 验证同候选三模式、显式自动同 Task、CAS、旧代迟到与去重、重启、历史 Task/作用域/Forget、分页与 schema 37 迁移 |
 | [internal/agent/sqlite/github_failed_check_rule_test.go](../../internal/agent/sqlite/github_failed_check_rule_test.go) | 成功或异常结论不触发失败规则，观察命中无执行，自动失败仅继续原 Task 一次。规则改动保留冻结决策，旧代迟到/重试不复活，schema 40 中已排队的类型匹配可继续 |
-| [internal/agent/sqlite/github_followup_test.go](../../internal/agent/sqlite/github_followup_test.go) | 规则修订及已有授权撤销后拒绝迟到模型和 Tool，保留现有 Task 状态和未知副作用约束 |
+| [internal/agent/sqlite/github_followup_test.go](../../internal/agent/sqlite/github_followup_test.go) | 托管 PR 扫描、Actor 与飞书 HTTP peer 验证关闭、观察命中、自动未命中、旧代重扫以及恢复后的旧 head。匹配但无需行动的 Main 实际产生模型文本流和暂存组件，正常结束且没有公开预览、会话回复或飞书消息。原 Task 接续和明确追问回原话题，其他用户消息仍正常预览和交付。提问回执可重试，同一观察不能执行第二个 Task 动作。后续事件尝试追问或追加时，保留原问题待办和可答卡片，任务 epoch 和指令保持原值。回退后，待处理的 1.0.3 观察继续安静结束，新接纳的 1.0.2 观察保留原回复方式。两版均拒绝追加，所有者通过原卡片答复后，新观察可接续原 Task。另有撤权、迟到模型和 Tool、unknown 效果回归。 |
 | [cmd/steward/github_test.go](../../cmd/steward/github_test.go) | 真实 CLI 与受控 GitHub HTTP peer 验证绑定观察、认证轮询、持久决策、分页及故障时关闭，覆盖非法 CI 筛选和同一检查的成功/失败版本 |
 
-现有入口仍需在后续相关实现变更时按风险运行；需求范围变化时同步扩展场景。
+### 精确 PR 工作台 Live 验收
+
+1. 使用可弃置的 `STEWARD_DATA_ROOT` 和测试仓库中的确切 PR。令 `github status` 返回 `healthy`，确认 `repository_id` 和当前 `head_sha`。准备工作台可打开的已有 Task。认证与配置命令见 [GitHub 监听](../features/integrations.md#f-042)。
+2. 运行 `bin/steward -config /absolute/config.yaml web serve`。打开程序打印的本地地址，进入「任务 → 配置 → 目标任务 → GitHub PR 规则」。选定配置中的确切 PR，选择「CI 检查失败」，点击「开始观察」。
+3. 用测试仓库提供成功与失败检查，以及无关行内评论。分别执行 `bin/steward -config /absolute/config.yaml github poll` 和 `github decisions`。在工作台点击「刷新观察记录」。核对原 PR、匹配依据和任务执行次数。已接收的历史决策在 CLI 仍可查阅。
+4. 点击「启用自动接续」。用新的合格事件确认只接续同一 Task。再轮询同一来源版本，确认未增加接续次数。真实 Feishu 原话题投递需由获授权的测试应用与用户账号单独验收。
+5. 令测试来源暂时失败，在工作台点击「停止规则」，恢复来源后确认规则保持关闭。通过 `github status` 和 `github binding` 分别核对来源健康与绑定状态。
+
+匿名 GET 可核对公开 PR、当前 head 和检查结论。实际 Steward 监听还需通过 `/user` 识别 PAT 所属身份。公开仓库探测不发评论、不触发检查，也不代替测试账号的接续验收。
 
 ## 详细测试入口与证明边界
 

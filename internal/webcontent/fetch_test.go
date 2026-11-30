@@ -53,7 +53,7 @@ func TestFetchAddressesAndExtraction(t *testing.T) {
 		}
 	}
 	redirect := &http.Request{URL: mustURL(t, "http://127.0.0.1/private")}
-	if publicClient().CheckRedirect(redirect, nil) == nil {
+	if (Config{}).publicClient().CheckRedirect(redirect, nil) == nil {
 		t.Fatal("redirect to private host")
 	}
 }

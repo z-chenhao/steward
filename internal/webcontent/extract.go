@@ -13,11 +13,15 @@ import (
 type Config struct {
 	ExtractCommand string
 	ExtractScript  string
+	PublicDNS      string
 }
 
 func (c Config) Validate() error {
 	if (c.ExtractCommand == "") != (c.ExtractScript == "") || c.ExtractScript != "" && (!filepath.IsAbs(c.ExtractCommand) || !filepath.IsAbs(c.ExtractScript)) {
 		return errors.New("web extractor requires absolute command and script")
+	}
+	if c.PublicDNS != "" && c.PublicDNS != CloudflarePublicDNS {
+		return errors.New("invalid web access public DNS resolver")
 	}
 	return nil
 }
@@ -29,7 +33,7 @@ func extractDocument(ctx context.Context, c Config, source, kind string, data []
 	return extractDocumentLegacyV1(ctx, c, source, kind, data)
 }
 func FetchContent(ctx context.Context, c Config, raw, mode string) (Page, error) {
-	return fetchContent(ctx, c, raw, mode, publicClient())
+	return fetchContent(ctx, c, raw, mode, c.publicClient())
 }
 func fetchContent(ctx context.Context, c Config, raw, mode string, client interface {
 	Do(*http.Request) (*http.Response, error)
@@ -51,6 +55,9 @@ func fetchContent(ctx context.Context, c Config, raw, mode string, client interf
 	if e != nil {
 		if ctx.Err() != nil {
 			return page, ctx.Err()
+		}
+		if errors.Is(e, errBlocked) {
+			return page, errBlocked
 		}
 		return page, errors.New("WEB_FETCH_FAILED")
 	}

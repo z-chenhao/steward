@@ -59,7 +59,6 @@ type App struct {
 	capabilitySettings      *configsetup.Manager
 	core                    atomic.Pointer[runtimeCore]
 	prepareCore             func(context.Context) error
-	prepareGitHubPlugins    func(context.Context) error
 	prepareArtifactPlugins  func(context.Context) error
 	prepareFeaturePlugins   func(context.Context) error
 	eventsRequired          atomic.Bool
@@ -279,13 +278,12 @@ func open(ctx context.Context, cfg config.Config, fixture string, secrets llm.Se
 	a.connectedApps.ReadInventory = a.readAppsAccountInventory
 	a.connectedApps.Changed = a.refreshConnectedApps
 	a.githubWatches = make(map[string]*github.Service)
+	prepareGitHubPlugins := func(ctx context.Context) error { return a.prepareBuiltinPlugins(ctx, cfg) }
 	for _, watch := range watches {
-		a.githubWatches[watch.Scope()] = &github.Service{Config: watch, Store: store, Client: github.Client{Secrets: secrets}, ReadStep: store.ReadGitHubStep}
-	}
-	if len(a.githubWatches) > 0 {
-		// A source poll is execution, even through OpenControl. It prepares only
-		// the verified feature composition, not models/Skills/runtime/scope.
-		a.prepareGitHubPlugins = func(ctx context.Context) error { return a.prepareBuiltinPlugins(ctx, cfg) }
+		a.githubWatches[watch.Scope()] = &github.Service{
+			Config: watch, Store: store, Client: github.Client{Secrets: secrets},
+			ReadStep: store.ReadGitHubStep, Prepare: prepareGitHubPlugins,
+		}
 	}
 	accountSecrets := secrets
 	if _, production := secrets.(secret.Files); production {

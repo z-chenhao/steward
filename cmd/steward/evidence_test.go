@@ -221,3 +221,54 @@ func TestMemoryEvidenceCLIUsesVaultWithoutEmbeddingOrProtectionWrites(t *testing
 		t.Fatal(err)
 	}
 }
+
+func TestMemoryEvidenceCLIOpensExistingAutomaticVaultWithoutCreatingIt(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	t.Setenv("STEWARD_DATA_ROOT", data)
+	config := filepath.Join(root, "automatic-memory.yaml")
+	if err := os.WriteFile(config, []byte("version: 1\ndefaults:\n  memory: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := func(input string, action ...string) ([]byte, error) {
+		var out, diagnostics bytes.Buffer
+		err := run(ctx, append([]string{"-config", config}, action...), strings.NewReader(input), &out, &diagnostics)
+		return out.Bytes(), err
+	}
+	if raw, err := command(`{"ref":"memory:missing"}`, "evidence", "read"); !errors.Is(err, artifact.ErrNotFound) || len(raw) != 0 {
+		t.Fatal("missing note returned a different owner-visible result", err)
+	}
+	referenceFile := filepath.Join(data, "default-memory.json")
+	if _, err := os.Stat(referenceFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("read-only evidence initialized the automatic Memory key: %v", err)
+	}
+
+	raw, err := command(`{"operation":"write","layer":"notes","title":"Original","content":"The original note is visible."}`, "memory", "manage", "original-note")
+	var original struct {
+		Ref      string `json:"ref"`
+		Revision int64  `json:"revision"`
+	}
+	if err != nil || json.Unmarshal(raw, &original) != nil || original.Ref == "" || original.Revision != 1 {
+		t.Fatal("write did not initialize the normal automatic Memory vault", string(raw), err)
+	}
+	saved, err := os.ReadFile(referenceFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := json.Marshal(evidence.Request{Ref: original.Ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-config", config, "evidence", "read"}, {"evidence", "read"}} {
+		var out, diagnostics bytes.Buffer
+		err := run(ctx, args, bytes.NewReader(request), &out, &diagnostics)
+		var page evidence.Page
+		if err != nil || json.Unmarshal(out.Bytes(), &page) != nil || page.Ref != original.Ref || page.Text != "The original note is visible." {
+			t.Fatal("fresh owner evidence command did not open the existing default vault", out.String(), err)
+		}
+	}
+	if after, err := os.ReadFile(referenceFile); err != nil || !bytes.Equal(after, saved) {
+		t.Fatal("reading evidence changed the published automatic key reference", err)
+	}
+}

@@ -62,7 +62,7 @@ func TestExperiencePluginDisabledPreventsNewRecipe(t *testing.T) {
 	if _, err = h.Store.Deactivate(ctx, "experience-disable", status.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.prepareExperiencePolicy(ctx, "success"); err != errExperienceUnavailable {
+	if _, err = r.prepareExperiencePolicy(ctx, contract.Request{Reason: "success"}); err != errExperienceUnavailable {
 		t.Fatal("disabled policy fell back to native", err)
 	}
 }
@@ -119,7 +119,7 @@ func experienceVersionPackage(t *testing.T, version string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := strings.Replace(string(raw), `Version: "1.0.3"`, `Version: "`+version+`"`, 1)
+	code := strings.Replace(string(raw), `Version: "1.0.4"`, `Version: "`+version+`"`, 1)
 	if version == "1.1.0" {
 		code = strings.Replace(code, `n = 2`, `n = 3`, 1)
 		code = strings.Replace(code, `Introduction: ""`, `Introduction: "Independently reviewed reusable method."`, 1)
