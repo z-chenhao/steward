@@ -16,7 +16,7 @@ func (c Client) readLegacyV1(ctx context.Context, cfg Config) (Batch, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	batch, self, err := r.identity(ctx, cfg)
+	batch, self, err := r.identity(ctx, cfg, false)
 	if err != nil {
 		return Batch{}, err
 	}

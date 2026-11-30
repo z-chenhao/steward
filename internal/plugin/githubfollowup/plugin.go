@@ -10,7 +10,7 @@ import (
 )
 
 func Plugin() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Contract: step}}
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.4", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Contract: step}}
 }
 func step(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	var req contract.Request
@@ -47,6 +47,9 @@ func step(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	kinds := []string{"review_comment", "review", "check_run"}
 	if req.IncludeIssueComments {
 		kinds = append(kinds, "issue_comment")
+	}
+	if req.IncludePRMerge {
+		kinds = append(kinds, contract.PRMerged)
 	}
 	for _, kind := range kinds {
 		var last *contract.Page

@@ -1,0 +1,150 @@
+[
+  {
+    "instance_id": "github-pr-followup",
+    "contract": "steward.github-pr-followup/1",
+    "input": {
+      "history": [
+        {
+          "kind": "review_comment",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "review",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "check_run",
+          "number": 1,
+          "count": 0
+        }
+      ],
+      "poll_seconds": 0,
+      "include_pr_merge": true
+    },
+    "inputs": [
+      {
+        "id": "source-eligibility",
+        "data": ""
+      }
+    ],
+    "expected": {
+      "next": {
+        "kind": "pr_merged",
+        "number": 1,
+        "count": 0
+      },
+      "rows": [],
+      "display_bytes": 16384,
+      "display_suffix": "\n[truncated; open the source URL for full text]",
+      "followup": {
+        "observation_bytes": 4096,
+        "goal_bytes": 4096,
+        "notice": "\n[Preview truncated; consult the original Task/source before relying on missing details.]",
+        "report": "task_action"
+      },
+      "interval_seconds": 60
+    }
+  },
+  {
+    "instance_id": "github-pr-followup",
+    "contract": "steward.github-pr-followup/1",
+    "input": {
+      "history": [
+        {
+          "kind": "review_comment",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "review",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "check_run",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "pr_merged",
+          "number": 1,
+          "count": 1
+        }
+      ],
+      "poll_seconds": 0,
+      "include_pr_merge": true
+    },
+    "inputs": [
+      {
+        "id": "source-eligibility",
+        "data": "AQ=="
+      }
+    ],
+    "expected": {
+      "next": null,
+      "rows": [
+        0
+      ],
+      "display_bytes": 16384,
+      "display_suffix": "\n[truncated; open the source URL for full text]",
+      "followup": {
+        "observation_bytes": 4096,
+        "goal_bytes": 4096,
+        "notice": "\n[Preview truncated; consult the original Task/source before relying on missing details.]",
+        "report": "task_action"
+      },
+      "interval_seconds": 60
+    }
+  },
+  {
+    "instance_id": "github-pr-followup",
+    "contract": "steward.github-pr-followup/1",
+    "input": {
+      "history": [
+        {
+          "kind": "review_comment",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "review",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "check_run",
+          "number": 1,
+          "count": 0
+        },
+        {
+          "kind": "pr_merged",
+          "number": 1,
+          "count": 0
+        }
+      ],
+      "poll_seconds": 0,
+      "include_pr_merge": true
+    },
+    "inputs": [
+      {
+        "id": "source-eligibility",
+        "data": ""
+      }
+    ],
+    "expected": {
+      "next": null,
+      "rows": [],
+      "display_bytes": 16384,
+      "display_suffix": "\n[truncated; open the source URL for full text]",
+      "followup": {
+        "observation_bytes": 4096,
+        "goal_bytes": 4096,
+        "notice": "\n[Preview truncated; consult the original Task/source before relying on missing details.]",
+        "report": "task_action"
+      },
+      "interval_seconds": 60
+    }
+  }
+]

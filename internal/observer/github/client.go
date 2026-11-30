@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
 )
 
 const maxPages = 20
@@ -80,7 +82,7 @@ func checkURL(raw, repository string) bool {
 // SourceURL exposes the address of an observed object inside the authorized PR scope.
 func (o Observation) SourceURL(cfg Config) string {
 	switch o.Kind {
-	case "review", "review_comment", "issue_comment":
+	case "review", "review_comment", "issue_comment", contract.PRMerged:
 		if sourceURL(o.URL, cfg) {
 			return o.URL
 		}

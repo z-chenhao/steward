@@ -14,7 +14,7 @@ func (c Client) readManaged(ctx context.Context, cfg Config, ticket Ticket, step
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	req := contract.Request{History: []contract.Page{}, PollSeconds: cfg.PollSeconds, IncludeIssueComments: ticket.IncludeIssueComments}
+	req := contract.Request{History: []contract.Page{}, PollSeconds: cfg.PollSeconds, IncludeIssueComments: ticket.IncludeIssueComments, IncludePRMerge: ticket.PRMergeAfter > 0}
 	plan, err := step(ctx, cfg, ticket, req, []byte{})
 	if err != nil {
 		return Batch{}, 0, err
@@ -27,7 +27,7 @@ func (c Client) readManaged(ctx context.Context, cfg Config, ticket Ticket, step
 	if err != nil {
 		return Batch{}, interval, err
 	}
-	batch, self, err := r.identity(ctx, cfg)
+	batch, self, err := r.identity(ctx, cfg, req.IncludePRMerge)
 	if err != nil {
 		return Batch{}, interval, err
 	}
@@ -42,9 +42,16 @@ func (c Client) readManaged(ctx context.Context, cfg Config, ticket Ticket, step
 		if !validNext(req, next) {
 			return Batch{}, interval, &Failure{"INVALID_METHOD"}
 		}
-		rows, err := r.page(ctx, cfg, batch.HeadSHA, self, next.Kind, next.Number)
-		if err != nil {
-			return Batch{}, interval, err
+		var rows []sourceRow
+		if next.Kind == contract.PRMerged {
+			if batch.merge != nil {
+				rows = []sourceRow{*batch.merge}
+			}
+		} else {
+			rows, err = r.page(ctx, cfg, batch.HeadSHA, self, next.Kind, next.Number)
+			if err != nil {
+				return Batch{}, interval, err
+			}
 		}
 		// Only an empty lookahead proves the preceding full page was final.
 		// Later rows never enter the observation batch or plugin input.
@@ -115,6 +122,17 @@ func validPlan(p contract.Plan, cfg Config) bool {
 	return p.DisplayBytes > 0 && p.DisplayBytes <= 4<<20 && len(p.DisplaySuffix) <= 512 && utf8.ValidString(p.DisplaySuffix) && ValidRecipe(p.Followup) && p.IntervalSeconds >= 5 && p.IntervalSeconds <= 3600 && (cfg.PollSeconds == 0 || p.IntervalSeconds == cfg.PollSeconds)
 }
 func validNext(req contract.Request, next contract.Page) bool {
+	if next.Kind == contract.PRMerged {
+		if !req.IncludePRMerge || next.Number != 1 || next.Count != 0 {
+			return false
+		}
+		for _, page := range req.History {
+			if page.Kind == contract.PRMerged {
+				return false
+			}
+		}
+		return true
+	}
 	if next.Kind != "review_comment" && next.Kind != "review" && next.Kind != "check_run" && !(req.IncludeIssueComments && next.Kind == "issue_comment") || next.Number < 1 || next.Number > maxPages+1 || next.Count != 0 {
 		return false
 	}
@@ -133,6 +151,9 @@ func completeScan(req contract.Request) bool {
 	kinds := []string{"review_comment", "review", "check_run"}
 	if req.IncludeIssueComments {
 		kinds = append(kinds, "issue_comment")
+	}
+	if req.IncludePRMerge {
+		kinds = append(kinds, contract.PRMerged)
 	}
 	for _, kind := range kinds {
 		found := false

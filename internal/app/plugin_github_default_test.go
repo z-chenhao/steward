@@ -61,7 +61,7 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	if err = secrets.Put(ctx, watch.CredentialRef, []byte("synthetic-source-only-token")); err != nil {
 		t.Fatal(err)
 	}
-	var calls, commentVersion atomic.Int64
+	var calls, commentVersion, mergeAt atomic.Int64
 	var unavailable atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		calls.Add(1)
@@ -72,7 +72,13 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 		case "/user":
 			fmt.Fprint(w, `{"id":1,"login":"owner"}`)
 		case "/repos/owner/repo/pulls/7":
-			fmt.Fprint(w, `{"number":7,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":{"repo":{"id":99,"full_name":"owner/repo"}}}`)
+			merged := mergeAt.Load()
+			state, stamp := "open", "null"
+			if merged != 0 {
+				state = "closed"
+				stamp = fmt.Sprintf("%q", time.Unix(merged, 0).UTC().Format(time.RFC3339))
+			}
+			fmt.Fprintf(w, `{"id":809,"number":7,"html_url":"https://github.com/owner/repo/pull/7","state":%q,"merged":%t,"merged_at":%s,"head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":{"repo":{"id":99,"full_name":"owner/repo"}}}`, state, merged != 0, stamp)
 		case "/repos/owner/repo/pulls/7/comments":
 			if unavailable.Load() {
 				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
@@ -178,7 +184,9 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 		t.Fatal("actual App bypassed source method")
 	}
 	t.Run("Task workbench rule lifecycle", func(t *testing.T) {
-		verifyGitHubRuleWorkbench(t, a, carrier, func() { commentVersion.Add(1) }, unavailable.Store)
+		verifyGitHubRuleWorkbench(t, a, carrier, func() { commentVersion.Add(1) }, unavailable.Store, func() {
+			mergeAt.Store(time.Now().Add(time.Second).Unix())
+		})
 	})
 	if err = a.Close(); err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ import (
 
 // Exercise the actual distributed workbench and GitHub owners together, through
 // the same task page and forms as the browser. Only the remote PR is controlled.
-func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment func(), setUnavailable func(bool)) {
+func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment func(), setUnavailable func(bool), mergePR func()) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := a.BindChannel(ctx, "web", web.Subject, web.Destination, true, 0); err != nil {
@@ -153,4 +153,15 @@ func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment
 	if err != nil || len(decisions) != 1 || decisions[0].Mode != "observe" {
 		t.Fatal("recovery reactivated the stopped rule", decisions, err)
 	}
+	post(get("Pull request merged"), "observe", "pr_merged", 303)
+	binding, err = a.GitHubTaskBindingFor(ctx, "owner/repo#7")
+	if err != nil || binding.Mode != "observe" || binding.EventKind != "pr_merged" {
+		t.Fatal("merge rule was not saved on the original task", binding, err)
+	}
+	post(get("Enable automatic continuation"), "enable", "", 303)
+	mergePR()
+	if err := a.PollGitHubFor(ctx, "owner/repo#7"); err != nil {
+		t.Fatal("default distribution did not accept the merge", err)
+	}
+	get("Pull request merged · Event type matched")
 }

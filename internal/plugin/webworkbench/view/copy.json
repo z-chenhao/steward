@@ -1155,6 +1155,11 @@
     "zh_cn": "PR 会话评论"
   },
   {
+    "key": "github_pr_merged",
+    "en": "Pull request merged",
+    "zh_cn": "PR 已合并"
+  },
+  {
     "key": "github_review",
     "en": "Submitted review",
     "zh_cn": "提交评审"

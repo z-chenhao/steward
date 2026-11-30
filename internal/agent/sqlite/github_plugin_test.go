@@ -41,13 +41,13 @@ func githubVersionPackage(t *testing.T, version string, fault ...string) string 
 		t.Fatal(err)
 	}
 	code := string(raw)
-	for old, next := range map[string]string{`Version: "1.0.3"`: `Version: "` + version + `"`} {
+	for old, next := range map[string]string{`Version: "1.0.4"`: `Version: "` + version + `"`} {
 		if !strings.Contains(code, old) {
 			t.Fatal("missing version source")
 		}
 		code = strings.Replace(code, old, next, 1)
 	}
-	if version != "1.0.3" {
+	if version != "1.0.3" && version != "1.0.4" {
 		code = strings.Replace(code, "\tplan.Followup.Report = contract.ReportTaskAction\n", "", 1)
 	}
 	if version == "1.1.0" {
@@ -438,6 +438,10 @@ func TestGitHubV67SourceMethodMigrationKeepsOriginalPendingMainAndRows(t *testin
 			if table == "github_observation" {
 				query = `SELECT sequence,scope,event_key,kind,source_id,content_json,received_at,intent_privacy_epoch,binding_generation FROM github_observation ORDER BY sequence`
 			}
+			if table == "github_task_binding" {
+				query = `SELECT scope,task_id,task_epoch,privacy_epoch,enabled,generation,last_sequence,version,
+ rule_mode,rule_event_kind,rule_check_conclusion FROM github_task_binding ORDER BY scope`
+			}
 			rows, err := db.Query(query)
 			if err != nil {
 				t.Fatal(err)
@@ -489,6 +493,9 @@ func TestGitHubV67SourceMethodMigrationKeepsOriginalPendingMainAndRows(t *testin
 		if after[table] != rows {
 			t.Fatal("forward migration rewrote frozen native evidence", table)
 		}
+	}
+	if scalar(t, next, `SELECT count(*) FROM github_task_binding WHERE rule_started_at!=0`) != 0 {
+		t.Fatal("migration granted historical bindings a new rule start time")
 	}
 	if version := scalar(t, next, `PRAGMA user_version`); version != len(migrations) {
 		t.Fatal("forward migration did not reach the actual source catalogue", version, len(migrations))
@@ -977,7 +984,7 @@ func githubOwnerPolicy(version string) rsi.Policy {
 		nextKind = "check_run"
 	}
 	expected := fmt.Sprintf(`{"next":{"kind":%q,"number":1,"count":0},"rows":[],"display_bytes":%d,"display_suffix":"\n[truncated; open the source URL for full text]","followup":{"observation_bytes":%d,"goal_bytes":%d,"notice":"\n[Preview truncated; consult the original Task/source before relying on missing details.]"},"interval_seconds":5}`, nextKind, display, preview, preview)
-	if version == "1.0.3" {
+	if version == "1.0.3" || version == "1.0.4" {
 		expected = strings.Replace(expected, `"followup":{`, `"followup":{"report":"task_action",`, 1)
 	}
 	return rsi.Policy{ID: "github-owner-" + version, AllowedContracts: []string{contract.Contract}, AllowedRequests: []string{"input.read"}, Cases: []rsi.Case{{InstanceID: "github-pr-followup", Contract: contract.Contract, Input: json.RawMessage(`{"history":[],"poll_seconds":5}`), Inputs: []rsi.InputData{{ID: contract.InputID, Data: []byte{}}}, Expected: json.RawMessage(expected)}}}
