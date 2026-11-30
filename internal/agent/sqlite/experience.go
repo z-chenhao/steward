@@ -65,10 +65,13 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 		id := strings.TrimPrefix(q.CandidateRef, "experience:")
 		var name, description, procedure, reason, status, hash, refs string
 		var version, createdAt int64
-		if e := tx.QueryRowContext(ctx, `SELECT name,description,procedure,reason,status,method_hash,source_refs,version,created_at FROM skill_candidate WHERE candidate_id=? AND agent_id=?`, id, owner).Scan(&name, &description, &procedure, &reason, &status, &hash, &refs, &version, &createdAt); e != nil {
+		var automatic bool
+		if e := tx.QueryRowContext(ctx, `SELECT name,description,procedure,reason,status,method_hash,source_refs,version,created_at,
+ EXISTS(SELECT 1 FROM json_each(source_refs) WHERE value LIKE 'invocation:%')
+ FROM skill_candidate WHERE candidate_id=? AND agent_id=?`, id, owner).Scan(&name, &description, &procedure, &reason, &status, &hash, &refs, &version, &createdAt, &automatic); e != nil {
 			return e
 		}
-		if q.Operation == "view" || q.Operation == "verify" || q.Operation == "promote" {
+		if q.Operation == "view" || q.Operation == "verify" || q.Operation == "promote" || q.Operation == "start_verification" {
 			var hidden bool
 			if e := tx.QueryRowContext(ctx, "SELECT "+forgottenLearning+" FROM skill_candidate WHERE candidate_id=?", id).Scan(&hidden); e != nil {
 				return e
@@ -76,6 +79,14 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if hidden {
 				return agent.ErrConflict
 			}
+		}
+		if q.Operation == "start_verification" {
+			if !automatic || (status != "candidate" && status != "verified") {
+				return agent.ErrConflict
+			}
+			var err error
+			result, err = r.startExperienceVerification(ctx, tx, owner, id, hash, version, q)
+			return err
 		}
 		if q.Version != version {
 			return agent.ErrConflict
@@ -109,14 +120,16 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			if exit, ok := experienceTestExit(raw); !ok || exit != 0 {
 				return agent.ErrConflict
 			}
-			if e := checkIndependentOutcomeVerification(ctx, tx, owner, id, q.VerificationRef, refs, createdAt); e != nil {
-				return e
+			if automatic {
+				if e := checkIndependentOutcomeVerification(ctx, tx, owner, id, hash, q.VerificationRef, refs, createdAt); e != nil {
+					return e
+				}
 			}
 			if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO skill_verification VALUES(?,?,?,?,?)`, id, invocationID, runID, hash, time.Now().UnixMicro()); e != nil {
 				return e
 			}
-			var count int
-			if e := tx.QueryRowContext(ctx, `SELECT count(DISTINCT run_id) FROM skill_verification WHERE candidate_id=? AND method_hash=?`, id, hash).Scan(&count); e != nil {
+			count, e := countExperienceVerification(ctx, tx, id, hash, automatic)
+			if e != nil {
 				return e
 			}
 			needed := binding.RequiredRuns
@@ -131,6 +144,15 @@ func (r *Runs) ReviewExperience(ctx context.Context, c skill.Config, q skill.Rev
 			}
 			if status != "verified" {
 				return agent.ErrConflict
+			}
+			if automatic {
+				count, e := countExperienceVerification(ctx, tx, id, hash, true)
+				if e != nil {
+					return e
+				}
+				if count < binding.RequiredRuns {
+					return agent.ErrConflict
+				}
 			}
 			var other bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_candidate WHERE agent_id=? AND name=? AND candidate_id!=? AND status='promoted')`, owner, name, id).Scan(&other); err != nil {

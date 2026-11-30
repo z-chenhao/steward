@@ -15,7 +15,7 @@ import sqlite3
 import subprocess
 import tempfile
 
-STATE_SCHEMA_VERSION = 87
+STATE_SCHEMA_VERSION = 88
 
 def require(condition, message):
     if not condition:

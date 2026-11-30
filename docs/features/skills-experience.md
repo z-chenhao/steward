@@ -46,7 +46,9 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 要学习试验结果，请在本机 Chat 提交一条纯文本授权消息。使用 `/learn-success NAME` 时，第二行填确切的 `invocation:REF`。接着写一行说明和至少两行可复用步骤。用另一 Task 的已审批成功回执发送相同名称、说明和步骤。配方达到独立试验门槛后创建一个候选。
 
-要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执均须来自已审批、未超时、未截断的精确测试命令。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用，再用创建候选后独立执行的测试回执提交 `verify`。
+要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执均须来自已审批、未超时、未截断的精确测试命令。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用。
+
+对结果触发的候选，向 `skill manage` 提交 `start_verification`，附上 `candidate_ref`、当前 `version` 和每次试验独立的 `request_key`。返回的 `task_ref` 对应已固定候选方法的新 Task。按标准流程审批该次测试，再用该 Task 的 Root 执行回执提交 `verify`。相同请求键重试返回同一 Task。
 
 ## 详细操作参考
 
@@ -67,9 +69,9 @@ Verification supplies a `candidate_ref`, current `version` and `verification_ref
 (`invocation:REF`). It must resolve to a successful real builtin__bash invocation with the exact accepted command
 in a completed authorized Run, reporting exit_code=0, timed_out=false and untruncated output for `go test -race ./...`.
 The default policy requires two independent successes for verification of
-success candidates and one for correction or recovery. Triggered outcome
-candidates require verification in separate Tasks started after candidate
-creation. Explicit proposals retain their original source contract. Later
+success candidates and one for correction or recovery. The Reviewer starts a
+separate Task bound to the method before each outcome verification. Explicit
+proposals retain their original source contract. Later
 verification adds its own provenance and preserves the original candidate.
 The procedure is immutable and binds all verification
 records. Promotion is impossible before that gate. Publication is staged, protects

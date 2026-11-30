@@ -456,11 +456,26 @@ def run(binary, failure_evidence=None):
                               verification_ref='invocation:'+tests[0]['invocation_id'])), ok=False)
             require(early.returncode != 0, 'trigger proof verified itself')
             h.command('chat', 'work')
+            unrelated = call(h, 'unrelated-test', 'builtin__bash', {'command': 'go test -race ./...', 'timeout': 120})
+            unbound = h.command('skill', 'manage', text=json.dumps(dict(selection, operation='verify',
+                                verification_ref='invocation:'+unrelated['invocation_id'])), ok=False)
+            require(unbound.returncode != 0, 'an unrelated approved test verified the method')
             for i, status in enumerate(('candidate', 'verified')):
-                independent = call(h, 'review-outcome-' + str(i), 'builtin__bash',
-                                   {'command': 'go test -race ./...', 'timeout': 120})
+                start = dict(selection, operation='start_verification', request_key='review-outcome-' + str(i))
+                trial = h.command('skill', 'manage', text=json.dumps(start))
+                require(trial == h.command('skill', 'manage', text=json.dumps(start)), 'verification start retry changed Task')
+                h.command('chat', 'work')
+                pending = [a for a in h.command('approval', 'list') if a['status']=='pending']
+                require(len(pending)==1 and json.loads(pending[0]['arguments'])['command']=='go test -race ./...',
+                        'candidate-bound Worker did not reach exact approval')
+                h.command('approval', 'approve', pending[0]['approval_id'], pending[0]['frozen_arguments_hash'])
+                h.command('chat', 'work')
+                with closing(sqlite3.connect(Path(h.env['STEWARD_DATA_ROOT']) / 'state.db')) as db:
+                    invocation_id, = db.execute("""SELECT i.invocation_id FROM tool_invocation i JOIN run r USING(run_id)
+                        JOIN task t USING(task_id) WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='succeeded'""",
+                        (trial['task_ref'],)).fetchone()
                 checked = h.command('skill', 'manage', text=json.dumps(dict(selection, operation='verify',
-                                    verification_ref='invocation:'+independent['invocation_id'])))
+                                    verification_ref='invocation:'+invocation_id)))
                 require(checked['status']==status, 'independent approved test did not advance Reviewer')
                 selection['version'] = checked['version']
             h.command('skill', 'manage', text=json.dumps(dict(selection, operation='reject')))

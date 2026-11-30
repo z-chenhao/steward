@@ -74,9 +74,14 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 	if revoked {
 		return agent.ErrConflict
 	}
-	var agentID, conversationID, title, brief, profile string
+	var agentID, conversationID, title, brief, profile, verificationMethod string
 	var epoch, config, pv int64
-	if err := tx.QueryRowContext(ctx, `SELECT t.agent_id,t.conversation_id,t.title,t.anchor_task,t.task_epoch,a.active_model_profile_id,a.config_version,p.version FROM task t JOIN agent_config a ON a.agent_id=t.agent_id JOIN model_profile p ON p.profile_id=a.active_model_profile_id WHERE t.task_id=? AND t.status='active' AND a.setup_status='ready' AND p.status='ready'`, taskID).Scan(&agentID, &conversationID, &title, &brief, &epoch, &profile, &config, &pv); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT t.agent_id,t.conversation_id,t.title,t.anchor_task,t.task_epoch,a.active_model_profile_id,a.config_version,p.version,
+ coalesce((SELECT c.procedure FROM experience_verification_task v JOIN skill_candidate c USING(candidate_id)
+ WHERE v.task_id=t.task_id AND t.task_epoch=1 AND c.agent_id=t.agent_id AND c.method_hash=v.method_hash),'')
+ FROM task t JOIN agent_config a ON a.agent_id=t.agent_id JOIN model_profile p ON p.profile_id=a.active_model_profile_id
+ WHERE t.task_id=? AND t.status='active' AND a.setup_status='ready' AND p.status='ready'`, taskID).
+		Scan(&agentID, &conversationID, &title, &brief, &epoch, &profile, &config, &pv, &verificationMethod); err != nil {
 		return agent.ErrSetup
 	}
 	snapshot, err := r.host.Models().FreezeProfile(ctx, tx, profile, pv)
@@ -117,6 +122,9 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 	var artifactRefs []string
 	if json.Unmarshal([]byte(refs), &artifactRefs) != nil {
 		return agent.ErrStorage
+	}
+	if verificationMethod != "" {
+		brief += "\n\n" + verificationMethod
 	}
 	messages := agent.InitialContext(agent.ContextOptions{Position: "root", Tools: specs, Title: title, Task: brief, ArtifactRefs: artifactRefs})
 	var codeWorkspace int
@@ -331,7 +339,10 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 					}
 					change.title = label.Title
 				}
-				if err = t.createManagedTask(ctx, tx, &change); err != nil {
+				if err = t.runs.insertTask(ctx, tx, &change); err != nil {
+					return err
+				}
+				if err = t.runs.createRoot(ctx, tx, change.id); err != nil {
 					return err
 				}
 			} else {

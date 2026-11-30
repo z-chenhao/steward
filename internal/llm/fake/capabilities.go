@@ -42,6 +42,10 @@ func capabilitiesReply(request llm.GenerationRequest) llm.GenerationResult {
 	if lastMessage.Role == "user" && lastMessage.Origin != "runtime" && lastMessage.Text == "Responsive MCP ping" {
 		return llm.GenerationResult{Text: "RESPONSIVE_MCP_PONG"}
 	}
+	if lastMessage.Role == "user" && strings.HasPrefix(lastMessage.Text, "Task anchor: Verify experience method\n") &&
+		strings.Contains(lastMessage.Text, "Review the flag implementation.") && hasTool(request.Tools, "builtin__bash") {
+		return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "verify-experience", Name: "builtin__bash", Arguments: `{"command":"go test -race ./...","timeout":120}`}}}
+	}
 	if lastMessage.Origin == "runtime" {
 		text := lastMessage.Text
 		if strings.HasPrefix(text, "Runtime task update") {

@@ -61,8 +61,53 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 	if _, err = r.ReviewExperience(ctx, config, q); !errors.Is(err, agent.ErrConflict) {
 		t.Fatal("original success served as its own independent verification", err)
 	}
+	q.VerificationRef, _ = run("unrelated-after-candidate", experienceTestCommand, "", 0)
+	if _, err = r.ReviewExperience(ctx, config, q); !errors.Is(err, agent.ErrConflict) {
+		t.Fatal("unrelated later Task verified the candidate method", err)
+	}
+	// Retain a receipt accepted before the authority fix. It must not count
+	// toward the result of the first candidate-bound independent test.
+	if _, err = s.db.Exec(`INSERT INTO skill_verification
+ SELECT c.candidate_id,i.invocation_id,i.run_id,c.method_hash,i.result_ready_at FROM skill_candidate c CROSS JOIN tool_invocation i
+ WHERE c.candidate_id=? AND i.invocation_id=?`, strings.TrimPrefix(q.CandidateRef, "experience:"), strings.TrimPrefix(q.VerificationRef, "invocation:")); err != nil {
+		t.Fatal(err)
+	}
 	for i, key := range []string{"verify-one", "verify-two"} {
-		q.VerificationRef, _ = run(key, experienceTestCommand, "", 0)
+		start := skill.ReviewRequest{Operation: "start_verification", CandidateRef: q.CandidateRef, Version: q.Version, RequestKey: key}
+		queued, err := r.ReviewExperience(ctx, config, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		taskRef := queued["task_ref"].(string)
+		replay, err := r.ReviewExperience(ctx, config, start)
+		if err != nil || replay["task_ref"] != taskRef {
+			t.Fatal("verification request retry changed the Task", replay, err)
+		}
+		mustDrain(t, a)
+		if scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN run r USING(run_id) JOIN task t USING(task_id)
+ WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='waiting' AND i.attempt_count=0`, taskRef) != 1 {
+			t.Fatal("prebound verification bypassed exact approval")
+		}
+		approveOutcome(t, s, r)
+		mustDrain(t, a)
+		var id, request string
+		if err = s.db.QueryRow(`SELECT i.invocation_id,g.request_json FROM tool_invocation i
+ JOIN model_generation g ON g.generation_id=i.provider_exchange_id JOIN run r ON r.run_id=i.run_id JOIN task t USING(task_id)
+ WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='succeeded'`, taskRef).Scan(&id, &request); err != nil {
+			t.Fatal(err)
+		}
+		var frozen llm.GenerationRequest
+		if err = json.Unmarshal([]byte(request), &frozen); err != nil {
+			t.Fatal(err)
+		}
+		var sawMethod bool
+		for _, message := range frozen.Messages {
+			sawMethod = sawMethod || strings.Contains(message.Text, view["procedure"].(string))
+		}
+		if !sawMethod {
+			t.Fatal("verification Worker did not receive the frozen candidate method")
+		}
+		q.VerificationRef = "invocation:" + id
 		result, err := r.ReviewExperience(ctx, config, q)
 		want := []string{"candidate", "verified"}[i]
 		if err != nil || result["status"] != want {
@@ -100,7 +145,7 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 
 func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) {
 	ctx := context.Background()
-	_, r, a, run := outcomeRuntime(t)
+	s, r, a, run := outcomeRuntime(t)
 	config := skill.Config{Root: t.TempDir(), Scope: "agent"}
 	failed, taskRef := run("test-failed", experienceTestCommand, "", 1)
 	other, _ := run("test-unrelated", experienceTestCommand, "", 0)
@@ -124,6 +169,18 @@ func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) 
 	if err != nil || view["reason"] != "recovered_failure" || !reflect.DeepEqual(view["source_refs"], []string{"conversation:" + original.MessageID, failed, passed}) {
 		t.Fatal("exact failed and recovered results missing", view, err)
 	}
+	mustSubmit(t, a, "learn-current-forget", strings.Replace(note(failed, passed), "recovered-method", "forgotten-method", 1))
+	items = outcomeCandidates(t, r, config)
+	var currentRef string
+	for _, item := range items {
+		if item["name"] == "forgotten-method" {
+			currentRef = item["candidate_ref"].(string)
+		}
+	}
+	if currentRef == "" {
+		t.Fatal("fresh recovery candidate missing")
+	}
+	mustDrain(t, a)
 	q.Operation = "reject"
 	if _, err = r.ReviewExperience(ctx, config, q); err != nil {
 		t.Fatal(err)
@@ -131,12 +188,20 @@ func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) 
 	mustSubmit(t, a, "learn-rejected-recovery", note(failed, passed))
 	mustDrain(t, a)
 	items = outcomeCandidates(t, r, config)
-	if len(items) != 1 || items[0]["status"] != "rejected" {
+	if len(items) != 2 || items[0]["status"] != "rejected" {
 		t.Fatal("rejected recovery was resurrected", items)
 	}
 	run("test-later", experienceTestCommand, taskRef, 0)
 	if _, err := a.Submit(ctx, "stale-recovery", note(failed, passed)); !errors.Is(err, agent.ErrConflict) {
 		t.Fatal("stale recovery remained learnable", err)
+	}
+	owner := idAgent(t, s)
+	if err = r.write(ctx, func(tx *sql.Tx) error { return r.revokeMemory(ctx, tx, owner) }); err != nil {
+		t.Fatal(err)
+	}
+	start := skill.ReviewRequest{Operation: "start_verification", CandidateRef: currentRef, Version: 1, RequestKey: "after-forget"}
+	if _, err = r.ReviewExperience(ctx, config, start); !errors.Is(err, agent.ErrConflict) {
+		t.Fatal("forgotten method could be queued for verification", err)
 	}
 }
 
@@ -178,17 +243,7 @@ func outcomeRuntime(t *testing.T) (*Store, *Runs, agent.Actor, func(key, command
 		prior := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='builtin__bash'`)
 		mustSubmit(t, a, key, "Execute this independent trial.")
 		mustDrain(t, a)
-		approvals, err := r.Approvals(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, approval := range approvals {
-			if approval.Status == "pending" {
-				if err = r.Decide(context.Background(), idAgent(t, s), approval.ID, approval.Hash, "approved"); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
+		approveOutcome(t, s, r)
 		mustDrain(t, a)
 		if scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='builtin__bash' AND status='succeeded'`) != prior+1 {
 			t.Fatal("approved test did not settle exactly once")
@@ -198,6 +253,22 @@ func outcomeRuntime(t *testing.T) (*Store, *Runs, agent.Actor, func(key, command
 			t.Fatal(err)
 		}
 		return "invocation:" + ref, taskRef
+	}
+}
+
+func approveOutcome(t *testing.T, s *Store, r *Runs) {
+	t.Helper()
+	ctx := context.Background()
+	approvals, err := r.Approvals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, approval := range approvals {
+		if approval.Status == "pending" {
+			if err = r.Decide(ctx, idAgent(t, s), approval.ID, approval.Hash, "approved"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

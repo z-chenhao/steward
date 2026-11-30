@@ -31,7 +31,7 @@ func experienceTestExit(raw string) (int, bool) {
 }
 
 type experienceOutcome struct {
-	task, root, resource             string
+	task, run, root, resource        string
 	epoch, currentEpoch, started, at int64
 	exit                             int
 }
@@ -43,7 +43,7 @@ func approvedExperienceOutcome(ctx context.Context, tx *sql.Tx, owner, ref strin
 	var v experienceOutcome
 	var raw string
 	var completed bool
-	err := tx.QueryRowContext(ctx, `SELECT r.task_id,root.run_id,
+	err := tx.QueryRowContext(ctx, `SELECT r.task_id,r.run_id,root.run_id,
  coalesce(json_extract(spec.value,'$.resource_hash'),''),r.task_epoch,t.task_epoch,r.started_at,i.result_ready_at,i.result_json,
  r.status='completed' AND root.status='completed'
  FROM tool_invocation i JOIN run r USING(run_id)
@@ -64,7 +64,7 @@ func approvedExperienceOutcome(ctx context.Context, tx *sql.Tx, owner, ref strin
  AND NOT EXISTS(SELECT 1 FROM run x JOIN tool_invocation u USING(run_id)
  WHERE x.task_id=r.task_id AND x.task_epoch=r.task_epoch AND u.status='unknown')`,
 		strings.TrimPrefix(ref, "invocation:"), owner, experienceTestCommand).
-		Scan(&v.task, &v.root, &v.resource, &v.epoch, &v.currentEpoch, &v.started, &v.at, &raw, &completed)
+		Scan(&v.task, &v.run, &v.root, &v.resource, &v.epoch, &v.currentEpoch, &v.started, &v.at, &raw, &completed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, agent.ErrConflict
 	}
@@ -159,28 +159,25 @@ func independentOutcomeAuthorizations(ctx context.Context, tx *sql.Tx, owner, me
 	return refs, rows.Err()
 }
 
-func checkIndependentOutcomeVerification(ctx context.Context, tx *sql.Tx, owner, candidate, ref, sources string, createdAt int64) error {
-	// Ordinary explicit proposals and correction candidates retain their
-	// existing verification contract.
-	var automatic bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM json_each(?) WHERE value LIKE 'invocation:%')`, sources).Scan(&automatic); err != nil || !automatic {
-		return err
-	}
+func checkIndependentOutcomeVerification(ctx context.Context, tx *sql.Tx, owner, candidate, hash, ref, sources string, createdAt int64) error {
 	proof, err := approvedExperienceOutcome(ctx, tx, owner, ref)
 	if err != nil {
 		return err
 	}
-	if proof.exit != 0 || proof.epoch != proof.currentEpoch || proof.started <= createdAt {
+	if proof.exit != 0 || proof.run != proof.root || proof.epoch != 1 || proof.epoch != proof.currentEpoch || proof.started <= createdAt {
 		return agent.ErrConflict
 	}
-	var reused bool
+	var allowed bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM experience_verification_task b WHERE b.task_id=? AND b.candidate_id=? AND b.method_hash=?
+ AND NOT EXISTS(SELECT 1 FROM task_instruction i WHERE i.task_id=b.task_id AND i.task_epoch=1)
+ ) AND NOT EXISTS(
  SELECT 1 FROM json_each(?) s JOIN tool_invocation i ON s.value='invocation:'||i.invocation_id
  JOIN run r USING(run_id) WHERE r.task_id=?
  UNION ALL
  SELECT 1 FROM skill_verification v JOIN run r USING(run_id) WHERE v.candidate_id=? AND r.task_id=?)`,
-		sources, proof.task, candidate, proof.task).Scan(&reused)
-	if err == nil && reused {
+		proof.task, candidate, hash, sources, proof.task, candidate, proof.task).Scan(&allowed)
+	if err == nil && !allowed {
 		return agent.ErrConflict
 	}
 	return err

@@ -56,7 +56,7 @@
 
 ### 已授权的测试结果
 
-`TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence` 经真实 Actor 的 Task、工具审批和结果回执提交学习授权。未授权结果、普通命令成功、重复回执和方法变更均达不到门槛。两个成功回执从相同方法的独立 Task 创建一个候选。触发回执与重复验证回执均不能推进审核，另外两次执行通过验证。退役后保持原记录，Forget 后旧证据不可学习或读取。
+`TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence` 经真实 Actor 的 Task、工具审批和结果回执提交学习授权。未授权结果、普通命令成功、重复回执和方法变更均达不到门槛。两个成功回执从相同方法的独立 Task 创建一个候选。触发回执、无关 Task 的后续获批测试、旧无绑定回执和重复验证回执都不能推进审核。验证 Task 在执行前由 Reviewer 创建，检查重试复用、Root 收到的确切方法、等待审批和两个独立回执。退役后保持原记录，Forget 后旧证据不可学习或读取。
 
 `TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 用真实 Task 追加触发新的 Root。交叉 Task、无失败和旧代次被拒绝。合格候选保留已审批的失败与恢复回执及授权消息。拒绝后重报仍保留拒绝状态。
 
