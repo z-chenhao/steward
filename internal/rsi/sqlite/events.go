@@ -36,7 +36,7 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 			return nil
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			return count, s.maintainCatalog(ctx, catalog)
+			break
 		}
 		if err != nil {
 			return count, err
@@ -93,5 +93,7 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 		}
 		count++
 	}
-	return count, s.maintainCatalog(ctx, catalog)
+	maintenance := s.maintainCatalog(ctx, catalog)
+	promotion := s.workPromotion(ctx, catalog)
+	return count, errors.Join(maintenance, promotion)
 }

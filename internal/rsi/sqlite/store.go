@@ -271,10 +271,20 @@ func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 			return err
 		}
 		n, _ := res.RowsAffected()
-		if n == 0 {
+		if n != 0 {
+			if err := audit(ctx, tx, "candidate.decided", id, e); err != nil {
+				return err
+			}
+		}
+		if p.Promotion == nil || !p.Promotion.Matches(c) {
 			return nil
 		}
-		return audit(ctx, tx, "candidate.decided", id, e)
+		if !e.Passed {
+			return clearPromotion(ctx, tx, c.ID)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO rsi_promotion(candidate_id,decision_id) VALUES(?,?)
+			ON CONFLICT(candidate_id) DO UPDATE SET decision_id=excluded.decision_id,next_attempt=0`, c.ID, id)
+		return err
 	})
 	return id, err
 }
@@ -373,6 +383,9 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 			return err
 		}
 		if a.PromotionPolicy != "" {
+			if err := clearPromotion(ctx, tx, candidate.ID); err != nil {
+				return err
+			}
 			detail := struct {
 				CandidateID string `json:"candidate_id"`
 				DecisionID  string `json:"decision_ref"`
@@ -399,7 +412,12 @@ func authorizePromotion(ctx context.Context, tx *sql.Tx, a rsi.Activation, c rsi
 	if rule == nil || !rule.Matches(c) || rule.ExpectedEpoch != *a.ExpectedEpoch || rule.ExpiresUnix <= time.Now().Unix() {
 		return rsi.ErrRevoked
 	}
-	return nil
+	var currentDecision string
+	err = tx.QueryRowContext(ctx, `SELECT decision_id FROM rsi_promotion WHERE candidate_id=?`, c.ID).Scan(&currentDecision)
+	if err == sql.ErrNoRows || err == nil && currentDecision != a.DecisionID {
+		return rsi.ErrVerification
+	}
+	return err
 }
 
 func (s *Store) ActivationReceipt(ctx context.Context, a rsi.Activation) (rsi.Receipt, error) {

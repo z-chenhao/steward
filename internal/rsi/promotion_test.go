@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -135,5 +136,84 @@ func TestPluginPromotionRequiresExactRuleAndLocalDecision(t *testing.T) {
 	status, err = f.host.Store.Status(ctx)
 	if err != nil || !status.Stopped || status.Revision != target.Revision || status.Epoch != receipt.Epoch+1 {
 		t.Fatalf("repeat overrode independent stop: %+v, %v", status, err)
+	}
+}
+
+func TestPluginWorkerPromotionKeepsProcessingAfterRejectedCandidate(t *testing.T) {
+	requireSandbox(t)
+	ctx := context.Background()
+	f := newFixture(t)
+	m := manifest()
+	m.Hooks, m.Tools = nil, nil
+	basePackage := install(t, f, m)
+	base := graph(t, f, basePackage, "-base")
+	initial := activate(t, f, base, "worker-base")
+	m.Version = "1.0.1"
+	targetPackage := install(t, f, m)
+	target := graph(t, f, targetPackage, "-new")
+	m.Version = "1.0.2"
+	m.Provides = append(m.Provides, rsiplugin.Service{
+		Contract: "steward.expanded/1", InputSchema: json.RawMessage(`{"type":"object"}`), OutputSchema: json.RawMessage(`{"type":"object"}`),
+	})
+	expanded := graph(t, f, install(t, f, m), "-expanded")
+	m.Version = "1.0.3"
+	m.Provides = m.Provides[:1]
+	retired := install(t, f, m)
+	if err := f.host.Store.Retire(ctx, retired.Digest); err != nil {
+		t.Fatal(err)
+	}
+	makeReady := func(id string, revision rsi.ResolvedGraph, tag string, contracts []string) {
+		t.Helper()
+		p := rsi.Policy{ID: id, AllowedContracts: contracts, Promotion: &rsi.PromotionRule{
+			CandidateID: id, Baseline: base.Revision, Target: revision.Revision,
+			ExpectedEpoch: initial.Epoch, ExpiresUnix: time.Now().Add(time.Hour).Unix(),
+		}}
+		for _, contract := range contracts {
+			p.Cases = append(p.Cases, rsi.Case{InstanceID: "test", Contract: contract, Input: json.RawMessage(`{"text":"test"}`), Expected: json.RawMessage(`{"text":"test` + tag + `"}`)})
+		}
+		if err := f.host.Store.PutPolicy(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.host.Propose(ctx, rsi.Candidate{ID: id, PolicyID: p.ID, Baseline: base.Revision, Target: revision.Revision, Goal: "verify worker policy"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.host.Verify(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeReady("a-expanded", expanded, "-expanded", []string{"steward.echo/1", "steward.expanded/1"})
+	makeReady("b-recheck", target, "-new", []string{"steward.echo/1"})
+	path := f.host.Catalog.Path(targetPackage.Digest)
+	if err := os.Rename(path, path+".unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.host.Verify(ctx, "b-recheck"); err == nil {
+		t.Fatal("verification completed without package bytes")
+	}
+	if err := os.Rename(path+".unavailable", path); err != nil {
+		t.Fatal(err)
+	}
+	work := func() {
+		t.Helper()
+		if _, err := f.store.Plugins().Work(ctx, f.host.Catalog); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work()
+	work()
+	status, err := f.host.Store.Status(ctx)
+	if err != nil || status != (rsi.Status{Revision: base.Revision, Epoch: initial.Epoch}) {
+		t.Fatalf("rejected or unavailable verification was promoted: %+v, %v", status, err)
+	}
+	if _, err := os.Stat(f.host.Catalog.Path(retired.Digest)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("promotion blocked package reclaim: %v", err)
+	}
+	makeReady("c-ready", target, "-new", []string{"steward.echo/1"})
+	makeReady("d-competing", target, "-new", []string{"steward.echo/1"})
+	work()
+	work()
+	status, err = f.host.Store.Status(ctx)
+	if err != nil || status != (rsi.Status{Revision: target.Revision, Epoch: initial.Epoch + 1}) {
+		t.Fatalf("worker did not advance one authorized candidate: %+v, %v", status, err)
 	}
 }

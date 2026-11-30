@@ -100,6 +100,7 @@ type Store interface {
 	Policy(context.Context, string) (Policy, error)
 	Propose(context.Context, Candidate) error
 	Candidate(context.Context, string) (Candidate, error)
+	BeginPromotionVerification(context.Context, string) error
 	Decide(context.Context, Evidence) (string, error)
 	Decision(context.Context, string) (Evidence, error)
 	Activate(context.Context, Activation) (Receipt, error)
@@ -255,6 +256,15 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	p, err := h.Store.Policy(ctx, c.PolicyID)
+	if err != nil {
+		return "", err
+	}
+	if p.Promotion != nil && p.Promotion.Matches(c) {
+		if err := h.Store.BeginPromotionVerification(ctx, id); err != nil {
+			return "", err
+		}
+	}
 	g, err := h.Store.Graph(ctx, c.Target)
 	if err != nil {
 		return "", err
@@ -266,10 +276,6 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 	resolved, err := h.Catalog.Resolve(g.Graph)
 	if err != nil || resolved.Revision != g.Revision {
 		return "", ErrInvalid
-	}
-	p, err := h.Store.Policy(ctx, c.PolicyID)
-	if err != nil {
-		return "", err
 	}
 	pd, err := rsiplugin.Digest("steward.rsi.policy/1", p)
 	if err != nil {

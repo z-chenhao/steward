@@ -215,13 +215,15 @@ flowchart LR
 
 #### 预授权晋级纯服务
 
-所有者或获授权的本地调用方可使用 `plugin promote CANDIDATE DECISION`。在目标根的独立政策中添加 `promotion`，填写 `candidate_id`、`baseline`、`target`、`expected_epoch` 和 UTC Unix 秒数 `expires_unix`。`plugin verify` 返回该候选在本根的裁定。试验报告供所有者审阅，导入它无法创建目标根裁定。
+在目标根的独立政策中添加 `promotion`，填写 `candidate_id`、`baseline`、`target`、`expected_epoch` 和 UTC Unix 秒数 `expires_unix`。`plugin verify` 返回该候选在本根的裁定。通过后，常规后台插件任务或 `plugin work` 会尝试晋级。所有者也可使用 `plugin promote CANDIDATE DECISION` 触发同一检查。试验报告供所有者审阅，导入它无法创建目标根裁定。
 
 自动选择要求基线和目标均为单实例纯服务。两个包使用同一插件 ID、实例、服务及配置和状态 schema，目标使用另一个封存版本。包不得声明工具、Hook、依赖、资源挂载或额外权限。Guardian 复查目标包及 Host 环境，晋级过程只读取已有证据与包，提交后由新 Run 按原入口选择。旧 Run 与引用保留原版本。
 
 SQLite 在激活事务中核对规则、时间、当前 epoch、隔离及已通过的确切裁定。选择、回执、`candidate.promoted` 与原激活审计共同提交。使用同一裁定重试返回原回执。停机或有额外选版发生后，过时规则无法改变当前选择。包的正常激活与回退走原控制面。
 
-规则由所有者设置。绑定、验收、停机与原子选版是 Guardian 职责。接口保持本机实验级。支持任意图或依据可修改的导出报告直接选版，会扩大权限或跳过本根验收。持续触发、生产灰度、长期观察与自动回退需另行确定真实消费者和恢复权限。
+开始重验时，Guardian 先撤回上一份可晋级裁定。最新用例通过并写入裁定后，才恢复晋级资格。失败或中断保留原审计。后台每轮先处理生命周期事件、到期和回收，再在两秒期限内尝试一条当前匹配的规则。一次尝试后留 30 秒重试间隔，其余规则可在后续轮次推进。多个规则竞争同一 epoch 时，原激活事务只允许一次选择变更。
+
+规则由所有者设置。绑定、验收、停机与原子选版是 Guardian 职责。接口保持本机实验级。支持任意图或依据可修改的导出报告直接选版，会扩大权限或跳过本根验收。失败或纠正触发新的候选、生产灰度、长期观察与自动回退需另行确定真实消费者和恢复权限。
 
 ## 操作入口
 
@@ -242,7 +244,7 @@ SQLite 在激活事务中核对规则、时间、当前 epoch、隔离及已通�
 | `plugin reclaim DIGEST` | 回收无图引用的已退役包字节，保留不可变身份 |
 | `plugin trial` | 从 stdin 接收本地预授权计划，返回试验报告。计划指定 `export_directory` 时，成功观察后导出原封存包与图 |
 | `plugin status`／`audit` | 组合／epoch／停机状态，或最近 200 条审计 |
-| `plugin calls RUN`／`work` | 最近 200 个调用状态／显式消费订阅待办 |
+| `plugin calls RUN`／`work` | 最近 200 个调用状态／消费订阅待办、运行回收、尝试通过验收的预授权晋级 |
 | `plugin stop`／`resume`／`quarantine REVISION` | 独立持久控制；隔离图不能重新激活 |
 | `plugin retry-call RUN INSTANCE KEY` | 所有者核对后允许未知纯计算重算，完成结果不能重做 |
 | `plugin retry-event EVENT` | 重开失败订阅；未知调用须先协调，完成或已撤销事件不能重做 |

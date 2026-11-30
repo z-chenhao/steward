@@ -253,7 +253,8 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte("version: 1\n"), 0600); err != nil {
+	t.Setenv("RSI_WORKER_FIXTURE_TOKEN", "local-worker-fixture-owner-token")
+	if err := os.WriteFile(config, []byte("version: 1\nweb:\n  listen: 127.0.0.1:0\n  token_ref: env:RSI_WORKER_FIXTURE_TOKEN\nnats:\n  url: nats://127.0.0.1:1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	assertSelection := func(want rsi.Status) {
@@ -330,14 +331,53 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 		t.Fatal("owner verification did not return a decision")
 	}
 	assertSelection(initial)
-	var receipt, retry rsi.Receipt
-	cli(nil, &receipt, "promote", candidate.ID, decision.ID)
-	cli(nil, &retry, "promote", candidate.ID, decision.ID)
-	if receipt != retry || receipt.Previous != initial.Revision || receipt.Current != prepared.Revision {
-		t.Fatalf("promotion receipt %+v, retry %+v", receipt, retry)
-	}
 	selected := rsi.Status{Revision: plan.TargetRevision, Epoch: initial.Epoch + 1}
+	workerCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	worker := exec.CommandContext(workerCtx, bin, "-config", config, "-test-bridge", "main", "-test-events", "web", "serve")
+	var workerLog bytes.Buffer
+	worker.Stdout, worker.Stderr = &workerLog, &workerLog
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = worker.Process.Signal(os.Interrupt)
+		if err := worker.Wait(); err != nil {
+			t.Logf("background worker stopped: %v\n%s", err, workerLog.String())
+		}
+	}()
+	for {
+		var got rsi.Status
+		cli(nil, &got, "status")
+		if got == selected {
+			break
+		}
+		if got != initial || workerCtx.Err() != nil {
+			t.Fatalf("background worker selection %+v, want %+v", got, selected)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cli(nil, nil, "work")
 	assertSelection(selected)
+	var audit []rsi.Audit
+	cli(nil, &audit, "audit")
+	promoted := 0
+	for _, event := range audit {
+		if event.Kind != "candidate.promoted" {
+			continue
+		}
+		var detail struct {
+			Candidate string `json:"candidate_id"`
+			Decision  string `json:"decision_ref"`
+		}
+		if err := json.Unmarshal(event.Detail, &detail); err != nil || detail.Candidate != candidate.ID || detail.Decision != decision.ID {
+			t.Fatalf("worker accepted the wrong proof: %+v, %v", detail, err)
+		}
+		promoted++
+	}
+	if promoted != 1 {
+		t.Fatalf("expected one worker promotion, got %d", promoted)
+	}
 	t.Logf("package %s, target decision %s, target selection before promotion %+v, after %+v", pkg.Digest, decision.ID, initial, selected)
 }
 
