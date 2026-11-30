@@ -27,6 +27,7 @@ BRIDGE = 'github.com/z-chenhao/assistant/internal/llm/bridge'
 RECORDER = 'github.com/z-chenhao/assistant/internal/observability/sqlite'
 SQLITE = 'github.com/z-chenhao/assistant/internal/agent/sqlite'
 APP = 'github.com/z-chenhao/assistant/internal/app'
+RSI = 'github.com/z-chenhao/assistant/internal/rsi'
 APP_PATTERN = '^Test(ConnectedApps|Apps)'
 APPS_SQLITE_PATTERN = r'^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)'
 GITHUB_SQLITE_PATTERN = r'^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$'
@@ -36,7 +37,7 @@ CAPABILITIES_SQLITE_PATTERN = 'Test(MainQueuesSecondRequest|SerialMain|Recall.*|
 SQLITE_PATTERNS = {'apps-sqlite': APPS_SQLITE_PATTERN, 'github-sqlite': GITHUB_SQLITE_PATTERN,
                    'mcp-sqlite': MCP_SQLITE_PATTERN, 'artifact-sqlite': ARTIFACT_SQLITE_PATTERN,
                    'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN}
-APP_BATCH_SIZE = 12
+PACKAGE_BATCH_SIZE = 12
 RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
 TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
@@ -74,12 +75,14 @@ def groups(packages, part=None):
     isolated = [('bridge', [BRIDGE]), ('recorder', [RECORDER])]
     if part != 'other-packages' and APP in packages:
         isolated.append(('app', [APP]))
+    if RSI in packages:
+        isolated.append(('rsi', [RSI]))
     if part in ('packages', 'other-packages'):
-        others = [p for p in packages if p not in (BRIDGE, RECORDER, SQLITE, APP)]
+        others = [p for p in packages if p not in (BRIDGE, RECORDER, SQLITE, APP, RSI)]
         return isolated + ([('other-packages', others)] if others else [])
     if part is not None:
         raise ValueError('unknown race part')
-    return isolated + [('remainder', [p for p in packages if p not in (BRIDGE, RECORDER, APP)])]
+    return isolated + [('remainder', [p for p in packages if p not in (BRIDGE, RECORDER, APP, RSI)])]
 
 
 def cpu_budget():
@@ -287,28 +290,29 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
 
 
 
-def run_app(selected, folder, stopped, pattern='.'):
+def run_batched_package(package, folder, stopped, pattern='.'):
     started = time.monotonic()
-    discovery = RACE + ['-list', pattern, APP]
-    listing, metrics = folder / 'app-list.log', {}
+    name = package.rsplit('/', 1)[-1]
+    discovery = RACE + ['-list', pattern, package]
+    listing, metrics = folder / (name + '-list.log'), {}
     code = run_command(discovery, os.environ.copy(), listing, stopped, metrics)
-    row = dict(name='app', packages=selected, discovery=discovery, discovery_metrics=metrics)
+    row = dict(name=name, packages=[package], discovery=discovery, discovery_metrics=metrics)
     if code:
         show_failure(listing, code)
         return dict(row, returncode=code, wall_seconds=time.monotonic() - started)
-    names = test_names(listing.read_text(), APP)
-    batches = [names[start:start + APP_BATCH_SIZE] for start in range(0, len(names), APP_BATCH_SIZE)]
-    jobs = [(f'app-{i + 1}', RACE + ['-p=1', '-json', '-run', '^(' + '|'.join(batch) + ')$', APP], batch, 1)
+    names = test_names(listing.read_text(), package)
+    batches = [names[start:start + PACKAGE_BATCH_SIZE] for start in range(0, len(names), PACKAGE_BATCH_SIZE)]
+    jobs = [(f'{name}-{i + 1}', RACE + ['-p=1', '-json', '-run', '^(' + '|'.join(batch) + ')$', package], batch, 1)
             for i, batch in enumerate(batches)]
     budget = min(2, cpu_budget())
-    drive = partial(drive_batch, folder=folder, stopped=stopped, package=APP)
+    drive = partial(drive_batch, folder=folder, stopped=stopped, package=package)
     with ThreadPoolExecutor(max_workers=budget) as pool:
         workers = list(pool.map(drive, jobs))
     observed = Counter(name for worker in workers for name in worker.get('tests', {}))
     drained = metrics.get('owned_group_drained') is True and all(
         worker.get('owned_group_drained') is True for worker in workers)
     costs = [metrics.get('cpu_seconds'), *[w.get('cpu_seconds') for w in workers]]
-    return dict(row, expected_tests=names, maximum_batch_roots=APP_BATCH_SIZE, cpu_budget=budget, workers=workers,
+    return dict(row, expected_tests=names, maximum_batch_roots=PACKAGE_BATCH_SIZE, cpu_budget=budget, workers=workers,
                 selection_complete=observed == Counter(names), owned_group_drained=drained,
                 returncode=0 if drained and observed == Counter(names) and all(w['returncode'] == 0 for w in workers) else 1,
                 cpu_seconds=sum(costs) if all(c is not None for c in costs) else None,
@@ -330,7 +334,7 @@ def main(part=None, shard=None):
     folder.mkdir(parents=True, exist_ok=True)
     for name in ('bridge', 'recorder', 'remainder', 'other-packages'):
         (folder / (name + '.log')).unlink(missing_ok=True)
-    for pattern in ('sqlite-*.log', 'app-*.log'):
+    for pattern in ('sqlite-*.log', 'app-*.log', 'rsi-*.log'):
         for path in folder.glob(pattern):
             path.unlink()
     (folder / 'inventory.json').unlink(missing_ok=True)
@@ -355,8 +359,8 @@ def main(part=None, shard=None):
                 else:
                     row = run_remainder(selected, folder, stopped, memory=part == 'memory',
                                         pattern=SQLITE_PATTERNS.get(part))
-            elif name == 'app':
-                row = run_app(selected, folder, stopped, APP_PATTERN if part == 'apps' else '.')
+            elif name in ('app', 'rsi'):
+                row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.')
             else:
                 command, metrics = RACE + (['-p=1'] if name == 'other-packages' else []) + selected, {}
                 env = dict(os.environ, GOMAXPROCS='1') if name == 'other-packages' else os.environ.copy()

@@ -58,7 +58,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
 
     def test_deadline_packages_are_isolated_without_losing_or_repeating_inventory(self):
         extra = 'github.com/z-chenhao/assistant/new/pkg'
-        packages = [race.SQLITE, extra, race.RECORDER, race.BRIDGE, race.APP]
+        packages = [race.SQLITE, extra, race.RECORDER, race.BRIDGE, race.APP, race.RSI]
         for ordered in (packages, list(reversed(packages))):
             complete = race.groups(ordered)
             self.assertEqual(complete[:2], [('bridge', [race.BRIDGE]), ('recorder', [race.RECORDER])])
@@ -67,6 +67,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             partial = [group for part in parts for group in race.groups(ordered, part)]
             self.assertEqual(Counter(p for _, group in partial for p in group), Counter(packages))
             self.assertEqual(race.groups(ordered, 'app'), [('app', [race.APP])])
+            self.assertIn(('rsi', [race.RSI]), race.groups(ordered, 'other-packages'))
             for name, group in complete[2:]:
                 self.assertFalse({race.BRIDGE, race.RECORDER} & set(group))
         for missing in (race.BRIDGE, race.RECORDER, race.SQLITE):
@@ -401,7 +402,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
                         output.write_text('\n'.join(map(json.dumps, rows)))
                     return 0
                 with patch.object(race, 'run_command', side_effect=execute), patch.object(race, 'cpu_budget', return_value=4):
-                    result = race.run_app([race.APP], Path(directory), threading.Event(), race.APP_PATTERN)
+                    result = race.run_batched_package(race.APP, Path(directory), threading.Event(), race.APP_PATTERN)
                 self.assertEqual(result['returncode'] == 0, fault is None)
                 self.assertEqual(result['expected_tests'], names)
                 self.assertEqual(len(result['workers']), 3)
