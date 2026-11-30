@@ -47,6 +47,7 @@ def plan(kind):
             'capabilities-race',
             'web-plugins',
             'web-access-race',
+            'mcp-race',
             'mcp-plugins',
             'github-plugins',
             'connected-apps-plugins',
@@ -82,10 +83,11 @@ def command(lane):
         return 'make test-web-access-core'
     if lane == 'web-plugins':
         return 'make build test-web-access-extract\npython3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins'
-    if lane == 'mcp-plugins':
+    if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
-                'python3 tests/system/race.py --part mcp-sqlite\n'
-                'make build\npython3 tests/system/runner.py --gate mcp-plugins --binary bin/steward --evidence evidence/e2e-mcp-plugins')
+                'python3 tests/system/race.py --part mcp-sqlite')
+    if lane == 'mcp-plugins':
+        return 'make build\npython3 tests/system/runner.py --gate mcp-plugins --binary bin/steward --evidence evidence/e2e-mcp-plugins'
     if lane == 'connected-apps-plugins':
         return 'make build\npython3 tests/system/runner.py --gate connected-apps-plugins --binary bin/steward --evidence evidence/e2e-connected-apps-plugins'
     if lane == 'tool-discovery-plugins':

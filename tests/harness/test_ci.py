@@ -608,8 +608,11 @@ class CIChecksTests(unittest.TestCase):
     def test_default_mcp_business_gate_is_a_required_system_lane(self):
         lanes = {lane['lane']: lane for lane in ci.plan('system')['include']}
         self.assertIn('mcp-plugins', lanes)
+        self.assertIn('mcp-race', lanes)
         command = ci.command('mcp-plugins')
-        packages, batches, build, system = command.splitlines()
+        build, system = command.splitlines()
+        race_command = ci.command('mcp-race')
+        packages, batches = race_command.splitlines()
         pattern = '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)'
         self.assertEqual(shlex.split(packages), ['go', 'test', '-race', '-p', '1', '-timeout=15m',
             './internal/tool/mcp/...', './internal/plugin/mcpbridge/...', '-run', pattern, '-count=1'])
@@ -629,6 +632,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(REGISTRY['mcp-plugins'], 'verify_mcp_plugins.py')
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
+        self.assertNotIn('|| true', race_command)
+        self.assertNotIn('continue-on-error', race_command)
 
     def test_default_connected_apps_business_and_namespaces_are_required(self):
         from runner import REGISTRY

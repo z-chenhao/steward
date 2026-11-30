@@ -214,7 +214,7 @@ delay on the critical path, described by the private [CI partition](../../tests/
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
   SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
-  `mcp-plugins`; `github-plugins`; `computer-plugins`; `connected-apps-plugins`;
+  `mcp-plugins` / `mcp-race`; `github-plugins`; `computer-plugins`; `connected-apps-plugins`;
   `tool-discovery-plugins`; `coding-development`). Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
