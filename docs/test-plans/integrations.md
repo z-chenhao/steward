@@ -123,6 +123,8 @@ MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默
 
 ### GitHub 托管方法验收
 
+真实服务验收使用一次性数据目录和一个已知公开 PR。用已授权凭据读取并保存观察，再让同一配置引用无效凭据，确认 `CREDENTIAL_REJECTED` 保留原成功时间和已接纳观察。恢复原引用后，重新扫描不得产生重复观察。用真实任务配置页依次开始观察、启用自动接续并停止，核对原规则代次已经撤销，既有观察没有转成新任务。该过程不修改 GitHub PR 或账号授权。
+
 原生读取的固定27组输出与 HTTP 次序由迁移前独立捕获，包含资格过滤、Unicode／完整正文版本身份、分页、错误及异常响应；`TestGitHubPluginActualWholeScanMatchesOriginal27Oracles` 用实际隔离包、原 SecretStore／HTTP driver／SQLite 接纳对照，而非把候选输出当期望。原生27组和预览6组兼容解释器仍保持固定对照，临时捕获代码不进入产品源码。
 
 `TestGitHubPluginActualNativeInflightUpgradeRollbackDisableAndCold` 在真实 HTTP 等待期间先启用、再换版，验证旧票据、原来源键／正文、独立展示及配方、回退、停用前置拒绝和冷启动首个依赖调用，恢复不补 select／update。`TestGitHubPluginAcceptedRecipeMainScopeAndSourceGuardian` 经实际观察→原 Main→同 Task append，验证来源图与新 Main 图不同仍用旧配方、已排队输入不改写、停用保留接纳因果、来源图隔离优先及至多一次追加。`TestGitHubPluginLateForgetCannotAcceptSourceOrRecipe` 在实际纯方法返回后执行原 Forget，拒绝接受来源或配方。

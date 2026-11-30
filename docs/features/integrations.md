@@ -191,7 +191,7 @@ Web Access 1.0.3 对可接纳的长 Exa 响应保留符合当前查询范围的�
 
 **归属**：按[统一术语](#术语与登记边界)，Web Access 是随程序分发、独立版本化的托管业务插件，组织搜索、读取、问答和证据工具。Exa／SearXNG／Tavily 是外部服务连接器，各自的协议适配器实现服务调用。Tavily Search 和 Extract 使用不同的工具与回执。实例／凭据绑定与当前模型连接由平台提供。原生搜索属于模型适配能力，本地解析属于内容处理能力；研究配方当前为代码组合，尚未提供独立可安装 Skill。本功能已迁入 F-070 的独立插件生命周期；HTML／PDF 方法由同属 F-069 的 Web Extract 组件独立换版。
 
-**执行能力与历史兼容**：`builtin__web_search` 支持单查询或最多八个查询、显式 provider、域名条件、时间偏好、来源正文及摘要工作流。`builtin__fetch_content` 支持最多八个公开 HTTP(S) URL 的 readable／raw／answer 模式：本地提取 HTML Markdown、文本、PDF 和图片；问答使用当前冻结模型，并保存原始提取证据。`builtin__get_search_content` 从返回的 `responseId` 续读或 exact／case-insensitive／fuzzy 查找；分页和片段坐标是 UTF-8 字节偏移，不拆分字符，fuzzy 按顺序匹配忽略空白的词组。`builtin__source_check` 收集来源、原文片段及哈希供人工判断；有来源为 `unclear`，无证据为 `missing-evidence`，不声称自动裁定支持或反驳。保留的 `builtin__web_fetch` 提供原有公开 HTML／文本读取。
+**执行能力与历史兼容**：新 Run 使用 `builtin__web_search` 查询公开来源，使用 `builtin__web_fetch` 读取公开 HTML／文本，并用 `artifact_manage` 续读保存的证据。搜索可选 provider、域名条件与时间偏好。历史冻结 Run 可继续调用 `builtin__fetch_content` 读取 HTML、文本、PDF 和图片，调用 `builtin__get_search_content` 查找原证据，以及调用 `builtin__source_check` 收集待人工核对的来源。这三个历史入口不出现在新 Run 的发现和执行列表中。
 
 **选路与配置**：默认按已配置 SearXNG → 当前账户原生搜索 → 显式启用的 Exa → 已配置 Tavily 顺序尝试。零命中成功即停止；认证拒绝、预算阻断、无效响应和取消不换源。临时不可用、限流和明确不支持可进入下一来源。显式 provider 不换源，也不能绕过冻结的 `source_order` 目的地限制；不并发广播或自动部署／选择公共实例。
 
