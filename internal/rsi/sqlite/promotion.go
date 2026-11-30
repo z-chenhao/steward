@@ -20,17 +20,17 @@ func clearPromotion(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-func (s *Store) workPromotion(ctx context.Context, catalog rsi.Catalog) error {
-	work, cancel := context.WithTimeout(ctx, 2*time.Second)
+func (s *Store) workPromotion(ctx context.Context, host rsi.Host) error {
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err := s.attemptPromotion(work, catalog)
+	err := s.attemptPromotion(work, host)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return nil
 	}
 	return err
 }
 
-func (s *Store) attemptPromotion(ctx context.Context, catalog rsi.Catalog) error {
+func (s *Store) attemptPromotion(ctx context.Context, host rsi.Host) error {
 	now := time.Now()
 	var id, decision string
 	err := s.DB.QueryRowContext(ctx, `
@@ -66,7 +66,7 @@ func (s *Store) attemptPromotion(ctx context.Context, catalog rsi.Catalog) error
 	if err != nil || !claimed {
 		return err
 	}
-	_, err = (rsi.Host{Catalog: catalog, Store: s}).Promote(ctx, id, decision)
+	_, err = host.Promote(ctx, id, decision)
 	if errors.Is(err, rsi.ErrRevoked) || errors.Is(err, rsi.ErrConflict) || errors.Is(err, rsi.ErrNotFound) ||
 		errors.Is(err, rsi.ErrInvalid) || errors.Is(err, rsi.ErrVerification) {
 		return nil

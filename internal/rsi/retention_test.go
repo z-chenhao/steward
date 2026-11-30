@@ -50,7 +50,7 @@ func TestPluginRetentionExpiresUnusedCandidateAndReclaimsOnlyUnreferencedRetired
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, err := f.store.Plugins().Work(ctx, f.host.Catalog); err != nil {
+		if _, err := f.store.Plugins().Work(ctx, f.host); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(f.host.Catalog.Path(next.Digest)); errors.Is(err, os.ErrNotExist) {
@@ -61,7 +61,7 @@ func TestPluginRetentionExpiresUnusedCandidateAndReclaimsOnlyUnreferencedRetired
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if _, err := f.store.Plugins().Work(ctx, f.host.Catalog); err != nil {
+	if _, err := f.store.Plugins().Work(ctx, f.host); err != nil {
 		t.Fatal(err)
 	}
 	for _, g := range []rsi.ResolvedGraph{candidate, untouched} {

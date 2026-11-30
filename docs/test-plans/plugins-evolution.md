@@ -47,6 +47,7 @@
 | 所有者导出并晋级试验候选 | 普通试验清理临时根。错误包、越权图、验证失败及观察偏离、未知或不可用均无导出。使用实际 CLI 核对导出字节与图摘要，在目标根安装并准备。目标根拒绝试验裁定，本根重验通过后由运行时后台任务晋级，重复轮次只留一条晋级审计 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure`、`TestPluginTrialExportSupportsOwnerPromotion` |
 | 预授权边界 | 拒绝未授权、其他候选或目标、不同 epoch、已过期、失败裁定与扩展服务。审计写入失败则选择与 epoch 均保持原值。真实旧 Run 与新 Run 调用各自版本，重试保留原回执和人工停机 | `TestPluginPromotionRequiresExactRuleAndLocalDecision` |
 | 自动晋级调度 | 重验不可用时原裁定不再参与晋级。拒绝扩大服务范围的候选后，退役包照常回收。两个符合规则的候选竞争同一 epoch 时只提交一个 | `TestPluginWorkerPromotionKeepsProcessingAfterRejectedCandidate` |
+| 组合图围栏 | 真实后台任务升级有不变 Hook 的组合图。即使用例已通过，第二个绑定变化、纯服务的直接入边或出边也拒绝切换 | `TestPluginTrialExportSupportsOwnerPromotion`、`TestPluginWorkerPromotionRejectsSecondBindingAndDirectDependencies` |
 | 验证环境绑定 | 不同 Host 内容的证据不可用于激活，失败不改变活动组合 | `TestActivationRejectsEvidenceFromDifferentHost` |
 | 历史数据库升级 | 历史 schema 夹具可升级；既有 Run 绑定内置组合；既有审批／回放测试继续通过 | Agent SQLite 迁移与现有回归 |
 

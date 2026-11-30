@@ -273,13 +273,26 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	source := trialSource(t, baseline)
 	var installed rsi.Package
 	cli(nil, &installed, "install", source.Directory)
+	companion := manifest()
+	companion.PluginID, companion.Tools = "steward.companion-fixture", nil
+	companion.Provides[0].Contract = "steward.companion/1"
+	companionSource := trialSource(t, companion)
+	cli(nil, &installed, "install", companionSource.Directory)
+	companionBinding := rsiplugin.Binding{InstanceID: "companion", PackageDigest: installed.Digest, Config: json.RawMessage(`{"tag":"-unchanged"}`), StateNamespace: "companion", StateVersion: 1}
+	companionCase := rsi.Case{InstanceID: "companion", Contract: "steward.companion/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-unchanged"}`)}
+	companionHook := rsi.Case{
+		InstanceID: "companion", Hook: &rsiplugin.HookInput{Stage: rsiplugin.BeforeModelRequest},
+		Expected: json.RawMessage(`{"additional_context":[{"kind":"plugin_context","text":"note:-unchanged"}]}`),
+	}
 	var baseGraph rsi.ResolvedGraph
 	cli(rsiplugin.Graph{Protocol: rsiplugin.Protocol, Bindings: []rsiplugin.Binding{{
-		InstanceID: "test", PackageDigest: installed.Digest, Config: json.RawMessage(`{"tag":"-owner-base"}`), StateNamespace: "test", StateVersion: 1,
-	}}}, &baseGraph, "prepare")
-	basePolicy := rsi.Policy{ID: "target-baseline-policy", AllowedContracts: []string{"steward.echo/1"}, Cases: []rsi.Case{{
+		InstanceID: "test", PackageDigest: source.Digest, Config: json.RawMessage(`{"tag":"-owner-base"}`), StateNamespace: "test", StateVersion: 1,
+	}, companionBinding}}, &baseGraph, "prepare")
+	contracts := []string{"steward.echo/1", "steward.companion/1"}
+	hooks := []rsiplugin.Stage{rsiplugin.BeforeModelRequest}
+	basePolicy := rsi.Policy{ID: "target-baseline-policy", AllowedContracts: contracts, AllowedHooks: hooks, Cases: []rsi.Case{{
 		InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-owner-base"}`),
-	}}}
+	}, companionCase, companionHook}}
 	cli(basePolicy, nil, "policy")
 	cli(rsi.Candidate{ID: "target-baseline", Target: baseGraph.Revision, PolicyID: basePolicy.ID, Goal: "Install target baseline"}, nil, "propose")
 	var decision struct {
@@ -301,10 +314,13 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	if prepared.Revision != plan.TargetRevision {
 		t.Fatalf("prepared revision %s, want %s", prepared.Revision, plan.TargetRevision)
 	}
+	newGraph := prepared.Graph
+	newGraph.Bindings = append(newGraph.Bindings, companionBinding)
+	cli(newGraph, &prepared, "prepare")
 	assertSelection(initial)
-	ownerPolicy := rsi.Policy{ID: "owner-promotion-policy", AllowedContracts: []string{"steward.echo/1"}, Cases: []rsi.Case{{
+	ownerPolicy := rsi.Policy{ID: "owner-promotion-policy", AllowedContracts: contracts, AllowedHooks: hooks, Cases: []rsi.Case{{
 		InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-candidate-generated"}`),
-	}}, Promotion: &rsi.PromotionRule{
+	}, companionCase, companionHook}, Promotion: &rsi.PromotionRule{
 		CandidateID: "owner-promotion", Baseline: initial.Revision, Target: prepared.Revision,
 		ExpectedEpoch: initial.Epoch, ExpiresUnix: time.Now().Add(time.Hour).Unix(),
 	}}
@@ -331,7 +347,7 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 		t.Fatal("owner verification did not return a decision")
 	}
 	assertSelection(initial)
-	selected := rsi.Status{Revision: plan.TargetRevision, Epoch: initial.Epoch + 1}
+	selected := rsi.Status{Revision: prepared.Revision, Epoch: initial.Epoch + 1}
 	workerCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	worker := exec.CommandContext(workerCtx, bin, "-config", config, "-test-bridge", "main", "-test-events", "web", "serve")

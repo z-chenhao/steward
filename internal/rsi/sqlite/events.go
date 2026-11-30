@@ -13,7 +13,7 @@ import (
 
 // Work consumes committed lifecycle events with a separate durable lease. It
 // never borrows a released Run claim or executes a second agent loop.
-func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
+func (s *Store) Work(ctx context.Context, host rsi.Host) (int, error) {
 	count := 0
 	for count < 100 {
 		var id, run string
@@ -63,7 +63,7 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 			hookErr = rsiplugin.Decode([]byte(payload.String), &input)
 		}
 		if hookErr == nil {
-			_, hookErr = (rsi.Host{Catalog: catalog, Store: &consumer}).Hook(ctx, input)
+			_, hookErr = (rsi.Host{Catalog: host.Catalog, Store: &consumer}).Hook(ctx, input)
 		}
 		status, code := "completed", ""
 		if hookErr != nil {
@@ -93,7 +93,8 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 		}
 		count++
 	}
-	maintenance := s.maintainCatalog(ctx, catalog)
-	promotion := s.workPromotion(ctx, catalog)
+	maintenance := s.maintainCatalog(ctx, host.Catalog)
+	host.Store = s
+	promotion := s.workPromotion(ctx, host)
 	return count, errors.Join(maintenance, promotion)
 }

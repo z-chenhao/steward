@@ -167,7 +167,7 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 	}
 	defer cold.Close()
 	for i := 0; i < 2; i++ {
-		if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+		if _, err := cold.Plugins().Work(ctx, f.host); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -238,7 +238,7 @@ func TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick(t *testi
 	if reinstalled.Digest != original.Digest {
 		t.Fatalf("reinstall changed the original digest: %s", reinstalled.Digest)
 	}
-	if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+	if _, err := cold.Plugins().Work(ctx, f.host); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(trash); !errors.Is(err, os.ErrNotExist) {
@@ -247,7 +247,7 @@ func TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick(t *testi
 	graph(t, f, reinstalled, "-reinstalled")
 
 	install(t, f, m)
-	if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+	if _, err := cold.Plugins().Work(ctx, f.host); err != nil {
 		t.Fatal(err)
 	}
 	history, err := f.host.Store.Audit(ctx)

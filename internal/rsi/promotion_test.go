@@ -195,7 +195,7 @@ func TestPluginWorkerPromotionKeepsProcessingAfterRejectedCandidate(t *testing.T
 	}
 	work := func() {
 		t.Helper()
-		if _, err := f.store.Plugins().Work(ctx, f.host.Catalog); err != nil {
+		if _, err := f.store.Plugins().Work(ctx, f.host); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -215,5 +215,87 @@ func TestPluginWorkerPromotionKeepsProcessingAfterRejectedCandidate(t *testing.T
 	status, err = f.host.Store.Status(ctx)
 	if err != nil || status != (rsi.Status{Revision: target.Revision, Epoch: initial.Epoch + 1}) {
 		t.Fatalf("worker did not advance one authorized candidate: %+v, %v", status, err)
+	}
+}
+
+func TestPluginWorkerPromotionRejectsSecondBindingAndDirectDependencies(t *testing.T) {
+	requireSandbox(t)
+	for _, change := range []string{"second-binding", "incoming-dependency", "outgoing-dependency"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := context.Background()
+			f := newFixture(t)
+			service := manifest()
+			service.Hooks, service.Tools = nil, nil
+			companion := manifest()
+			companion.PluginID, companion.Hooks, companion.Tools = "steward.companion", nil, nil
+			companion.Provides[0].Contract = "steward.companion/1"
+			bindings := []rsiplugin.Binding{
+				{InstanceID: "test", StateNamespace: "test", StateVersion: 1, Config: json.RawMessage(`{"tag":"-base"}`)},
+				{InstanceID: "companion", StateNamespace: "companion", StateVersion: 1, Config: json.RawMessage(`{"tag":"-unchanged"}`)},
+			}
+			switch change {
+			case "incoming-dependency":
+				companion.Requires = []rsiplugin.Requirement{{Binding: "upstream", Contract: "steward.echo/1"}}
+				bindings[1].Dependencies = []rsiplugin.Dependency{{Binding: "upstream", InstanceID: "test", Contract: "steward.echo/1"}}
+			case "outgoing-dependency":
+				service.Requires = []rsiplugin.Requirement{{Binding: "upstream", Contract: "steward.companion/1"}}
+				bindings[0].Dependencies = []rsiplugin.Dependency{{Binding: "upstream", InstanceID: "companion", Contract: "steward.companion/1"}}
+			}
+			bindings[0].PackageDigest = install(t, f, service).Digest
+			bindings[1].PackageDigest = install(t, f, companion).Digest
+			prepare := func() rsi.ResolvedGraph {
+				t.Helper()
+				graph, err := f.host.Prepare(ctx, rsiplugin.Graph{Protocol: rsiplugin.Protocol, Bindings: bindings})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return graph
+			}
+			verify := func(id, previous string, epoch int64, revision rsi.ResolvedGraph, tag, companionTag string) string {
+				t.Helper()
+				p := rsi.Policy{ID: id, AllowedContracts: []string{"steward.echo/1", "steward.companion/1"}, Cases: []rsi.Case{
+					{InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner` + tag + `"}`)},
+					{InstanceID: "companion", Contract: "steward.companion/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner` + companionTag + `"}`)},
+				}}
+				if epoch > 0 {
+					p.Promotion = &rsi.PromotionRule{CandidateID: id, Baseline: previous, Target: revision.Revision, ExpectedEpoch: epoch, ExpiresUnix: time.Now().Add(time.Hour).Unix()}
+				}
+				if err := f.host.Store.PutPolicy(ctx, p); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.host.Propose(ctx, rsi.Candidate{ID: id, PolicyID: p.ID, Baseline: previous, Target: revision.Revision, Goal: "verify composed graph"}); err != nil {
+					t.Fatal(err)
+				}
+				decision, err := f.host.Verify(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return decision
+			}
+			base := prepare()
+			baselineProof := verify("baseline", "", 0, base, "-base", "-unchanged")
+			receipt, err := f.host.Activate(ctx, rsi.Activation{OperationID: "baseline", Target: base.Revision, DecisionID: baselineProof})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service.Version = "1.0.1"
+			bindings[0].PackageDigest, bindings[0].Config = install(t, f, service).Digest, json.RawMessage(`{"tag":"-upgrade"}`)
+			companionTag := "-unchanged"
+			if change == "second-binding" {
+				companionTag = "-changed"
+				bindings[1].Config = json.RawMessage(`{"tag":"-changed"}`)
+			}
+			decision := verify("candidate", base.Revision, receipt.Epoch, prepare(), "-upgrade", companionTag)
+			if _, err := f.store.Plugins().Work(ctx, f.host); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.host.Promote(ctx, "candidate", decision); !errors.Is(err, rsi.ErrRevoked) {
+				t.Fatalf("promotion error %v, want %v", err, rsi.ErrRevoked)
+			}
+			got, err := f.host.Store.Status(ctx)
+			if err != nil || got != (rsi.Status{Revision: base.Revision, Epoch: receipt.Epoch}) {
+				t.Fatalf("worker changed a protected composition: %+v, %v", got, err)
+			}
+		})
 	}
 }

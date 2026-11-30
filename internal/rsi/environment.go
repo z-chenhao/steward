@@ -49,6 +49,9 @@ func (h Host) environment(ctx context.Context, g ResolvedGraph) (Environment, er
 		return env, err
 	}
 	for _, b := range g.Graph.Bindings {
+		if err := ctx.Err(); err != nil {
+			return env, err
+		}
 		p, err := h.Catalog.Load(b.PackageDigest)
 		if err != nil {
 			return env, err

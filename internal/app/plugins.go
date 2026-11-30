@@ -26,7 +26,7 @@ func (a *App) Plugins() rsi.Host {
 }
 
 func (a *App) WorkPlugins(ctx context.Context) (int, error) {
-	return a.store.Plugins().Work(ctx, a.Plugins().Catalog)
+	return a.store.Plugins().Work(ctx, a.Plugins())
 }
 
 func (a *App) PluginCalls(ctx context.Context, run string) ([]rsi.CallStatus, error) {

@@ -52,14 +52,42 @@ func (h Host) checkPromotionScope(ctx context.Context, baseline string, target R
 	if err != nil {
 		return err
 	}
-	if len(base.Graph.Bindings) != 1 || len(target.Graph.Bindings) != 1 {
+	if base.Graph.Protocol != target.Graph.Protocol || len(base.Graph.Bindings) != len(target.Graph.Bindings) {
 		return ErrRevoked
 	}
-	old, next := base.Graph.Bindings[0], target.Graph.Bindings[0]
-	if old.InstanceID != next.InstanceID || old.StateNamespace != next.StateNamespace ||
+	var old, next rsiplugin.Binding
+	// Prepare freezes bindings in instance-ID order.
+	for i, baseBinding := range base.Graph.Bindings {
+		targetBinding := target.Graph.Bindings[i]
+		if baseBinding.InstanceID != targetBinding.InstanceID {
+			return ErrRevoked
+		}
+		before, err := rsiplugin.Digest("steward.rsi.promotion-binding/1", baseBinding)
+		if err != nil {
+			return err
+		}
+		after, err := rsiplugin.Digest("steward.rsi.promotion-binding/1", targetBinding)
+		if err != nil {
+			return err
+		}
+		if before != after {
+			if old.InstanceID != "" {
+				return ErrRevoked
+			}
+			old, next = baseBinding, targetBinding
+		}
+	}
+	if old.InstanceID == "" || old.StateNamespace != next.StateNamespace ||
 		old.StateVersion != next.StateVersion || old.PackageDigest == next.PackageDigest ||
 		len(old.Dependencies)+len(next.Dependencies) != 0 {
 		return ErrRevoked
+	}
+	for _, b := range base.Graph.Bindings {
+		for _, dependency := range b.Dependencies {
+			if dependency.InstanceID == old.InstanceID {
+				return ErrRevoked
+			}
+		}
 	}
 	original, err := h.Catalog.Load(old.PackageDigest)
 	if err != nil {

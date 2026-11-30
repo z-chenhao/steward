@@ -737,11 +737,11 @@ func TestLoopAdmitsTransformedToolArgumentsAndProjectsReply(t *testing.T) {
 	if !strings.Contains(string(raw), "formatted:observed:") || !strings.Contains(string(raw), "changed-service") {
 		t.Fatal("reply projection missing", string(raw))
 	}
-	processed, err := f.store.Plugins().Work(ctx, f.host.Catalog)
+	processed, err := f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 1 {
 		t.Fatal("durable settled hook", processed, err)
 	}
-	processed, err = f.store.Plugins().Work(ctx, f.host.Catalog)
+	processed, err = f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 0 {
 		t.Fatal("event redelivered", processed, err)
 	}

@@ -155,6 +155,9 @@ func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
 	if evidence.Environment != current {
 		return Receipt{}, ErrVerification
 	}
+	if err := ctx.Err(); err != nil {
+		return Receipt{}, err
+	}
 	resolved, err := h.Catalog.Resolve(g.Graph)
 	if err != nil || resolved.Revision != a.Target {
 		return Receipt{}, ErrInvalid
@@ -694,7 +697,7 @@ func ValidatePolicy(p Policy) error {
 	if !identifier.MatchString(p.ID) || len(p.Cases) == 0 || len(p.Cases) > maxVerificationCases {
 		return ErrInvalid
 	}
-	if p.Promotion != nil && (!p.Promotion.valid() || len(p.AllowedHooks)+len(p.AllowedRequests) != 0) {
+	if p.Promotion != nil && !p.Promotion.valid() {
 		return ErrInvalid
 	}
 	for _, c := range p.Cases {
