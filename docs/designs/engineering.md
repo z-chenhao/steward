@@ -228,23 +228,21 @@ Select behavior and 320px touch/layout assertions remain part of channels.
 Production timeouts and the provider's real 30/90/180-second deadline probes
 remain unchanged. Full race coverage stays in extended regression.
 
-Each lane has a ten-minute failure boundary. The memory SQLite subset reuses
+The memory SQLite subset reuses
 the private race inventory runner: discover the same name-pattern selection,
 partition it across at most three independent processes, and verify every root
 executes exactly once. Each process retains `-race`, `-count=1`, a ten-minute Go
 deadline and one admitted CPU. This avoids a cumulative serial package deadline
 without dropping coverage or creating another scheduler; the existing full-race
 policy remains separate. The ordinary `make test-memory` entry point is unchanged.
-The latency target is under five
-minutes from workflow start to the aggregate result on a warm hosted runner;
-this is measured remotely, not asserted from local runtimes. Cold tool/cache
-installation and hosted queue delays may exceed that target.
+The end-to-end target is under five minutes for each PR, main, and extended
+workflow. Measure the time from workflow creation to its final successful job
+on GitHub, including queue and setup time.
 
-Hosted Ubuntu setup uses the official HTTPS archive instead of the image's
-Azure archive mirror. Package-manager phases have 90-second process boundaries;
-locked npm/browser setup has 120-second stage boundaries with owned-child
-cleanup. Slow or unavailable downloads fail the lane and cannot count as tested
-coverage. Browser revision and installed-package verification remain unchanged.
+Hosted Ubuntu setup keeps the runner mirror order and adds an official Ubuntu
+mirror on a separate network. APT index and install steps have 150-second and
+180-second process limits. Locked npm and browser setup has 120-second stage
+limits with owned-child cleanup. A dependency download failure fails the lane.
 
 The dedicated `connected-apps` software lane runs `make test-connected-apps`: focused race checks for the Composio adapter, account lifecycle, migration, approval/replay and registry boundaries. `browser-infra` also runs the maintained Apps lifecycle and shared-help browser gate, retaining its screenshots with other lane evidence. Neither lane needs a live Composio key.
 

@@ -203,8 +203,8 @@ func migrate(ctx context.Context, db *sql.DB, scripts []string) error {
 		if !strings.HasPrefix(freshSchemaSQL, freshSchemaHeader(scripts[:freshSchemaVersion])) {
 			return errors.New("empty database schema does not match migration history")
 		}
-		// The derived schema has exactly the same objects as replaying the
-		// historical DDL, without repeatedly parsing them after every ALTER.
+		// The generated schema and startup rows match the historical scripts.
+		// This avoids reparsing the schema after each historical ALTER.
 		// Keep creation, version and any later migration in this transaction.
 		if _, err := tx.ExecContext(ctx, freshSchemaSQL); err != nil {
 			return fmt.Errorf("create empty schema: %w", err)

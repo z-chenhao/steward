@@ -6,9 +6,9 @@ import (
 	"fmt"
 )
 
-// This is a compiled form of the first twenty-one migrations, not another schema
-// version. Later migrations still apply normally, including on new databases.
-const freshSchemaVersion = 21
+// This folds the schema and startup seed rows of the first ninety-one migrations.
+// Later migrations apply normally, including on new databases.
+const freshSchemaVersion = 91
 
 //go:embed schema.sql
 var freshSchemaSQL string
