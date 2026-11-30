@@ -128,9 +128,12 @@ def node_experience(h, node, unrelated_go_proof):
         h.command('approval', 'approve', approval['approval_id'], approval['frozen_arguments_hash'])
         h.command('chat', 'work')
         with closing(sqlite3.connect(h.root / 'data' / 'state.db')) as db:
-            invocation_id, raw = db.execute('''SELECT i.invocation_id,i.result_json FROM tool_invocation i JOIN run r USING(run_id)
-                 JOIN task t USING(task_id) WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='succeeded' ''',
+            receipt = db.execute('''SELECT i.invocation_id,i.result_json,i.status FROM tool_invocation i JOIN run r USING(run_id)
+                 JOIN task t USING(task_id) WHERE t.task_ref=? AND i.tool_name='builtin__bash' ''',
                  (trial['task_ref'],)).fetchone()
+        require(receipt is not None and receipt[2] == 'succeeded',
+                'candidate-bound Node verification has no successful Bash receipt')
+        invocation_id, raw, _ = receipt
         result = json.loads(json.loads(raw)['text'])
         require(result['exit_code'] == 0 and '# pass 1\n' in result['output'], 'Node verification did not execute the sample')
         checked = review('verify', verification_ref='invocation:' + invocation_id, **selection)

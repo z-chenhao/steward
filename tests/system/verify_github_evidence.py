@@ -30,6 +30,7 @@ def run(binary):
         h.env.pop("EVIDENCE_UNUSED_GITHUB_KEY", None)
         data = root / "data"
         scope = "owner/repo#7"
+        head = "a" * 40
         body = "保存的评审原文 🧭\n" * 500
 
         def database():
@@ -62,7 +63,7 @@ def run(binary):
                                updated_at=datetime.now(timezone.utc).isoformat())
                 if state:
                     content.update(url="https://github.com/owner/repo/actions/runs/1", body="Quality checks",
-                                   actor="", state=state, head_sha="a" * 40)
+                                   actor="", state=state, head_sha=head)
                 row = db.execute(
                     "INSERT INTO github_observation(scope,event_key,kind,source_id,content_json,received_at,intent_privacy_epoch,binding_generation)"
                     " VALUES(?,?,?,?,?,?,?,?)",
@@ -80,8 +81,8 @@ def run(binary):
             h.command("chat", "work")
             with database() as db, db:
                 task, epoch = db.execute("SELECT task_ref,task_epoch FROM task").fetchone()
-                db.execute("INSERT INTO github_watch(scope,repository,pull_number,repository_id,enabled,intent_privacy_epoch,state,last_success_at,version)"
-                           " VALUES(?, 'owner/repo', 7, 99, 1, 0, 'healthy', ?, 1)", (scope, time.time_ns() // 1000))
+                db.execute("INSERT INTO github_watch(scope,repository,pull_number,repository_id,enabled,intent_privacy_epoch,state,head_sha,last_success_at,version)"
+                           " VALUES(?, 'owner/repo', 7, 99, 1, 0, 'healthy', ?, ?, 1)", (scope, head, time.time_ns() // 1000))
             h.command("github", "bind", text=json.dumps(dict(task_ref=task, task_epoch=epoch, version=0)))
             linked = observe("linked")
             h.command("chat", "work")
@@ -134,7 +135,8 @@ def run(binary):
             fresh = observe("new-generation", state="failure")
             h.command("chat", "work")
             page = read(fresh)
-            require(page["links"] == [dict(ref=task, relation="associated_task")] and page["text"].startswith("State: failure\n"),
+            require(page["links"] == [dict(ref=task, relation="associated_task")] and page["text"].startswith("State: failure\n")
+                    and page.get("source_url") == "https://github.com/owner/repo/actions/runs/1",
                     "new generation did not expose its own admitted check conclusion")
             h.command("memory", "manage", "forget-github-evidence", text=json.dumps(dict(operation="forget", category="all")))
             denied(fresh)

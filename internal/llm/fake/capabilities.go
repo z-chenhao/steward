@@ -42,6 +42,13 @@ func capabilitiesReply(request llm.GenerationRequest) llm.GenerationResult {
 	if lastMessage.Role == "user" && lastMessage.Origin != "runtime" && lastMessage.Text == "Responsive MCP ping" {
 		return llm.GenerationResult{Text: "RESPONSIVE_MCP_PONG"}
 	}
+	if lastMessage.Role == "user" && lastMessage.Origin != "runtime" {
+		marker, _, _ := strings.Cut(lastMessage.Text, " ")
+		switch marker {
+		case "/learn-success", "/learn-recovery", "/learn-correction":
+			return llm.GenerationResult{Text: "Experience authorization received."}
+		}
+	}
 	if lastMessage.Role == "user" && strings.HasPrefix(lastMessage.Text, "Task anchor: Verify experience method\n") && hasTool(request.Tools, "builtin__bash") {
 		for _, command := range []string{"go test -race ./...", "node --test --test-reporter=tap"} {
 			if strings.Contains(lastMessage.Text, "exact test command `"+command+"`") {
