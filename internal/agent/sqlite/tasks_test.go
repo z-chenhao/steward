@@ -584,6 +584,7 @@ func TestFollowupBatchWaitsForMainAndUserSteeringWins(t *testing.T) {
 
 func executeTaskRun(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c agent.RunClaim) error {
 	t.Helper()
+	defer keepRunClaim(r, c)()
 	if err := r.Initialize(ctx, c); err != nil {
 		return err
 	}

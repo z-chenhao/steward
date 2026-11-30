@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	conversationsqlite "github.com/z-chenhao/assistant/internal/conversation/sqlite"
 	"github.com/z-chenhao/assistant/internal/llm"
@@ -76,13 +77,8 @@ func activateLoop(t *testing.T, s *Store, input llm.ProfileInput) llm.Profile {
 }
 func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
 	t.Helper()
-	return loopFixtureWithModel(t, modelInput())
-}
-
-func loopFixtureWithModel(t *testing.T, model llm.ProfileInput) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
-	t.Helper()
 	s := openModels(t)
-	activateLoop(t, s, model)
+	activateLoop(t, s, modelInput())
 	h, err := conversationsqlite.Open(context.Background(), filepath.Dir(s.path))
 	if err != nil {
 		t.Fatal(err)
@@ -98,10 +94,13 @@ func loopFixtureWithModel(t *testing.T, model llm.ProfileInput) (*Store, *Runs, 
 	r := s.Runs(h, registry)
 	p := &loopProvider{store: s, respond: func(request llm.GenerationRequest) (llm.GenerationResult, error) {
 		last := request.Messages[len(request.Messages)-1]
-		if last.Role == "tool" {
+		if len(request.Tools) == 0 && strings.Contains(last.Text, contextbuilder.SummaryEvidenceMarker) {
+			return llm.GenerationResult{Text: "Earlier exchanges were answered."}, nil
+		}
+		if last.Role == "tool" || last.Origin == "runtime" && last.Source != nil && last.Source.Kind == "tool_results" {
 			return llm.GenerationResult{Text: "result: " + last.Text}, nil
 		}
-		if last.Role != "user" {
+		if !contextbuilder.IsInput(last) {
 			return llm.GenerationResult{}, llm.InvalidProviderResponse
 		}
 		args, _ := json.Marshal(struct {
@@ -177,10 +176,37 @@ func TestLoopHostLeavesRoomForBridgeGenerationAndCleanup(t *testing.T) {
 }
 
 func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
-	model := modelInput()
-	// Keep all 32 user/tool exchanges in the model's working context.
-	model.ContextWindow = 32768
-	s, r, h, a, p := loopFixtureWithModel(t, model)
+	s, r, h, a, p := loopFixture(t)
+	// Hold the first tool until the model sees its real pending receipt. The
+	// remaining calls can finish either before or after their synchronous window.
+	deferred := make(chan struct{})
+	release := sync.OnceFunc(func() { close(deferred) })
+	t.Cleanup(release)
+	definition, _ := a.Registry.Resolve("builtin__artifact_search")
+	execute := definition.Execute
+	var first sync.Once
+	definition.Execute = func(ctx context.Context, args string) tool.Result {
+		first.Do(func() {
+			select {
+			case <-deferred:
+			case <-ctx.Done():
+			}
+		})
+		return execute(ctx, args)
+	}
+	registry, err := tool.NewRegistry([]tool.Definition{definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Registry, r.registry = registry, registry
+	respond := p.respond
+	p.respond = func(request llm.GenerationRequest) (llm.GenerationResult, error) {
+		last := request.Messages[len(request.Messages)-1]
+		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
+			release()
+		}
+		return respond(request)
+	}
 	ctx := context.Background()
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
@@ -251,7 +277,19 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 			t.Fatal("trace leaked into conversation")
 		}
 	}
-	if len(p.requests) != 64 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE status='succeeded'`) != 32 || scalar(t, s, `SELECT count(*) FROM delivery_request`) != 32 {
+	businessRequests, receivedDeferred := 0, false
+	for _, request := range p.requests {
+		if len(request.Tools) != 0 {
+			businessRequests++
+		}
+		for _, message := range request.Messages {
+			receivedDeferred = receivedDeferred || message.Source != nil && message.Source.Kind == "tool_results"
+		}
+	}
+	if !receivedDeferred {
+		t.Fatal("model did not receive the held tool's deferred result")
+	}
+	if businessRequests != 64 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE status='succeeded'`) != 32 || scalar(t, s, `SELECT count(*) FROM delivery_request`) != 32 {
 		t.Fatal("wrong provider/tool/delivery counts")
 	}
 	if scalar(t, s, `SELECT count(*) FROM run WHERE status='completed'`) != 1 {
