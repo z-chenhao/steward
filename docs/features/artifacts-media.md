@@ -70,7 +70,7 @@ steward audio transcribe-local artifact:ID /absolute/path/to/ggml-tiny.en.bin
 
 返回 JSON 包含原件名称、可打开的原件引用、内容摘要，以及每段转写的起止毫秒与文本。使用 `steward artifact open artifact:ID` 可核对原音。系统可分别报告格式不支持、模型缺失或不匹配、解码器不可用、识别失败、输出不兼容和静音。普通附件保存与证据读取只显示原有元数据；启用后，本地 owner 读取 WAV 元数据还可看到转写命令。音频与识别文本只在本地处理，转写结果由命令返回，未写入 Agent 或任务历史。
 
-压缩 WAV、24 位 PCM、MP3、M4A、FLAC、视频、分离说话人与其他语言仍待支持。
+音频插件 1.0.2 也接受标准单声道、16 kHz、16 位 FLAC。以 `audio/flac` 保存后使用同一显式转写命令。返回的 `duration_source: "flac_streaminfo"` 表示时长取自已检查的流头。最大输入 20 MiB，声明时长不超过十分钟。其他 FLAC 配置、压缩 WAV、24 位 PCM、MP3、OGG、M4A、视频、分离说话人与其他语言仍待支持。
 
 **验收目标**：逐格式验证可获取的内容、原始文件关联、失败反馈和实际任务输出；质量由独立评测衡量。
 

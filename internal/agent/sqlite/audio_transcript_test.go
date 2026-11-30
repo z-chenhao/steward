@@ -152,24 +152,30 @@ func TestAudioTranscriptOfficialLocalCLI(t *testing.T) {
 		return raw
 	}
 	check(nil, "audio", "enable-plugin", packageDir)
-	for _, path := range []string{sample, os.Getenv("STEWARD_TEST_WHISPER_STEREO_WAV")} {
-		if path == "" {
+	for _, recording := range []struct {
+		path, media, expected, durationSource string
+	}{
+		{sample, "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_STEREO_WAV"), "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_FLAC"), "audio/flac", "its place amidst the tents", "flac_streaminfo"},
+	} {
+		if recording.path == "" {
 			continue
 		}
-		wav, err := os.ReadFile(path)
+		audio, err := os.ReadFile(recording.path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var doc artifact.Descriptor
-		if err = json.Unmarshal(check(wav, "artifact", "save", filepath.Base(path), "audio/wav"), &doc); err != nil {
+		if err = json.Unmarshal(check(audio, "artifact", "save", filepath.Base(recording.path), recording.media), &doc); err != nil {
 			t.Fatal(err)
 		}
 		raw := check(nil, "audio", "transcribe-local", doc.Ref, model)
 		var result AudioTranscript
-		if json.Unmarshal(raw, &result) != nil || result.OriginalRef != doc.Ref || result.ContentHash != doc.ContentHash || result.ModelSHA256 != speech.ModelDigest || len(result.Segments) == 0 || result.Segments[0].StartMS != 0 || result.Segments[0].EndMS <= 0 || !strings.Contains(strings.ToLower(result.Segments[0].Text), "fellow americans") {
+		if json.Unmarshal(raw, &result) != nil || result.OriginalRef != doc.Ref || result.ContentHash != doc.ContentHash || result.ModelSHA256 != speech.ModelDigest || result.DurationSource != recording.durationSource || len(result.Segments) == 0 || result.Segments[0].StartMS != 0 || result.Segments[0].EndMS <= 0 || !strings.Contains(strings.ToLower(result.Segments[0].Text), recording.expected) {
 			t.Fatal(string(raw))
 		}
-		if !bytes.Equal(check(nil, "artifact", "open", result.OriginalRef), wav) {
+		if !bytes.Equal(check(nil, "artifact", "open", result.OriginalRef), audio) {
 			t.Fatal("original recording changed")
 		}
 		t.Log(string(raw))

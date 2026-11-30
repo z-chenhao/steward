@@ -32,6 +32,7 @@ type AudioTranscript struct {
 	ModelSHA256    string         `json:"model_sha256"`
 	Language       string         `json:"language"`
 	DurationMS     int64          `json:"duration_ms"`
+	DurationSource string         `json:"duration_source,omitempty"`
 	Segments       []AudioSegment `json:"segments"`
 }
 
@@ -96,6 +97,7 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 	}
 	var a evidenceAccess
 	var opened *artifactsqlite.Opened
+	var flac bool
 	err = r.evidenceReadTx(ctx, func(tx *sql.Tx) error {
 		var e error
 		a, e = r.evidenceAccess(ctx, tx, nil)
@@ -110,7 +112,8 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 			return artifact.ErrNotFound
 		}
 		media, _, _ := mime.ParseMediaType(d.MediaType)
-		if !wavMediaType(media) {
+		flac = media == "audio/flac" || media == "audio/x-flac"
+		if !flac && !wavMediaType(media) {
 			return speech.ErrFormat
 		}
 		if d.ByteSize > speech.MaxAudioBytes {
@@ -168,15 +171,24 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 			resultErr = err
 		}
 	}()
-	format, err := speech.InspectWAV(source)
+	inspect := speech.InspectWAV
+	if flac {
+		inspect = speech.InspectFLAC
+	}
+	format, err := inspect(source)
 	if err != nil {
 		return invalid, err
 	}
 	duration := format.DurationMS
 	requestFormat := contract.Request{Operation: "plan", DurationMS: duration}
-	extended := format.Channels != 1 || format.SampleRate != 16000
+	extended := flac || format.Channels != 1 || format.SampleRate != 16000
 	if extended {
 		requestFormat.Channels, requestFormat.SampleRate = format.Channels, format.SampleRate
+	}
+	durationSource := ""
+	if flac {
+		requestFormat.Encoding = "flac"
+		durationSource = "flac_streaminfo"
 	}
 	planRequest, _ := json.Marshal(requestFormat)
 	planRaw, err := h.ReadService(ctx, status.Revision, contract.Service, planRequest, nil)
@@ -229,5 +241,5 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 		previous = seg.EndMS
 	}
 	r.host.boundary("before_local_audio_transcript")
-	return AudioTranscript{OriginalRef: ref, OriginalName: d.Name, ContentHash: d.ContentHash, ReaderRevision: status.Revision, ModelSHA256: speech.ModelDigest, Language: "en", DurationMS: duration, Segments: segments}, nil
+	return AudioTranscript{OriginalRef: ref, OriginalName: d.Name, ContentHash: d.ContentHash, ReaderRevision: status.Revision, ModelSHA256: speech.ModelDigest, Language: "en", DurationMS: duration, DurationSource: durationSource, Segments: segments}, nil
 }

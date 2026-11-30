@@ -2,6 +2,7 @@
 package speech
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -22,7 +23,7 @@ const MaxAudioBytes = 20 << 20
 const ModelDigest = "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"
 
 var (
-	ErrFormat    = errors.New("unsupported PCM WAV format or size for the selected audio plugin")
+	ErrFormat    = errors.New("unsupported audio format or size for the selected audio plugin")
 	ErrSilence   = errors.New("no speech detected in recording")
 	ErrModel     = errors.New("the official ggml-tiny.en model is missing or has a different digest")
 	ErrEngine    = errors.New("whisper-cli 1.9.2 or the local OS sandbox is unavailable")
@@ -30,62 +31,62 @@ var (
 	ErrOutput    = errors.New("local recognizer produced incompatible output")
 )
 
-type WAV struct {
+type Format struct {
 	Channels   uint16
 	SampleRate uint32
 	DurationMS int64
 }
 
 // InspectWAV bounds work using the actual number of complete PCM frames.
-func InspectWAV(wav []byte) (WAV, error) {
-	var format WAV
+func InspectWAV(wav []byte) (Format, error) {
+	var format Format
 	if len(wav) < 44 || len(wav) > MaxAudioBytes || string(wav[:4]) != "RIFF" || int64(binary.LittleEndian.Uint32(wav[4:8])) != int64(len(wav)-8) || string(wav[8:12]) != "WAVE" {
-		return WAV{}, ErrFormat
+		return Format{}, ErrFormat
 	}
 	var frameBytes uint16
 	var samples []byte
 	for pos := 12; pos < len(wav); {
 		if len(wav)-pos < 8 {
-			return WAV{}, ErrFormat
+			return Format{}, ErrFormat
 		}
 		size := int64(binary.LittleEndian.Uint32(wav[pos+4:]))
 		end := int64(pos+8) + size
 		if end > int64(len(wav)) {
-			return WAV{}, ErrFormat
+			return Format{}, ErrFormat
 		}
 		chunk := wav[pos+8 : end]
 		switch string(wav[pos : pos+4]) {
 		case "fmt ":
 			if frameBytes != 0 || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk) != 1 || binary.LittleEndian.Uint16(chunk[14:]) != 16 {
-				return WAV{}, ErrFormat
+				return Format{}, ErrFormat
 			}
 			format.Channels = binary.LittleEndian.Uint16(chunk[2:])
 			format.SampleRate = binary.LittleEndian.Uint32(chunk[4:])
 			if format.Channels < 1 || format.Channels > 2 || (format.SampleRate != 16000 && format.SampleRate != 44100 && format.SampleRate != 48000) {
-				return WAV{}, ErrFormat
+				return Format{}, ErrFormat
 			}
 			frameBytes = format.Channels * 2
 			if binary.LittleEndian.Uint16(chunk[12:]) != frameBytes || binary.LittleEndian.Uint32(chunk[8:]) != format.SampleRate*uint32(frameBytes) {
-				return WAV{}, ErrFormat
+				return Format{}, ErrFormat
 			}
 		case "data":
 			if samples != nil || frameBytes == 0 {
-				return WAV{}, ErrFormat
+				return Format{}, ErrFormat
 			}
 			samples = chunk
 		}
 		pos = int(end + size%2)
 		if pos > len(wav) {
-			return WAV{}, ErrFormat
+			return Format{}, ErrFormat
 		}
 	}
 	if frameBytes == 0 || len(samples)%int(frameBytes) != 0 {
-		return WAV{}, ErrFormat
+		return Format{}, ErrFormat
 	}
 	frames := int64(len(samples) / int(frameBytes))
 	rate := int64(format.SampleRate)
 	if frames*1000 < rate || frames > rate*600 {
-		return WAV{}, ErrFormat
+		return Format{}, ErrFormat
 	}
 	format.DurationMS = (frames*1000 + rate - 1) / rate
 	for i := 0; i < len(samples); i += 2 {
@@ -93,10 +94,10 @@ func InspectWAV(wav []byte) (WAV, error) {
 			return format, nil
 		}
 	}
-	return WAV{}, ErrSilence
+	return Format{}, ErrSilence
 }
 
-func Run(ctx context.Context, wav []byte, model string) ([]byte, error) {
+func Run(ctx context.Context, audio []byte, model string) ([]byte, error) {
 	exe, err := exec.LookPath("whisper-cli")
 	if err != nil || sandbox.Check() != nil {
 		return nil, ErrEngine
@@ -134,14 +135,20 @@ func Run(ctx context.Context, wav []byte, model string) ([]byte, error) {
 	if closeErr != nil || err != nil || n != info.Size() || hex.EncodeToString(digest.Sum(nil)) != ModelDigest {
 		return nil, ErrModel
 	}
+	if bytes.HasPrefix(audio, []byte("fLaC")) {
+		return runDecoder(ctx, exe, root, bytes.NewReader(audio))
+	}
 	input := filepath.Join(root, "input.wav")
-	if err = os.WriteFile(input, wav, 0600); err != nil {
+	if err = os.WriteFile(input, audio, 0600); err != nil {
 		return nil, ErrInference
 	}
-	return runDecoder(ctx, exe, root)
+	return runDecoder(ctx, exe, root, nil)
 }
-func runDecoder(ctx context.Context, exe, root string) ([]byte, error) {
+func runDecoder(ctx context.Context, exe, root string, stdin io.Reader) ([]byte, error) {
 	modelCopy, input := filepath.Join(root, "model.bin"), filepath.Join(root, "input.wav")
+	if stdin != nil {
+		input = "-"
+	}
 	readRoots := []string{}
 	if strings.HasPrefix(exe, "/opt/homebrew/") {
 		readRoots = append(readRoots, "/opt/homebrew")
@@ -169,6 +176,7 @@ func runDecoder(ctx context.Context, exe, root string) ([]byte, error) {
 	}
 	cmd.Env = env
 	cmd.Dir = root
+	cmd.Stdin = stdin
 	if _, err = sandbox.Run(cmd, syscall.SIGKILL); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

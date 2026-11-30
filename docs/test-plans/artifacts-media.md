@@ -101,6 +101,8 @@
 
 设置 `STEWARD_TEST_WHISPER_STEREO_WAV` 可在同一次真实 CLI 测试检查派生的公开双声道录音。常规测试覆盖 44.1 和 48 kHz 的完整帧、错误块对齐与原件关联。模型仍以摘要验证，48 kHz 双声道走原件保存、插件选路和沙箱识别入口。[派生和验证命令](../../tests/fixtures/speech/README.md#stereo-pcm)
 
+设置 `STEWARD_TEST_WHISPER_FLAC` 为固定的 LibriSpeech `6930-75918-0000.flac`，用同一 CLI 测试核对 FLAC 原件、时长来源、保存和转写。运行 `go test ./internal/media/speech -run '^TestSpeechFLAC' -count=1` 检查空声明帧数、超限时长、错误采样率、过大块和不完整元数据。[官方 FLAC 样本和协议夹具](../../tests/fixtures/speech/README.md#mono-flac)
+
 ### F-014 DOCX 正文回归
 
 覆盖块、行内、嵌套和表格内容控件。实际 Main 和 owner 工具从授权原件读取子表、子表后的段落与相邻父单元格。1.0.2 和 1.0.3 独立二进制给出不同的嵌套结果。升级、回退和退役后用原 Run 再读同一字节，核对版本和确切次序。

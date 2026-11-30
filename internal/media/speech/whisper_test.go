@@ -31,7 +31,7 @@ func TestSpeechWAVProfileAndSilence(t *testing.T) {
 		t.Fatal(err)
 	}
 	b[250] = 10
-	if d, err := InspectWAV(b); err != nil || d != (WAV{Channels: 1, SampleRate: 16000, DurationMS: 1000}) {
+	if d, err := InspectWAV(b); err != nil || d != (Format{Channels: 1, SampleRate: 16000, DurationMS: 1000}) {
 		t.Fatal(d, err)
 	}
 	for _, pos := range []int{0, 4, 14, 16, 20, 22, 24, 28, 32, 34, 36, 40} {
@@ -52,7 +52,7 @@ func TestSpeechWAVProfileAndSilence(t *testing.T) {
 		binary.LittleEndian.PutUint16(stereo[32:], 4)
 		binary.LittleEndian.PutUint32(stereo[40:], rate*4)
 		stereo[46] = 1 // Only the right channel has a nonzero sample.
-		if d, err := InspectWAV(stereo); err != nil || d != (WAV{Channels: 2, SampleRate: rate, DurationMS: 1000}) {
+		if d, err := InspectWAV(stereo); err != nil || d != (Format{Channels: 2, SampleRate: rate, DurationMS: 1000}) {
 			t.Fatal(d, err)
 		}
 		binary.LittleEndian.PutUint32(stereo[40:], rate*4-2)
@@ -100,7 +100,7 @@ func main(){
 			if err = os.WriteFile(filepath.Join(root, "mode"), []byte(tc.name), 0600); err != nil {
 				t.Fatal(err)
 			}
-			_, err = runDecoder(context.Background(), exe, root)
+			_, err = runDecoder(context.Background(), exe, root, nil)
 			if err == nil || !errors.Is(err, tc.want) || strings.Contains(err.Error(), root) {
 				t.Fatal(err)
 			}

@@ -24,3 +24,12 @@ Run these commands from the repository root with the official inputs in `evidenc
 python3 -c 'import pathlib,struct,wave; p=pathlib.Path("evidence/media-web-public"); source=wave.open(str(p/"jfk.wav"),"rb"); samples=source.readframes(source.getnframes()); source.close(); out=wave.open(str(p/"jfk-stereo-48k.wav"),"wb"); out.setparams((2,2,48000,0,"NONE","not compressed")); out.writeframes(b"".join(struct.pack("<hh",v,v)*3 for (v,) in struct.iter_unpack("<h",samples))); out.close()'
 whisper-cli -m evidence/media-web-public/ggml-tiny.en.bin -f evidence/media-web-public/jfk-stereo-48k.wav -oj -of evidence/media-web-public/pinned-stereo -l en -ng -np -t 2
 ```
+
+## Mono FLAC
+
+The source is `LibriSpeech/test-clean/6930/75918/6930-75918-0000.flac` in the OpenSLR SLR12 test-clean archive. LibriSpeech is attributed to Vassil Panayotov, Guoguo Chen, Daniel Povey, and Sanjeev Khudanpur and provided under CC BY 4.0. The FLAC SHA-256 is `9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23`. Its `STREAMINFO` lists 16 kHz, mono, 16 bits and 56,080 samples. The pinned 1.9.2 CLI reported one segment from 0 to 3420 ms. [OpenSLR corpus and license](https://www.openslr.org/12) [Observed FLAC output](whisper-1.9.2-librispeech-flac.json)
+
+```sh
+curl -fLsS https://www.openslr.org/resources/12/test-clean.tar.gz | tar -xzOf - LibriSpeech/test-clean/6930/75918/6930-75918-0000.flac > evidence/media-web-public/librispeech-test-clean.flac
+whisper-cli -m evidence/media-web-public/ggml-tiny.en.bin -f - -oj -of evidence/media-web-public/pinned-flac -l en -ng -np -t 2 < evidence/media-web-public/librispeech-test-clean.flac
+```

@@ -97,6 +97,8 @@ DOCX 1.0.3 沿用证据工具、文件引用和 UTF-8 分页契约。插件将�
 
 保留原 WAV 和原段落时间坐标。Host 核算原始 RIFF 的 PCM 帧、采样率、声道数、数据长度和时长，再把有界格式标量给冻结音频插件。旧单声道 16 kHz 请求保持原参数。新包承认更多常见 PCM 配置，并仍选择固定的 CPU 英文驱动。使用原 whisper.cpp 的 miniaudio 下混和重采样，避免另建转换器或更改原件。20 MiB、十分钟、两线程、两分钟和沙箱边界保留。私有 plan 请求增加可选字段，老包仍可执行原调用。[whisper.cpp v1.9.2 的音频解码](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/common-whisper.cpp)
 
+1.0.2 通过同一私有 plan 承认 FLAC。Host 检查 `fLaC` 标识、首个 `STREAMINFO`、16 kHz 单声道 16 位和有效的声明帧数。接受有界的 padding、seek table 和 Vorbis comment，元数据最多 64 块且在前 1 MiB 内。FLAC 通过标准输入交给固定 CLI 的 miniaudio 路径。该路径以 `STREAMINFO` 的帧数限制解码与分配，同时核对每帧的块大小和声道数。按文件名调用会在部分构建中尝试另一套解码器，因此仅 FLAC 采用标准输入。结果用 `duration_source` 注明时长来源，原件与时间戳关联沿用已有回执。[FLAC RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2) [whisper.cpp v1.9.2 音频入口](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/common-whisper.cpp) [同版本 miniaudio](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/examples/miniaudio.h)
+
 操作者对单个已保存 WAV 执行本地转写命令。Host 验证原件字节、当前 owner、可见期、图和 Guardian，再请求所选独立 audio-transcript 包给出解码方案。当前包只选英文 tiny.en CPU 方案，随后解析固定版本识别器的结果，校验时间范围并封装去除外围空白的本地片段。Host 只可运行固定参数的已审核本地驱动，校验实际模型文件的 SHA-256，网络隔离，临时目录随请求清理。每次插件读及交付前重新检查原件、图和隐私 epoch。操作没有外部提交，也不生成自动进入任务历史的文本。命令自愿输出的副本由其保存者管理。
 
 ### 短事务与文件所有权（F-039）
