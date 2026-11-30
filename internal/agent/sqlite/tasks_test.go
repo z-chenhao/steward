@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -364,18 +365,27 @@ func TestRootFailureDoesNotFailTaskOrStopOtherWork(t *testing.T) {
 }
 
 func TestTaskMigrationFromEveryPriorVersion(t *testing.T) {
+	ctx := context.Background()
+	seed := filepath.Join(t.TempDir(), "state.db")
 	for prior := 0; prior < len(migrations); prior++ {
 		t.Run(fmt.Sprint(prior), func(t *testing.T) {
-			ctx := context.Background()
-			dir := t.TempDir()
-			db, err := sql.Open("sqlite", filepath.Join(dir, "state.db"))
+			// Advance the historical schema once. Open upgrades an independent
+			// copy, leaving the seed available for the next historical version.
+			db, err := sql.Open("sqlite", seed)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(ctx, db, migrations[:prior]); err != nil {
+			if err = errors.Join(migrate(ctx, db, migrations[:prior]), db.Close()); err != nil {
 				t.Fatal(err)
 			}
-			db.Close()
+			snapshot, err := os.ReadFile(seed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if err = os.WriteFile(filepath.Join(dir, "state.db"), snapshot, 0600); err != nil {
+				t.Fatal(err)
+			}
 			store, err := Open(ctx, dir)
 			if err != nil {
 				t.Fatal(err)
