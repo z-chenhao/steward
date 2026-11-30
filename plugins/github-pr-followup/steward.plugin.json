@@ -1,7 +1,7 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.github-pr-followup",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "feature_ids": [
     "F-042",
     "F-045"
@@ -144,6 +144,11 @@
               "method": {
                 "type": "string",
                 "maxLength": 2048
+              },
+              "report": {
+                "enum": [
+                  "task_action"
+                ]
               }
             },
             "required": [

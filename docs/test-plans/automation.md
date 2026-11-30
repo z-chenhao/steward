@@ -36,7 +36,7 @@
 | [internal/app/github_rule_workbench_test.go](../../internal/app/github_rule_workbench_test.go) | 参照 Grok Bot 先观察再启用的例程。真实工作台表单和受控 PR 轮询覆盖观察、查看命中依据、启用自动接续、来源失败期间停止和过期表单。首次恢复扫描不得恢复停止的绑定。 |
 | [internal/agent/sqlite/github_rule_test.go](../../internal/agent/sqlite/github_rule_test.go) | 真实 Store 轮询事务和 Actor 验证同候选三模式、显式自动同 Task、CAS、旧代迟到与去重、重启、历史 Task/作用域/Forget、分页与 schema 37 迁移 |
 | [internal/agent/sqlite/github_failed_check_rule_test.go](../../internal/agent/sqlite/github_failed_check_rule_test.go) | 成功或异常结论不触发失败规则，观察命中无执行，自动失败仅继续原 Task 一次。规则改动保留冻结决策，旧代迟到/重试不复活，schema 40 中已排队的类型匹配可继续 |
-| [internal/agent/sqlite/github_followup_test.go](../../internal/agent/sqlite/github_followup_test.go) | 实际托管 PR 扫描、Actor 与飞书 HTTP peer 验证关闭、观察命中、自动未命中、无关类型、旧代重扫、监听中断及恢复后的旧 head 均不增加模型请求或通知。当前 head 失败只继续原 Task 一次。重复扫描不增加回复。规则撤销后的迟到模型和 Tool 及 unknown 效果仍走原回归 |
+| [internal/agent/sqlite/github_followup_test.go](../../internal/agent/sqlite/github_followup_test.go) | 托管 PR 扫描、Actor 与飞书 HTTP peer 验证关闭、观察命中、自动未命中、旧代重扫以及恢复后的旧 head。匹配但无需行动的 Main 实际产生模型文本流和暂存组件，正常结束且没有公开预览、会话回复或飞书消息。原 Task 接续和明确追问回原话题，其他用户消息仍正常预览和交付。提问回执可重试，同一观察不能执行第二个 Task 动作，后续事件不能替换现有问题。回退后待处理观察仍用接纳时的配方，新观察用回退版。另有撤权、迟到模型和 Tool、unknown 效果回归。 |
 | [cmd/steward/github_test.go](../../cmd/steward/github_test.go) | 真实 CLI 与受控 GitHub HTTP peer 验证绑定观察、认证轮询、持久决策、分页及故障时关闭，覆盖非法 CI 筛选和同一检查的成功/失败版本 |
 
 ### 精确 PR 工作台 Live 验收

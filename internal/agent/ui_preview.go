@@ -10,7 +10,7 @@ import (
 // Only the current fenced loop publishes previews. They never enter Trace,
 // GenerationResult, Checkpoint, Conversation or Delivery.
 func (l *agentLoop) beginUIPreview(r Run) {
-	if r.Kind != MainRole || l.uiSession != "" || l.execution.Err() != nil {
+	if r.Kind != MainRole || r.SuppressReplyPreview || l.uiSession != "" || l.execution.Err() != nil {
 		return
 	}
 	l.uiSession = uuid.NewString()

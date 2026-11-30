@@ -41,11 +41,14 @@ func githubVersionPackage(t *testing.T, version string, fault ...string) string 
 		t.Fatal(err)
 	}
 	code := string(raw)
-	for old, next := range map[string]string{`Version: "1.0.2"`: `Version: "` + version + `"`} {
+	for old, next := range map[string]string{`Version: "1.0.3"`: `Version: "` + version + `"`} {
 		if !strings.Contains(code, old) {
 			t.Fatal("missing version source")
 		}
 		code = strings.Replace(code, old, next, 1)
+	}
+	if version != "1.0.3" {
+		code = strings.Replace(code, "\tplan.Followup.Report = contract.ReportTaskAction\n", "", 1)
 	}
 	if version == "1.1.0" {
 		for old, next := range map[string]string{`DisplayBytes: 16384`: `DisplayBytes: 1024`, `ObservationBytes: 4096, GoalBytes: 4096`: `ObservationBytes: 512, GoalBytes: 512`, `plan.IntervalSeconds = 60`: `plan.IntervalSeconds = 30`, `[]string{"review_comment", "review", "check_run"}`: `[]string{"check_run", "review", "review_comment"}`} {
@@ -974,6 +977,9 @@ func githubOwnerPolicy(version string) rsi.Policy {
 		nextKind = "check_run"
 	}
 	expected := fmt.Sprintf(`{"next":{"kind":%q,"number":1,"count":0},"rows":[],"display_bytes":%d,"display_suffix":"\n[truncated; open the source URL for full text]","followup":{"observation_bytes":%d,"goal_bytes":%d,"notice":"\n[Preview truncated; consult the original Task/source before relying on missing details.]"},"interval_seconds":5}`, nextKind, display, preview, preview)
+	if version == "1.0.3" {
+		expected = strings.Replace(expected, `"followup":{`, `"followup":{"report":"task_action",`, 1)
+	}
 	return rsi.Policy{ID: "github-owner-" + version, AllowedContracts: []string{contract.Contract}, AllowedRequests: []string{"input.read"}, Cases: []rsi.Case{{InstanceID: "github-pr-followup", Contract: contract.Contract, Input: json.RawMessage(`{"history":[],"poll_seconds":5}`), Inputs: []rsi.InputData{{ID: contract.InputID, Data: []byte{}}}, Expected: json.RawMessage(expected)}}}
 }
 

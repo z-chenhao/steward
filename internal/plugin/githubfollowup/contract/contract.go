@@ -5,6 +5,7 @@ package contract
 const PluginID = "steward.github-pr-followup"
 const Contract = "steward.github-pr-followup/1"
 const InputID = "source-eligibility"
+const ReportTaskAction = "task_action"
 
 type Page struct {
 	Kind   string `json:"kind"`
@@ -21,6 +22,7 @@ type Recipe struct {
 	GoalBytes        int    `json:"goal_bytes"`
 	Notice           string `json:"notice"`
 	Method           string `json:"method,omitempty"`
+	Report           string `json:"report,omitempty"`
 }
 type Plan struct {
 	Next            *Page  `json:"next"`

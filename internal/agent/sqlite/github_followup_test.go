@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/automation"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/delivery"
+	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/interaction"
 	"github.com/z-chenhao/assistant/internal/interaction/feishu"
 	"github.com/z-chenhao/assistant/internal/llm"
@@ -703,9 +705,29 @@ func TestGitHubStoreDefaultsToDenyPersistedCauses(t *testing.T) {
 	}
 }
 
+const githubPreviewText = "A provisional observation reply."
+const githubPreviewWidget = `{"title":"Provisional result","fallback":"Provisional result","components":[{"name":"Table","props":{"title":"Value","columns":["N"],"rows":[["42"]],"source":"Calculated"}}]}`
+
+type githubStreamingProvider struct{ *loopProvider }
+
+func (p githubStreamingProvider) Generate(ctx context.Context, req llm.GenerationRequest, sink func(llm.GenerationEvent)) (llm.GenerationResult, error) {
+	sink(llm.GenerationEvent{Kind: "text_delta", Text: githubPreviewText})
+	sink(llm.GenerationEvent{Kind: "ui_delta", ToolCall: &llm.ToolCall{ID: "0", Name: ui.ShowName, Arguments: githubPreviewWidget}})
+	return p.loopProvider.Generate(ctx, req, sink)
+}
+
+func (p githubStreamingProvider) Continue(ctx context.Context, req llm.GenerationRequest, sink func(llm.GenerationEvent)) (llm.GenerationResult, error) {
+	return p.Generate(ctx, req, sink)
+}
+
 func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	ctx := context.Background()
 	s, r, a, p := taskFixture(t)
+	registry, err := tool.NewRegistry(append(task.Definitions(), ui.ShowDefinition()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Registry, r.registry = registry, registry
 	binding, err := s.BindChannel(ctx, "feishu", "tenant:app:owner", "bound-chat", true, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -734,7 +756,17 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	if err = s.ConfigureGitHub(ctx, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	installRuntimePackage(t, s, r, "github-pr-followup", githubOwnerPolicy("1.0.2"), githubVersionPackage(t, "1.0.2"))
+	host := installFeedbackPlugin(t, s, r)
+	active, err := host.Store.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := activateGitHubVersion(t, host, githubVersionPackage(t, "1.0.2"), "1.0.2", "github-original-topic-legacy", "")
+	pkg, err := host.Install(ctx, githubVersionPackage(t, "1.0.3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	joinJourneyPlugin(t, host, active.Revision, "feedback-owner-fixture", "github-original-topic-owner", "github-pr-followup", pkg.Digest, githubOwnerPolicy("1.0.3"))
 	const oldHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const nextHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	type check struct {
@@ -803,12 +835,28 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var sends atomic.Int64
+	const ownerQuestion = "Should the original Task check the Linux build or the macOS build?"
+	var sends, questions, independentSends atomic.Int64
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != "POST" || req.URL.Path != "/open-apis/im/v1/messages/om_original_topic/reply" || req.Header.Get("Authorization") != "Bearer synthetic-feishu-token" {
+		const originalReply = "/open-apis/im/v1/messages/om_original_topic/reply"
+		const independentReply = "/open-apis/im/v1/messages/om_independent/reply"
+		if req.Method != "POST" || (req.URL.Path != originalReply && req.URL.Path != independentReply) || req.Header.Get("Authorization") != "Bearer synthetic-feishu-token" {
 			t.Errorf("wrong reply boundary: %s %s", req.Method, req.URL.Path)
 			http.Error(w, "rejected", 400)
 			return
+		}
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Error("cannot read local Feishu payload", err)
+		}
+		if strings.Contains(string(body), ownerQuestion) {
+			if req.URL.Path != originalReply {
+				t.Error("the Task question went to a different topic")
+			}
+			questions.Add(1)
+		}
+		if req.URL.Path == independentReply {
+			independentSends.Add(1)
 		}
 		fmt.Fprintf(w, `{"code":0,"data":{"message_id":"om_reply_%d"}}`, sends.Add(1))
 	}))
@@ -890,6 +938,129 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	drain()
 	if sends.Load() != 4 || len(p.requests) != acceptedModels {
 		t.Fatal("duplicate GitHub observation repeated model work or notified the original topic again")
+	}
+
+	var previews, textDeltas atomic.Int64
+	a.Sink = func(e agent.Event) {
+		if strings.HasPrefix(e.Kind, "ui_preview_") || strings.HasPrefix(e.Kind, "message_") {
+			previews.Add(1)
+		}
+		if e.Kind == "message_update" && e.Text == githubPreviewText {
+			textDeltas.Add(1)
+		}
+	}
+	a.Provider = githubStreamingProvider{p}
+	const noAction = "The failure is unrelated to the original Task. No action needed."
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if !isGitHubFollowup(req) {
+			return llm.GenerationResult{}, errors.New("unexpected work for a matched check that needs no action")
+		}
+		if !githubToolReturned(req) {
+			return calls(ui.ShowName, githubPreviewWidget), nil
+		}
+		return llm.GenerationResult{Text: noAction}, nil
+	}
+	poll(snapshot{head: nextHead, checks: []check{{10, "failure"}}})
+	drain()
+	if got := scalar(t, s, `SELECT count(*) FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence JOIN run r USING(run_id) WHERE o.source_id=10 AND r.status='completed'`); got != 1 || len(p.requests) != acceptedModels+2 {
+		t.Fatal("the new matched observation did not reach and finish Main exactly once")
+	}
+	if sends.Load() != 4 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 {
+		t.Fatalf("a matched observation with no action notified the original topic. Feishu sends grew from 4 to %d", sends.Load())
+	}
+	history, err := r.history.List(ctx, idAgent(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range history {
+		for _, part := range m.Content {
+			if strings.Contains(part.Text, noAction) || strings.Contains(part.Text, "Provisional result") {
+				t.Fatal("quiet Main published its conclusion or widget in Conversation")
+			}
+		}
+	}
+	if previews.Load() != 0 || scalar(t, s, `SELECT count(*) FROM ui_widget w JOIN tool_invocation i USING(invocation_id) WHERE w.message_id IS NULL AND i.status='succeeded'`) != 1 {
+		t.Fatal("quiet Main failed to stage a real widget or exposed a preview")
+	}
+
+	questionArgs := fmt.Sprintf(`{"operation":"request_input","taskRef":%q,"prompt":%q}`, ref, ownerQuestion)
+	questionRound := 0
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if !isGitHubFollowup(req) {
+			return llm.GenerationResult{}, errors.New("owner question created unrelated work")
+		}
+		questionRound++
+		switch questionRound {
+		case 1:
+			return calls(task.ManageName, `{"operation":"request_input","taskRef":"task:other","prompt":"Ask outside the bound Task."}`), nil
+		case 2:
+			return calls(task.ManageName, questionArgs), nil
+		case 3:
+			return calls(task.ManageName, questionArgs, fmt.Sprintf(`{"operation":"append","taskRef":%q,"instruction":"Follow up without the answer."}`, ref)), nil
+		}
+		return llm.GenerationResult{Text: "I have asked the owner a question."}, nil
+	}
+	question := snapshot{head: nextHead, checks: []check{{11, "failure"}}}
+	poll(question)
+	drain()
+	items, err := s.TaskFeedbacks(ctx, ref, "")
+	if err != nil || len(items.Items) != 1 || items.Items[0].Prompt != ownerQuestion || items.Items[0].TaskRef != ref {
+		t.Fatal("the explicit question was not saved on the original Task", items, err)
+	}
+	if questions.Load() != 1 || sends.Load() != 5 || scalar(t, s, `SELECT count(*) FROM task_feedback_policy_binding WHERE graph_revision IS NOT NULL`) != 1 {
+		t.Fatal("expected one managed task question on the original topic", questions.Load(), sends.Load(), deliveryRows(t, s))
+	}
+	if scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 || previews.Load() != 0 {
+		t.Fatal("asking a question continued the Task or exposed a plain reply")
+	}
+	if denied := scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN github_task_followup f USING(run_id) JOIN github_observation o ON o.sequence=f.observation_sequence WHERE o.source_id=11 AND json_extract(i.result_json,'$.error.code')='PERMISSION_DENIED'`); denied != 2 ||
+		scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN github_task_followup f USING(run_id) JOIN github_observation o ON o.sequence=f.observation_sequence WHERE o.source_id=11 AND i.status='succeeded'`) != 2 {
+		t.Fatal("foreign question, retry, or second Task action did not respect the accepted source receipt", denied)
+	}
+	questionModels := len(p.requests)
+	poll(question)
+	drain()
+	if sends.Load() != 5 || len(p.requests) != questionModels {
+		t.Fatal("repeated observation asked the same question again")
+	}
+
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if !githubToolReturned(req) {
+			return calls(task.ManageName, questionArgs), nil
+		}
+		return llm.GenerationResult{Text: "Unable to add another question."}, nil
+	}
+	poll(snapshot{head: nextHead, checks: []check{{12, "failure"}}})
+	drain()
+	if sends.Load() != 5 || scalar(t, s, `SELECT count(*) FROM task_feedback`) != 1 ||
+		scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN github_task_followup f USING(run_id) JOIN github_observation o ON o.sequence=f.observation_sequence WHERE o.source_id=12 AND json_extract(i.result_json,'$.error.code')='PERMISSION_DENIED'`) != 1 {
+		t.Fatal("later observation replaced the pending owner question")
+	}
+
+	p.respond = func(llm.GenerationRequest) (llm.GenerationResult, error) {
+		return llm.GenerationResult{Text: "Answer to a different user message."}, nil
+	}
+	if _, err = r.AcceptInbound(ctx, interaction.InboundEvent{Channel: binding.Channel, Subject: binding.Subject, Destination: binding.Destination, EventID: "evt-independent", SourceID: "om_independent", Content: conversation.Text("Ask something unrelated.")}); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+	if sends.Load() != 6 || independentSends.Load() != 1 || textDeltas.Load() != 1 {
+		t.Fatal("quiet source policy suppressed an unrelated user's stream or reply")
+	}
+
+	p.respond = func(llm.GenerationRequest) (llm.GenerationResult, error) {
+		return llm.GenerationResult{Text: "No work needed for this check."}, nil
+	}
+	poll(snapshot{head: nextHead, checks: []check{{13, "failure"}}})
+	activateGitHubVersion(t, host, "", "1.0.2", "github-original-topic-rollback", legacy)
+	drain()
+	if sends.Load() != 6 || textDeltas.Load() != 1 || scalar(t, s, `SELECT count(*) FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence JOIN run r USING(run_id) WHERE o.source_id=13 AND r.status='completed'`) != 1 {
+		t.Fatal("rolling back the source graph changed the accepted notification recipe")
+	}
+	poll(snapshot{head: nextHead, checks: []check{{14, "failure"}}})
+	drain()
+	if sends.Load() != 7 || textDeltas.Load() != 2 {
+		t.Fatal("a newly accepted legacy observation did not use its original reply policy")
 	}
 }
 

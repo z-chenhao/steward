@@ -228,6 +228,16 @@ func (t *tools) executeTaskAdmission(ctx context.Context, inv tool.Invocation) (
 	}
 }
 
+// Only consumed inputs or accepted runtime causes may identify a Task receipt.
+func taskRequestSource(ctx context.Context, tx *sql.Tx, runID string) (string, error) {
+	var source string
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(
+ (SELECT i.message_id FROM main_input i WHERE i.run_id=r.run_id AND i.sequence<=json_extract(r.checkpoint_json,'$.input_sequence') ORDER BY i.sequence DESC LIMIT 1),
+ (SELECT request_id FROM main_inbox b WHERE b.run_id=r.run_id ORDER BY b.sequence DESC LIMIT 1),
+ (SELECT request_id FROM github_task_followup f WHERE f.run_id=r.run_id AND f.state IN('assigned','continued')),'') FROM run r WHERE r.run_id=?`, runID).Scan(&source)
+	return source, err
+}
+
 func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, label taskLabel, feedback feedbackPolicy) (tool.Result, error) {
 	result := tool.Failure("PERMISSION_DENIED")
 	completion := false
@@ -240,7 +250,6 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 		if err != nil {
 			return err
 		}
-		var source string
 		if kind != "main" {
 			return nil
 		}
@@ -286,20 +295,17 @@ func (t *tools) executeTaskWithLabel(ctx context.Context, inv tool.Invocation, l
 		if err != sql.ErrNoRows {
 			return err
 		}
-		// The source is the latest consumed input, never a late unconsumed Steering.
-		if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT i.message_id FROM main_input i WHERE i.run_id=r.run_id AND i.sequence<=json_extract(r.checkpoint_json,'$.input_sequence') ORDER BY i.sequence DESC LIMIT 1),(SELECT request_id FROM main_inbox b WHERE b.run_id=r.run_id ORDER BY b.sequence DESC LIMIT 1),'') FROM run r WHERE r.run_id=?`, t.claim.RunID()).Scan(&source); err != nil {
+		source, err := taskRequestSource(ctx, tx, t.claim.RunID())
+		if err != nil {
 			return err
 		}
 		if source == "" {
-			err = tx.QueryRowContext(ctx, `SELECT request_id FROM github_task_followup WHERE run_id=? AND state IN('assigned','continued')`, t.claim.RunID()).Scan(&source)
-			if err != nil {
-				return agent.ErrConflict
-			}
+			return agent.ErrConflict
 		}
 
 		err = tx.QueryRowContext(ctx, `SELECT receipt_json FROM task_request WHERE source_message_id=? AND request_hash=?`, source, hash).Scan(&receipt)
 		if err == sql.ErrNoRows {
-			allowed, err := t.runs.checkGitHubAppend(ctx, tx, t.claim.RunID(), request)
+			allowed, err := t.runs.checkGitHubTaskAction(ctx, tx, t.claim.RunID(), request)
 			if err != nil {
 				return err
 			}

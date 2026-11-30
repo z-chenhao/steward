@@ -52,8 +52,8 @@ func (t *tools) prepareFeedbackPolicy(ctx context.Context, inv tool.Invocation) 
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_invocation WHERE invocation_id=?)`, inv.ID).Scan(&accepted); err != nil || accepted {
 			return err
 		}
-		var source string
-		if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT i.message_id FROM main_input i WHERE i.run_id=r.run_id AND i.sequence<=json_extract(r.checkpoint_json,'$.input_sequence') ORDER BY i.sequence DESC LIMIT 1),(SELECT request_id FROM main_inbox b WHERE b.run_id=r.run_id ORDER BY b.sequence DESC LIMIT 1),'') FROM run r WHERE r.run_id=?`, t.claim.RunID()).Scan(&source); err != nil {
+		source, err := taskRequestSource(ctx, tx, t.claim.RunID())
+		if err != nil {
 			return err
 		}
 		if source == "" {
@@ -62,7 +62,7 @@ func (t *tools) prepareFeedbackPolicy(ctx context.Context, inv tool.Invocation) 
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_request WHERE source_message_id=? AND request_hash=?)`, source, p.requestHash).Scan(&accepted); err != nil || accepted {
 			return err
 		}
-		allowed, err := t.runs.checkGitHubAppend(ctx, tx, t.claim.RunID(), q)
+		allowed, err := t.runs.checkGitHubTaskAction(ctx, tx, t.claim.RunID(), q)
 		if err != nil || !allowed {
 			return err
 		}

@@ -263,14 +263,14 @@ func (s *Store) AcceptGeneration(ctx context.Context, tx *sql.Tx, request llm.Ge
 	return nil
 }
 
-func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run) (bool, error) {
+func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run) (agent.ReplyDisposition, error) {
 	if run.Checkpoint.Result != nil && r.plugins != nil {
 		out, err := r.PluginHook(ctx, c, rsiplugin.HookInput{Stage: rsiplugin.PrepareReply, Execution: rsiplugin.Execution{RunID: run.ID, Role: string(run.Kind), Step: run.Checkpoint.Step}, Text: run.Checkpoint.Result.Text, Reference: run.Checkpoint.ExchangeID})
 		if err != nil {
-			return false, err
+			return agent.ReplySuperseded, err
 		}
 		if out.Reject {
-			return false, tool.ErrApprovalDenied
+			return agent.ReplySuperseded, tool.ErrApprovalDenied
 		}
 		if out.Text != nil {
 			value := *run.Checkpoint.Result
@@ -279,11 +279,15 @@ func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run
 		}
 	}
 	if run.Kind == "worker" {
-		return r.prepareWorkerReply(ctx, c, run)
+		ready, err := r.prepareWorkerReply(ctx, c, run)
+		if ready {
+			return agent.ReplyReady, err
+		}
+		return agent.ReplySuperseded, err
 	}
-	ready := false
+	disposition := agent.ReplySuperseded
 	err := r.write(ctx, func(tx *sql.Tx) error {
-		ready = false
+		disposition = agent.ReplySuperseded
 		if err := fence(ctx, tx, c); err != nil {
 			return err
 		}
@@ -292,7 +296,7 @@ func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run
 			return err
 		}
 		if count > 0 {
-			ready = true
+			disposition = agent.ReplyReady
 			return nil
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM main_input WHERE run_id=? AND sequence>?`, run.ID, run.Checkpoint.InputSequence).Scan(&count); err != nil {
@@ -307,6 +311,15 @@ func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run
 		}
 		if version != run.Version {
 			return agent.ErrConflict
+		}
+		var quiet bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence
+ WHERE f.run_id=? AND f.state='assigned' AND `+githubTaskActionReport+`)`, run.ID).Scan(&quiet); err != nil {
+			return err
+		}
+		if quiet {
+			disposition = agent.ReplyQuiet
+			return settleReply(ctx, tx, c, run)
 		}
 		messageID := "reply:" + run.Checkpoint.ExchangeID
 		deliveryID := "delivery:" + messageID
@@ -371,10 +384,10 @@ func (r *Runs) PrepareReply(ctx context.Context, c agent.RunClaim, run agent.Run
 		if err := freezeMessageRoute(ctx, tx, messageID, run.ID); err != nil {
 			return err
 		}
-		ready = true
+		disposition = agent.ReplyReady
 		return runEvent(ctx, tx, run.ID, "main_reply.prepared", 1)
 	})
-	return ready, err
+	return disposition, err
 }
 
 func (r *Runs) DeliverReply(ctx context.Context, c agent.RunClaim, run agent.Run) error {
@@ -420,21 +433,25 @@ func (r *Runs) DeliverReply(ctx context.Context, c agent.RunClaim, run agent.Run
 		if err := fence(ctx, tx, c); err != nil {
 			return err
 		}
-		cp := run.Checkpoint
-		if cp.SerialInputs {
-			cp.RepliedInputSequence = cp.InputSequence
-		}
-		cp.Step++
-		cp.Phase = "settle"
-		cp.ExchangeID = ""
-		cp.Result = nil
 		r.host.boundary("before_reply_checkpoint")
-		return checkpoint(ctx, tx, c, run.Version, cp)
+		return settleReply(ctx, tx, c, run)
 	})
 	if err == nil {
 		r.host.boundary("after_reply_checkpoint")
 	}
 	return err
+}
+
+func settleReply(ctx context.Context, tx *sql.Tx, c agent.RunClaim, run agent.Run) error {
+	cp := run.Checkpoint
+	if cp.SerialInputs {
+		cp.RepliedInputSequence = cp.InputSequence
+	}
+	cp.Step++
+	cp.Phase = agent.SettlePhase
+	cp.ExchangeID = ""
+	cp.Result = nil
+	return checkpoint(ctx, tx, c, run.Version, cp)
 }
 
 func (r *Runs) Trace(ctx context.Context, c agent.RunClaim, e agent.Event) (agent.Event, error) {

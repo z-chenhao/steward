@@ -236,7 +236,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 
 	addOwnerCases(&policy, d.Discovery, toolDiscoveryCases, discovery.Contract)
 	if d.GitHub != "" {
-		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version == "1.0.2")
+		cases, err := githubCases(selected["github-pr-followup"].Manifest.Version)
 		if err != nil {
 			return err
 		}

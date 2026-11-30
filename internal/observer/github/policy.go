@@ -16,7 +16,9 @@ type Method struct {
 type ReadStep func(context.Context, Config, Ticket, contract.Request, []byte) (contract.Plan, error)
 
 func ValidRecipe(r contract.Recipe) bool {
-	return r.ObservationBytes > 0 && r.ObservationBytes <= 65536 && r.GoalBytes > 0 && r.GoalBytes <= 65536 && len(r.Notice) <= 512 && len(r.Method) <= 2048 && utf8.ValidString(r.Notice) && utf8.ValidString(r.Method)
+	return r.ObservationBytes > 0 && r.ObservationBytes <= 65536 && r.GoalBytes > 0 && r.GoalBytes <= 65536 &&
+		len(r.Notice) <= 512 && len(r.Method) <= 2048 && utf8.ValidString(r.Notice) && utf8.ValidString(r.Method) &&
+		(r.Report == "" || r.Report == contract.ReportTaskAction)
 }
 
 // Preview is just UTF-8 byte projection. The owning version supplies the limits
