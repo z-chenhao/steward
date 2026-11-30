@@ -42,11 +42,12 @@ RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
 TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
 # The approval roots share a five-second context across three Drain phases.
-# The 40,000-block MCP frame must complete within the real tool deadline.
-# Give these roots the full CPU budget before overlapping independent tests.
-SERIAL_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
-                 'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
-                 'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
+# Preserve the original placement of these isolated roots in extended shard 1.
+SHARD_ONE_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
+                    'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
+                    'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
+# The 16-page MCP catalog also needs the full CPU budget in its assigned shard.
+SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog']
 # Independently compiled plugin and retained-version cases have enlarged this
 # package. Bound process batches rather than relaxing its aggregate alarm.
 SQLITE_BATCH_SIZE = 8
@@ -195,7 +196,7 @@ def shard_names(names, shard, seconds=None):
     if shard is None:
         return names
     index, total = shard
-    serial = [name for name in SERIAL_SQLITE if name in names]
+    serial = [name for name in SHARD_ONE_SQLITE if name in names]
     regular = [name for name in names if name not in serial]
     buckets = partitions(regular, total, seconds) if regular else []
     while len(buckets) < total:

@@ -203,7 +203,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         for feature, inherited in product(('Artifact', 'MCP'), (None, '2')):
             pattern = race.SQLITE_PATTERNS[feature.lower() + '-sqlite']
             chosen = [f'Test{feature}New{i:02}' for i in reversed(range(19))]
-            isolated = ['TestMCPPluginOriginalFrameWithFortyThousandTextBlocks'] if feature == 'MCP' else []
+            isolated = ['TestMCPPluginOriginalFrameWithFortyThousandTextBlocks',
+                        'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'] if feature == 'MCP' else []
             names = [*race.SERIAL_SQLITE, 'TestUnrelated', *chosen]
             with self.subTest(feature=feature, inherited=inherited), tempfile.TemporaryDirectory() as directory:
                 selected = []
@@ -437,6 +438,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
 
         names = [*race.SERIAL_SQLITE, *[f'TestMemoryItem{i:02}' for i in range(17)]]
         costs = {name: float(i + 1) for i, name in enumerate(names)}
+        catalog = 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'
         for total in (2, 3):
             with self.subTest(total=total):
                 combined = []
@@ -457,6 +459,13 @@ class AppsRaceInventoryTests(unittest.TestCase):
                         self.assertEqual(res['returncode'], 0)
                         self.assertTrue(res['selection_complete'])
                         self.assertEqual(res['shard'], f'{idx}/{total}')
+                        if idx == {2: 2, 3: 1}[total]:
+                            self.assertIn(catalog, res['isolated_tests'])
+                            self.assertIn(catalog, res['workers'][0]['expected_tests'])
+                        else:
+                            self.assertNotIn(catalog, res['expected_tests'])
+                        if catalog in res['isolated_tests']:
+                            self.assertEqual(res['workers'][0]['gomaxprocs'], 4)
                         combined.extend(res['expected_tests'])
                 self.assertEqual(Counter(combined), Counter(names))
 

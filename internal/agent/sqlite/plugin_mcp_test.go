@@ -601,7 +601,8 @@ func TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog(t *testin
 		t.Fatal(err)
 	}
 	if sources != 17 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND json_extract(result_json,'$.text')='original sixteen-page boundary'`) != 1 {
-		t.Fatal("managed method narrowed the original catalog boundary", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND json_extract(result_json,'$.error.code')='TIMEOUT'`)
+		t.Fatalf("managed method did not accept the original peer catalog: source callbacks=%d/17, timed-out invocations=%d", sources, timeouts)
 	}
 	var toolsJSON string
 	if err := s.db.QueryRow(`SELECT c.tools_json FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id JOIN tool_invocation i USING(run_id) WHERE i.tool_name='mcp__managed__read'`).Scan(&toolsJSON); err != nil {
