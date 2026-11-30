@@ -41,7 +41,7 @@ func (r *Runs) ReadMemoryEvidence(ctx context.Context, q evidence.Request, store
 		return evidence.Page{}, err
 	}
 	scope := recall.Scope{UserID: access.scope.UserID, AgentID: access.scope.AgentID}
-	record, err := store.ReadEvidence(ctx, scope, id, access.floor, q.LinksOffset, vault)
+	record, err := store.ReadRevisionEvidence(ctx, scope, id, access.floor, q.LinksOffset, vault)
 	if err != nil {
 		return evidence.Page{}, memoryEvidenceError(err)
 	}
@@ -52,21 +52,26 @@ func (r *Runs) ReadMemoryEvidence(ctx context.Context, q evidence.Request, store
 		access.pageGraph = q.PageRevision
 	}
 	page := evidence.Page{Ref: q.Ref, Kind: "memory", OccurredAt: record.CreatedAt, Links: []evidence.Link{}}
+	if record.Historical {
+		page.Representation = "memory_history"
+	}
 	if err = r.evidenceWindow(ctx, access, &page, record.Text, q); err != nil {
 		return evidence.Page{}, err
 	}
-	refs := record.Refs
-	take, next, err := r.evidenceLinkWindow(ctx, access, q, len(refs))
+	take, next, err := r.evidenceLinkWindow(ctx, access, q, len(record.Links))
 	if err != nil {
 		return evidence.Page{}, err
 	}
 	page.NextLinksOffset = next
-	refs = refs[:take]
-	for _, ref := range refs {
-		if !evidence.ValidRef(ref) {
+	for _, link := range record.Links[:take] {
+		if link.Relation != "source" {
+			page.Links = append(page.Links, link)
 			continue
 		}
-		visible, err := r.memoryEvidenceSourceVisible(ctx, access, scope, ref)
+		if !evidence.ValidRef(link.Ref) {
+			continue
+		}
+		visible, err := r.memoryEvidenceSourceVisible(ctx, access, scope, link.Ref)
 		if errors.Is(err, agent.ErrClaimLost) {
 			return evidence.Page{}, artifact.ErrNotFound
 		}
@@ -74,11 +79,11 @@ func (r *Runs) ReadMemoryEvidence(ctx context.Context, q evidence.Request, store
 			return evidence.Page{}, evidenceReadError(err)
 		}
 		if visible {
-			page.Links = append(page.Links, evidence.Link{Relation: "source", Ref: ref})
+			page.Links = append(page.Links, link)
 		}
 	}
 	r.host.boundary("after_evidence_read")
-	if err = store.RecheckEvidence(ctx, record); err != nil {
+	if err = store.RecheckRevisionEvidence(ctx, scope, id, access.floor, q.LinksOffset, record); err != nil {
 		return evidence.Page{}, memoryEvidenceError(err)
 	}
 	current, err := ownerAccess()

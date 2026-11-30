@@ -26,11 +26,13 @@ const githubEvidenceRows = ` FROM github_task_followup f
  AND f.privacy_epoch=b.privacy_epoch AND w.intent_privacy_epoch=b.privacy_epoch AND o.intent_privacy_epoch=b.privacy_epoch
  AND (o.binding_generation=b.generation OR (o.binding_generation IS NULL AND b.rule_event_kind=''))
  AND b.task_epoch=t.task_epoch AND t.status IN ('active','completed') AND t.explicit_end_epoch<t.task_epoch
+ AND (?='' OR EXISTS(SELECT 1 FROM github_task_followup cause WHERE cause.run_id=?
+   AND cause.task_id=f.task_id AND cause.scope=f.scope AND cause.generation=f.generation AND cause.privacy_epoch=f.privacy_epoch))
  AND ((f.state='assigned' AND f.task_epoch=t.task_epoch)
    OR (f.state='continued' AND f.continued_epoch>f.task_epoch AND f.continued_epoch<=t.task_epoch))`
 
 func (a evidenceAccess) githubEvidenceArgs() []any {
-	return []any{a.githubScopesJSON, a.scope.AgentID, a.conversation, a.epoch, a.floor, a.floor}
+	return []any{a.githubScopesJSON, a.scope.AgentID, a.conversation, a.epoch, a.floor, a.floor, a.githubRunID, a.githubRunID}
 }
 
 // ReadGitHubLinkedEvidence takes the owner's configured source without

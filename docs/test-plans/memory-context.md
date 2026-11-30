@@ -16,7 +16,7 @@ Recall 系统夹具必须在真实上下文压缩后识别已完成的 Task 更�
 | --- | --- | --- |
 | [F-009](../features/memory-context.md#f-009) | 验证同义事实归并、明确纠正替代、证据不足保留低置信、遗忘后不可继续使用旧上下文。 | 必须通过目标入口补齐闭环；不能只直接调用底层方法 |
 | [F-010](../features/memory-context.md#f-010) | 验证可见范围、来源、时间、冻结恢复及索引故障不产生不完整成功结果。 | 保护已接通的限定范围；Live/配置另行验证 |
-| [F-010](../features/memory-context.md#f-010) | 消息→任务→产物/原文的真实引用链，验证正确定位、摘要外分页续读、来源、预算及每跳/链接权限；覆盖缺失/过期/循环、跨作用域、Forget 与恢复。 | 本机另支持 Memory 原文、可见来源及确切 GitHub 接续证据。Main Memory/GitHub 导航、其他外部来源和真实模型导航质量仍待补 |
+| [F-010](../features/memory-context.md#f-010) | 消息→任务→产物/原文的真实引用链，验证正确定位、摘要外分页续读、来源、预算及每跳/链接权限；覆盖缺失/过期/循环、跨作用域、Forget 与恢复。 | 本机验证 Memory 修订与可见来源。新版接续 Main 验证 Task 内的确切 PR 观察及旧冻结声明。 |
 | [F-011](../features/memory-context.md#f-011) | 用长对话验证关键事实与待办保留、来源可定位及模型窗口约束。 | 必须通过目标入口补齐闭环；不能只直接调用底层方法 |
 
 新增上下文回归验证：新 Run 的独立召回证据位于 history 与当前输入之间，旧 inline 策略保持原消息形状；两者均保留当前 user 正文及工具调用/结果顺序；历史证据按原始时间排序并转义边界；同输入的工具续轮、摘要、重试及重启复用结果，新输入重新检索。Conversation 与 Memory 两路覆盖超过候选限额的工作集重复项，保证工作集之外的证据仍可进入结果；已消费且压缩移出的原文可恢复，尚未消费的输入不可提前导入。普通对象 ID 经真实 Main 原文读取→附件→Task 的调用链验证，存储与模型投影分别检查，权限拒绝与历史回执重放保持不变。`make test-memory` 在必需 CI memory-context lane 内执行 Conversation 候选排除、工具 ID 投影及原文读取的 race 回归；普通 ID 的本机入口和 Task 追加指令另有真实调用链回归。UI 的任意状态、动作参数、Schema 与重复键 JSON 不得被当作宿主身份字段重写。
@@ -39,15 +39,16 @@ Recall 系统夹具必须在真实上下文压缩后识别已完成的 Task 更�
 | [tests/system/verify_recall.py](../../tests/system/verify_recall.py) | 已有相关回归入口；具体断言以实现为准，不代表覆盖全部目标 |
 | [internal/agent/sqlite/evidence_test.go](../../internal/agent/sqlite/evidence_test.go) | 共享 Actor/Provider/Tool 管线形成 current 消息→真实 Task→已授权附件链，UTF-8 原文续读、单跳循环、关系分页、SQLite 重开、读取回执重放、无新增 grant、隐藏/跨域/过期引用及 Forget 竞态；另一 Store 持有 WAL writer 时，本机读取与已完成 Accept/Prepare/Start 的 Main handler 均能在 500 ms 内读取原文 |
 | [internal/evidence/evidence_test.go](../../internal/evidence/evidence_test.go) | 严格 schema、重复/null/伪造作用域拒绝、UTF-8 有界字节窗口与可前进游标 |
-| [internal/agent/sqlite/evidence_memory_test.go](../../internal/agent/sqlite/evidence_memory_test.go) | Owner 精读覆盖跨用户/Agent、删除/替代、持有 WAL writer、未 Flush intent、同 ConversationID 的外用户归属、可见来源分页。阻塞 SecretStore 期间提交 Forget、纠正或 tombstone，迟到结果整页拒绝 |
+| [internal/agent/sqlite/evidence_memory_test.go](../../internal/agent/sqlite/evidence_memory_test.go) | Owner 精读覆盖跨用户/Agent、删除、持有 WAL writer、未 Flush intent、同 ConversationID 的外用户归属、可见来源分页。替代关系只打开确切相邻修订和原始可见来源。阻塞 SecretStore 期间提交 Forget、纠正或 tombstone，迟到结果整页拒绝 |
 | [tests/system/verify_github_evidence.py](../../tests/system/verify_github_evidence.py) | CLI 创建 Task 和绑定，由真实 Actor 接纳合成 PR 观察，再验证双向精确读取、UTF-8 续页、CI 结论、配置/撤权/重绑/Forget 及数据库逻辑内容不变。以 `--binary bin/steward --evidence evidence/github-linked.json` 运行 |
-| [internal/agent/sqlite/evidence_github_test.go](../../internal/agent/sqlite/evidence_github_test.go) | 同代多个 Task epoch 的观察可导航，真实 Main claim 无 GitHub 链接，返回前撤销可省略旧链接 |
+| [internal/agent/sqlite/evidence_github_test.go](../../internal/agent/sqlite/evidence_github_test.go) | 同代多个 Task epoch 的观察可导航。旧 Run 保留 v1 请求和 Task 链接。v2 接续 Main 双向精读本 Task 的确切 PR 正文，猜测另一个真实 Task 的观察 ID 返回 NOT_FOUND。 |
+| [tests/system/verify_channels.py](../../tests/system/verify_channels.py) | Memory 页面和真实 CLI 读取相邻修订和替代前的确切 Conversation 来源。Forget 后两端拒绝打开整条被遗忘的修订链。用 `python3 tests/system/runner.py --gate channels --binary bin/steward --evidence "$(mktemp -d)"` 复现。 |
 | [cmd/steward/evidence_test.go](../../cmd/steward/evidence_test.go) | 真实 CLI 重开续读产物和密封 Memory，覆盖无 embedding、执行依赖故障、来源校验、坏密文/缺钥/坏钥、旧明文表示和原文落盘边界 |
 | [internal/agent/child_test.go](../../internal/agent/child_test.go) | Main Conversation 导航不进入 Worker/Child 的冻结工作面；旧 catalog Select 不自动追加新工具由 evidence 存储回归验证 |
 | [internal/llm/fake/context_test.go](../../internal/llm/fake/context_test.go) | 确定性 Delegate fixture 消费摘要保留的已接纳回执与 Host Task update，再次摘要仍保留进度；旧摘要位于新显式输入之前时不抑制新请求，仅验证测试协议而不代表模型语义质量 |
 
 - **F-009 质量边界**：结构化模型提炼已接入；真实模型的语义归一、遗漏和误提取质量需要持续外部评测，不能用 Fake 结果替代模型效果。
-- **F-010 剩余覆盖**：Main 的 Memory 精读/解密和 GitHub 导航、替代谱系及其他外部来源尚待接通。实际模型自主导航路径的质量需外部效果评测。
+- **F-010 剩余覆盖**：Main 的 Memory 文档走 memory_manage。其他外部来源及实际模型自主导航路径的质量需要后续验证。
 - **F-011 剩余覆盖**：用外部模型评测验证长对话中的目标、约束、决策和待办保留质量；软件测试只证明上下文选择、冻结、隔离与恢复。
 
 ## 详细测试入口与证明边界

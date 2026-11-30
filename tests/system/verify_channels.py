@@ -1041,11 +1041,29 @@ def memory_inspection(binary, evidence, report):
             require(fingerprint()==before, 'Memory browsing changed archived domain records')
             h.stop(); h.start()
             require(h.http('/api/developer/memory')['total']==len(items), 'Memory restart lost current entries')
+            h.command('memory', 'manage', 'automatic-memory-correction', text=json.dumps(dict(
+                operation='remember', content='I prefer quiet river paths in the morning', supersedes=automatic['ref'])))
+            h.command('memory', 'work')
+            historical = h.command('evidence', 'read', text=json.dumps(dict(ref=automatic['ref'])))
+            require(historical['representation']=='memory_history' and not historical.get('text'),
+                    'exact historical evidence exposed superseded body')
+            successor = next(link['ref'] for link in historical['links'] if link['relation']=='superseded_by')
+            current = h.command('evidence', 'read', text=json.dumps(dict(ref=successor)))
+            require(any(link['relation']=='supersedes' and link['ref']==automatic['ref'] for link in current['links']),
+                    'revision successor lost the exact predecessor')
+            require(any(link['relation']=='source' and link['ref']==source['ref'] for link in historical['links']),
+                    'historical revision lost its original visible source')
+            history_page = h.http('/api/developer/memory?' + urlencode(dict(ref=automatic['ref'], source=source['ref'])))['items'][0]
+            require(history_page['replaced_by']==successor and any('I prefer walking' in item.get('text','') for item in history_page['sources']),
+                    'owner page lost original source during revision navigation')
             h.command('memory', 'manage', 'memory-forget', text=json.dumps(dict(operation='forget', memory_ref=automatic['ref'])))
-            h.http('/api/developer/memory?' + urlencode(dict(ref=automatic['ref'])), expected=404)
+            for ref in (automatic['ref'], successor):
+                h.http('/api/developer/memory?' + urlencode(dict(ref=ref)), expected=404)
+                denied = h.command('evidence', 'read', text=json.dumps(dict(ref=ref)), ok=False)
+                require(denied.returncode != 0 and not denied.stdout, 'Forget left an exact revision readable')
             h.command('memory', 'work')
             require('walking by the river' not in json.dumps(h.http('/api/developer/memory?status=all')), 'Forget resurrected old memory content')
-            report['scenarios']['memory'] = dict(records=len(items), encrypted=True, read_only=True, source_content=True, restart=True, forget=True)
+            report['scenarios']['memory'] = dict(records=len(items), encrypted=True, read_only=True, source_content=True, exact_revision_navigation=True, restart=True, forget=True)
             report['checks'].append('Memory: real encrypted automatic/tool/local records, Unicode content search, source evidence and Trace links, keyset pagination, retired metadata, owner auth, native/mobile/theme browser flows, read-only restart and Forget')
             h.stop()
         finally:

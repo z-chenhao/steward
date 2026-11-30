@@ -43,13 +43,16 @@ func TestMemoryEvidenceReferenceIsOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestGitHubEvidenceReferenceIsCanonicalAndOwnerOnly(t *testing.T) {
+func TestGitHubEvidenceReferenceIsCanonicalAndVersioned(t *testing.T) {
 	const valid = `{"ref":"github:42"}`
 	if _, err := ParseOwner(valid); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Parse(valid); err == nil || ValidRef("github:42") {
-		t.Fatal("GitHub evidence escaped owner-only parsing")
+		t.Fatal("GitHub evidence escaped the historical Main contract")
+	}
+	if q, err := ParseMain(`{"kind":"github","ref":"42"}`, 2); err != nil || q.Ref != "github:42" {
+		t.Fatal("current Main did not resolve the typed GitHub observation", q, err)
 	}
 	for _, raw := range []string{`{"ref":"github:0"}`, `{"ref":"github:042"}`, `{"ref":"github:+42"}`, `{"ref":"github:-42"}`, `{"ref":"github:9223372036854775808"}`} {
 		if _, err := ParseOwner(raw); err == nil {

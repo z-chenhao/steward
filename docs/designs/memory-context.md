@@ -103,23 +103,23 @@ Conversation 使用同会话的精确消息 ID 读取，尚未 Flush 的新输�
 
 原文按字节 offset 读取，UTF-8 范围向前收敛到完整字符，返回能继续前进的 next_offset；二进制不转 Base64。链接单次读取最多 21 个候选，显示至多 20 个已授权链接，用 next_links_offset 继续候选页；失效/隐藏项被省略，因此页可少于 20 项。关系是动态当前视图，跨次新增关联可能改变页位置；不承诺跨调用的图快照。具体 Tool 调用的已接受结果继续由原 ToolInvocation 管线冻结和重放，恢复不会重新执行一次已经成功的读取。
 
-Main 的 current 只选择 checkpoint.input_sequence 之前的已消费用户输入，不越过正在处理轮次的输入边界；本机 current 为最新已接受输入。WorkerTools/ChildTools 显式移除新工具，避免 Child 借共享 TaskID 导航父任务或完整 Conversation。没有迁移，也不修改既有工具 Spec 或冻结 capability；新 Main 冻结新增工具，旧 Run 的精确 catalog 仍可正常 Select，旧调用不获得新能力。
+Main 的 current 只选择 checkpoint.input_sequence 之前的已消费用户输入，不越过正在处理轮次的输入边界；本机 current 为最新已接受输入。WorkerTools/ChildTools 移除该工具。新 Main 冻结 v2 工具声明。旧 Run 通过原 v1 声明恢复，接纳处理按该 Run 已存的确切工具版本解析参数和读取关联。
 
 ### 本机 Memory 精读
 
-本机所有者可用现有 `evidence read` 精读一条确切的当前 Memory 记录。CLI 解析增补 `memory:`，Main 的 ToolSpec、解析和冻结 catalog 保持原契约。Main 的结果会进入持久 ToolInvocation、checkpoint 和 trace，解密接入需要独立的原文保留政策。
+本机所有者用现有 `evidence read` 读取一个确切的 Memory 修订。Main 和 Worker 密封文档走独立的 memory_manage read 和冻结策略。导航使用 `memory_record.supersedes_memory_id` 的确切相邻关系。统一使用现有 `memory:` 引用。曾考虑给历史版本引入另一种可持久引用，现有记录 ID 已唯一标识修订。该投影保持私有实验级。
 
-宿主取得本机 UserID、当前 Agent、隐私 epoch 和 Forget 时间边界。Memory SQLite 沿用当前记录的用户/Agent scope、active 旧明文或密封记录、未删除及未替代判定，并限制记录时间晚于 Forget。SQL 行在 Vault 读取 SecretStore 前关闭。密封记录以既有 ID、用户和 scope 组成的 AAD 验证，失败时不返回记录。旧可见明文沿原表示读取。控制启动沿用数据根检查和 schema 打开方式，跳过保护迁移、Curator 与 embedding 初始化。原文只进入本机响应。
+宿主取得本机 UserID、当前 Agent、隐私 epoch 和 Forget 时间边界。Memory SQLite 校验作用域、删除、退役、依赖和到期，要求记录时间晚于 Forget。历史修订由持久后继确认。SQL 行在 Vault 读取 SecretStore 前关闭。密封记录以既有 ID、用户和 scope 组成的 AAD 验证，失败时不返回记录。旧可见明文沿原表示读取。控制启动沿用数据根检查和 schema 打开方式，跳过保护迁移、Curator 与 embedding 初始化。原文只进入本机响应。
 
-来源读取最多 21 个持久类型匹配的候选，复用 20 条链接和 4 KiB UTF-8 正文预算。Conversation 元数据校验持久用户/Agent 归属与时间，若未 Flush 可检查已接纳的本机 intent，明确归属冲突直接省略。Task 链接复用已有 scope/Forget 判定。Run、私有反馈、隐藏谱系及正文提及不会产生链接。跨库和密钥操作在短 state 只读事务外完成。返回前重查当前 Memory 及存储表示，然后重查 owner、epoch 和时间边界；任一变更丢弃整页。该入口与存储衔接为内部实验实现，无新迁移或权限。
+来源与相邻修订共享最多 21 个候选和插件的 20 条链接分页预算。当前修订沿用 4 KiB UTF-8 正文预算。历史修订保留可见的确切关系与原始来源链接。Conversation 元数据校验持久用户、Agent 归属与时间。若尚未 Flush，可检查已接纳的本机 intent。Task 链接复用已有 scope/Forget 判定。Run、私有反馈、隐藏谱系及正文提及不会产生链接。跨库和密钥操作在短 state 只读事务外完成。返回前重新验证选定修订、关系页、存储表示、owner、epoch 和时间边界。任一变更丢弃整页。
 
-### 本机 GitHub 接续证据
+### GitHub 接续证据
 
 本机所有者可从现有 Task 追溯实际交给 Main 的确切 GitHub 观察版本，并从观察回到原 Task。确切 PR 来自控制启动时已验证的配置。只读查询复用 `github_task_followup`，校验观察、绑定与 Task 的持久 scope、generation、隐私 epoch 和时间边界。当前代中已接纳的较早 Task epoch 可保留，未接纳项需对应当前 Task epoch。观察模式决策、未关联的普通轮询观察、已忽略和旧代记录均不建立链接。当前绑定失效或凭据/仓库身份被明确拒绝时隐藏关联，网络中断仍可读取已保存的证据。
 
-CLI 使用内部实验性 `github:SEQUENCE` 精确引用和现有正文/链接预算。正反向共用同一查询条件，返回前在短 state 只读快照中复核。第三方正文和状态仅作证据。接续关系与可见性是必要机制，单 PR 和仅本机 CLI 是当前范围。该读取直接组合现有持久记录，避免添加图索引、外部 API 读取或第二套授权流程。
+CLI 和 v2 Main 使用内部实验性 `github:SEQUENCE` 精确引用和现有正文及链接预算。Main 额外以已接纳的接续 Run 永久记录限定 Task、PR scope 和绑定代次。普通 Main 读取 Task 时保留该 Task 的普通链接。正反向访问共用同一查询条件，返回前在短 state 只读快照中复核 Run claim、配置与关联。曾考虑允许同会话 Main 按 Task 可见性进入所有 PR。用已接纳 Run 的接续记录定界可以隔离同一会话内无关 Task。该读取组合已有持久事实，经 `evidence-reader` 选择分页，第三方正文和状态仅作证据。
 
-尚未接通的范围包括 Main 的 Memory 原文、替代谱系、Main 的 GitHub 导航、其他外部来源和真实模型导航质量。私有摘要原文仍由现有 Artifact grant 管理。
+其他外部来源和真实模型导航质量仍待验证。私有摘要原文仍由现有 Artifact grant 管理。
 
 ## 验证与交付
 

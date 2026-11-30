@@ -28,6 +28,7 @@ type evidenceAccess struct {
 	scope            artifact.Scope
 	conversation     string
 	githubScopesJSON string
+	githubRunID      string
 	pdfText          bool
 	docxText         bool
 	docxPlugin       bool
@@ -144,6 +145,7 @@ func evidenceReadError(err error) error {
 
 func (t *tools) readLinkedEvidence(ctx context.Context, inv tool.Invocation) (tool.Result, error) {
 	var q evidence.Request
+	var githubScopes string
 	denied := false
 	invalid := false
 	err := t.runs.evidenceReadTx(ctx, func(tx *sql.Tx) error {
@@ -155,9 +157,17 @@ func (t *tools) readLinkedEvidence(ctx context.Context, inv tool.Invocation) (to
 		if err != nil {
 			return err
 		}
-		q, err = evidence.Parse(args)
+		var version int
+		if err = tx.QueryRowContext(ctx, `SELECT json_extract(j.value,'$.version')
+ FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id, json_each(c.tools_json) j
+ WHERE r.run_id=? AND json_extract(j.value,'$.name')=?`, t.claim.RunID(), name).Scan(&version); err != nil {
+			return err
+		}
+		q, err = evidence.ParseMain(args, version)
 		if err != nil {
 			invalid = true
+		} else if version == 2 {
+			githubScopes = t.runs.host.currentGitHubScopes().encoded
 		}
 		return nil
 	})
@@ -170,7 +180,7 @@ func (t *tools) readLinkedEvidence(ctx context.Context, inv tool.Invocation) (to
 	if invalid {
 		return tool.Failure("INVALID_ARGUMENT"), nil
 	}
-	page, err := t.runs.readEvidence(ctx, q, t.claim)
+	page, err := t.runs.readScopedEvidence(ctx, q, t.claim, githubScopes)
 	if errors.Is(err, evidence.ErrUnavailable) {
 		return tool.Failure("PROVIDER_UNAVAILABLE"), nil
 	}
@@ -205,8 +215,9 @@ func (r *Runs) readScopedEvidence(ctx context.Context, q evidence.Request, c age
 		if err != nil {
 			return err
 		}
-		if c == nil {
-			access.githubScopesJSON = githubScopesJSON
+		access.githubScopesJSON = githubScopesJSON
+		if c != nil && githubScopesJSON != "" {
+			access.githubRunID = c.RunID()
 		}
 		if q.Ref == "current" {
 			var id string
@@ -305,6 +316,9 @@ func (r *Runs) readScopedEvidence(ctx context.Context, q evidence.Request, c age
 		if page.Kind == "artifact" {
 			_, err := r.host.Artifacts().DescribeTx(ctx, tx, access.scope, q.Ref, true)
 			return err
+		}
+		if access.githubRunID != "" {
+			access.githubScopesJSON = r.host.currentGitHubScopes().encoded
 		}
 		return r.recheckGitHubEvidence(ctx, tx, access, &page)
 	})
