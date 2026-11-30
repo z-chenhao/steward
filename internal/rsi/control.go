@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/tool"
@@ -96,6 +98,7 @@ type Store interface {
 	Quarantine(context.Context, string) error
 	Deactivate(context.Context, string, string) (Receipt, error)
 	Retire(context.Context, string) error
+	AuthorizeReclaim(context.Context, string) error
 	Audit(context.Context) ([]Audit, error)
 	Binding(context.Context, string) (string, error)
 	CheckGraph(context.Context, string) error
@@ -138,13 +141,57 @@ func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
 }
 
 func (h Host) Install(ctx context.Context, source string) (Package, error) {
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", true)
+	if err != nil {
+		return Package{}, err
+	}
+	defer lock.Close()
 	p, err := h.Catalog.Install(ctx, source)
 	if err == nil {
 		err = h.Store.Install(ctx, p)
 	}
 	return p, err
 }
+
+// Reclaim removes only an unreferenced retired package's sealed bytes. The
+// immutable version record survives, so reinstall must use the original bytes.
+func (h Host) Reclaim(ctx context.Context, digest string) error {
+	if !contentDigest.MatchString(digest) {
+		return ErrInvalid
+	}
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := h.Store.AuthorizeReclaim(ctx, digest); err != nil {
+		return err
+	}
+	path := h.Catalog.Path(digest)
+	trash := filepath.Join(h.Catalog.Root, ".reclaim-"+filepath.Base(path))
+	if err := os.RemoveAll(trash); err != nil {
+		return err
+	}
+	if err := os.Rename(path, trash); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return os.RemoveAll(trash)
+}
+
 func (h Host) Prepare(ctx context.Context, g rsiplugin.Graph) (ResolvedGraph, error) {
+	candidate, err := h.Catalog.lock(ctx, ".candidate-session.lock", true)
+	if err != nil {
+		return ResolvedGraph{}, err
+	}
+	defer candidate.Close()
+	lock, err := h.Catalog.lock(ctx, ".package-lifecycle.lock", false)
+	if err != nil {
+		return ResolvedGraph{}, err
+	}
+	defer lock.Close()
 	r, err := h.Catalog.Resolve(g)
 	if err != nil {
 		return r, err
@@ -168,6 +215,11 @@ func (h Host) Propose(ctx context.Context, c Candidate) error {
 	return h.Store.Propose(ctx, c)
 }
 func (h Host) Verify(ctx context.Context, id string) (string, error) {
+	candidate, err := h.Catalog.lock(ctx, ".candidate-session.lock", true)
+	if err != nil {
+		return "", err
+	}
+	defer candidate.Close()
 	c, err := h.Store.Candidate(ctx, id)
 	if err != nil {
 		return "", err

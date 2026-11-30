@@ -68,3 +68,19 @@ func (s *Store) Retire(ctx context.Context, digest string) error {
 		return audit(ctx, tx, "package.retired", digest, struct{}{})
 	})
 }
+
+// Every prepared graph is currently retained. This includes active selections,
+// historical Run/Child bindings, candidate targets and owner references.
+func (s *Store) AuthorizeReclaim(ctx context.Context, digest string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var retired, referenced bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_retired WHERE digest=?),
+			EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b WHERE json_extract(b.value,'$.package_digest')=?)`, digest, digest).Scan(&retired, &referenced); err != nil {
+			return err
+		}
+		if !retired || referenced {
+			return rsi.ErrConflict
+		}
+		return audit(ctx, tx, "package.reclaim-authorized", digest, struct{}{})
+	})
+}

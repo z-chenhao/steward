@@ -72,6 +72,10 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 		return emit(struct {
 			Digest string `json:"digest"`
 		}{f.Arg(2)}, h.Store.Retire(ctx, f.Arg(2)))
+	case "reclaim":
+		return emit(struct {
+			Digest string `json:"digest"`
+		}{f.Arg(2)}, h.Reclaim(ctx, f.Arg(2)))
 	case "calls":
 		v, e := a.PluginCalls(ctx, f.Arg(2))
 		return emit(v, e)
