@@ -289,8 +289,8 @@ manual dispatch. Three parallel Ubuntu jobs cover the full product suite
 (`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`). Other
 Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
-two SQLite shards (`race.py --part sqlite --shard 1/2` and `2/2`). App and RSI
-run in batches with the same 15-minute deadline for each batch. The short
+three SQLite shards (`race.py --part sqlite --shard 1/3`, `2/3`, and `3/3`).
+App and RSI run in batches with the same 15-minute deadline for each batch. The short
 Bridge and recorder checks retain isolated execution in the packages job.
 Each Ubuntu job retains results on success and failure and has a 60-minute
 outer limit. The 15-minute macOS job checks native CLI/startup, the credential
