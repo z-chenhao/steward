@@ -122,7 +122,7 @@ MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默
 
 `TestGitHubBootstrapIndependentOracleAndOriginalSelection` 用实际包和独立字面期望验证初次选择；诚实封存但改变默认间隔的合法候选须被拒绝，不能替换旧选择或复活停用。`TestGitHubPluginBadInitialPlanCannotReadCredentialOrSource` 证明坏首步不取凭据／HTTP；`TestGitHubPluginExpandedMethodSpendsOriginalScanBudget` 验证转义后的方法字节消耗原8 MiB；`TestGitHubPluginLastStepGuardianAndActualStorageFailureStayDistinct` 区分最后一步后的隔离和真实 SQL 故障。
 
-required `github-plugins` lane 通过 `make test-github-plugins` 构建当前标准完整分发并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 必须消费确切分发、完成实际验证 TLS 的来源读取及冷启首个依赖动作；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
+required `github-plugins` lane 通过 `make test-github-plugins` 构建当前标准完整分发并运行 owning 生产者／原生 oracle／SQLite／CLI／App／Host 验证的 race。`TestGitHubDefaultProductionControlPollAndColdLifecycle` 使用确切分发，从无模型的生产 `WithEvents` 入口启动。初次插件准备失败时不读取来源，后台重试准备成功后经验证 TLS 保存托管观察。冷启首个手动 poll 使用原选择；缺失分发时普通 Go 的 skip 不计该系统门禁通过。`verify_github_plugins.py` 在 Linux 使用 stock CLI、固定 api.github.com origin 和临时受信测试证书，TLS 验证保持开启；macOS 原生证书信任不接受 `SSL_CERT_FILE`，因此分别证明 stock CLI 无模型启动／缺凭据／停用，与真实 App 的受信 TLS 路径，不冒充 stock HTTPS 成功，也不改系统信任或产品端点。
 
 可选 `--prior28-binary` 只在 Linux 使用真实原28制品：旧二进制先创建原 Task、绑定来源并崩溃于冻结模型请求边界，新版本前向迁移、显式更新完整包后立即恢复；检查完整旧请求／来源／确切分页版本引用、同 Task 至多一次 append、原键去重及新来源确切方法图。未提供归档制品明确未运行；重建制品只有与原报告逐字节同 hash 才能称为原制品。工具发现的独立原 Root／Child／Grandchild 恢复和整套升级／回退另走原门禁，不能互相替代。
 

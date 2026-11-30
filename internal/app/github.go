@@ -59,11 +59,6 @@ func (a *App) PollGitHubFor(ctx context.Context, scope string) error {
 	if err != nil {
 		return err
 	}
-	if a.prepareGitHubPlugins != nil {
-		if err = a.prepareGitHubPlugins(ctx); err != nil {
-			return err
-		}
-	}
 	return w.Poll(ctx)
 }
 func (a *App) SetGitHubWatch(ctx context.Context, enabled bool) error {

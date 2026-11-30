@@ -152,6 +152,7 @@ type Service struct {
 	Store    Store
 	Client   Client
 	ReadStep ReadStep
+	Prepare  func(context.Context) error
 }
 
 func (s Service) Poll(ctx context.Context) error {
@@ -162,6 +163,11 @@ func (s Service) poll(ctx context.Context) (time.Duration, error) {
 	interval := s.Config.Interval()
 	if err := s.Config.Validate(); err != nil {
 		return interval, err
+	}
+	if s.Prepare != nil {
+		if err := s.Prepare(ctx); err != nil {
+			return interval, err
+		}
 	}
 	ticket, err := s.Store.BeginGitHubPoll(ctx, s.Config)
 	if err != nil {

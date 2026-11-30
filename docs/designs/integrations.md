@@ -161,7 +161,7 @@ sequenceDiagram
 
 event_key 的 V1 身份投影继续绑定原16 KiB规范化正文及完整源正文摘要，显示配方换版不会制造新来源版本。相同键保留首次接纳的原正文与配方，不回写历史观察。schema68 新增可空且受原不可变 trigger 保护的 `source_method_json`，并记录 watch 实际接纳的 `selected_interval_seconds`，只读健康查询以最后接纳的间隔判断过期，不从 GET 执行当前方法：新受管观察保存确切图和完整续接配方，旧行明确为 native；不改旧 Main、冻结请求或工具回执。Main 在原短事务中使用已接纳配方，不再调用当前方法、不新建效果账本。第三方授权边界仍由 Host 固定；可变方法文字单独标为不可信，不能授权新 Task、扩大范围、重复 append 或重试 unknown。
 
-新安装的 `github poll` 在取凭据／HTTP 前经现有 Host 验证选择当前完整默认组合，无需模型配置、Skills 或执行 runtime 准备；已有选版、停用与 stop 原样保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的字面期望覆盖首步、资格位、三类默认来源的推进、满页和显式间隔。`builtin/github-issue-comment-cases.json` 独立验证明确授权的 PR 会话评论。
+新安装的手动 `github poll` 与生产 `WithEvents` 后台监听使用同一轮询准备步骤，在取票据、凭据或发 GitHub HTTP 请求前由 Host 验证并选择当前完整默认组合。后台准备失败按原轮询间隔重试，Web 可继续启动。无需模型配置、Skills 或执行 runtime，已有选版、停用与 stop 保留。status／binding／events 和监听 stop／resume 仍独立可用，只读打开不初始化执行或协调其他 scope。`builtin/github-cases.json` 的字面期望覆盖首步、资格位、三类默认来源的推进、满页和显式间隔。`builtin/github-issue-comment-cases.json` 独立验证明确授权的 PR 会话评论。
 
 首个方案在读凭据与身份请求前验证；完整扫描前的所有原行和后续配方都按原8 MiB总量计价，包括 JSON 转义后的新增方法元数据。最后一步返回后再次裁决原来源图的 Guardian；stop／隔离不接受任何观察，真实存储故障保留原错误类别，不能误报撤权或回 native。
 

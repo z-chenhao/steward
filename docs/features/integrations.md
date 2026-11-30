@@ -70,7 +70,7 @@ github:
   poll_seconds: 60
 ```
 
-启动既有 `web serve`、TUI 或 `automation work` 的生产运行时即持续监听；不要求模型已就绪。`poll_seconds` 默认 60 秒，允许 5–3600 秒。配置变更在重启后生效；移除配置即不启动监听，当前命令不再展示旧范围为活动来源。仅配置 SecretStore 引用，不会自动选择模型。
+启动 `web serve`、TUI 或 `automation work` 后会在后台持续监听。后台监听与手动 `github poll` 首次读取前均准备默认插件组合，无需等待模型就绪。`poll_seconds` 默认 60 秒，允许 5–3600 秒。配置变更在重启后生效；移除配置即不启动监听，当前命令不再展示旧范围为活动来源。仅配置 SecretStore 引用，不会自动选择模型。
 
 ```sh
 steward -config /absolute/config.yaml github status
