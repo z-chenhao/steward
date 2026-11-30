@@ -685,16 +685,16 @@ func TestWebPluginExtractMissingCatalogAndChangedConfigCannotUseRetainedAuthorit
 				fetches++
 				return webaccess.Page{Text: "UNAUTHORIZED_BODY"}, nil
 			}
-			want := "PROVIDER_UNAVAILABLE"
+			want, retryable := "PERMISSION_DENIED", false
 			if mode == "missing-catalog" {
 				r.plugins = nil
 				executor.Store = r.ToolStore(claim)
-				want = "PROVIDER_UNAVAILABLE"
+				want, retryable = "PROVIDER_UNAVAILABLE", true
 			} else {
 				r.webAccess.SearXNGURL = "https://changed.example/"
 			}
 			results, err := executor.Execute(ctx, exchange, calls)
-			if err != nil || len(results) != 1 || results[0].Error == nil || results[0].Error.Code != want || fetches != 0 || scalar(t, s, `SELECT count(*) FROM artifact`) != 0 {
+			if err != nil || len(results) != 1 || results[0].Error == nil || results[0].Error.Code != want || results[0].Error.Retryable != retryable || fetches != 0 || scalar(t, s, `SELECT count(*) FROM artifact`) != 0 {
 				raw, _ := json.Marshal(results)
 				t.Fatal(mode, string(raw), fetches, err)
 			}
