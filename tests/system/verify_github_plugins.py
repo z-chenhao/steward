@@ -163,7 +163,7 @@ def fresh_poll(binary, root, proxy, cert, source):
                 'read-only owner control initialized execution')
         h.command('github', 'poll', timeout=60)
         selected = h.command('plugin', 'status')
-        require(selected['epoch'] == 1 and not selected['stopped'], 'first actual poll did not verify/select default40')
+        require(selected['epoch'] == 1 and not selected['stopped'], 'first actual poll did not select the default graph')
         with closing(sqlite3.connect(Path(h.env['STEWARD_DATA_ROOT'])/'state.db')) as db, db:
             db.execute('BEGIN')
             graph, policy = owner_state(h, selected)
@@ -192,7 +192,7 @@ def fresh_poll(binary, root, proxy, cert, source):
         failed = h.command('github', 'poll', ok=False)
         require(failed.returncode != 0 and len(source['calls']) == before,
                 'explicit watch resume restored deactivated policy')
-        return dict(complete_default40=True, independent_owner_cases=owner_cases, no_model_or_runtime_setup=True,
+        return dict(default_instances=len(graph['bindings']), independent_owner_cases=owner_cases, no_model_or_runtime_setup=True,
             readonly_control_no_selection=True, cold_original_source_and_recipe=True,
             disabled_no_native_http=True, cleanup=True), graph, policy
     finally:
@@ -222,7 +222,7 @@ def portable_startup(binary, root):
         require(failed.returncode != 0 and 'METHOD_UNAVAILABLE' in failed.stderr,
                 'deactivated source reached native credential path')
         h.command('github', 'stop'); h.command('github', 'resume')
-        return dict(stock_control_bootstrap30_without_model=True, independent_owner_cases=owner_cases,
+        return dict(stock_control_bootstrap_without_model=True, default_instances=len(graph['bindings']), independent_owner_cases=owner_cases,
                     missing_credential_preserved=True, disabled_before_credential=True, cleanup=True)
     finally:
         h.cleanup()
@@ -238,8 +238,8 @@ def actual_app(binary, evidence):
     terminal = [row['Action'] for row in events if row.get('Test') == name
                 and row['Action'] in ('pass', 'fail', 'skip')]
     require(result.returncode == 0 and terminal == ['pass'],
-            'actual complete40 source App failed/skipped: '+result.stdout[-10000:]+result.stderr[-2000:])
-    return dict(actual_app_verified_tls_source=True, exact30_bundle=True, terminal=terminal,
+            'actual default source App failed/skipped: '+result.stdout[-10000:]+result.stderr[-2000:])
+    return dict(actual_app_verified_tls_source=True, exact_default_bundle=True, terminal=terminal,
                 cold_first_dependent_action=True, disabled_no_native=True, log=str(log))
 
 
@@ -328,7 +328,7 @@ def archived_source(binary, prior, root, proxy, cert, source, graph, policy):
             require(h.command('plugin', 'status') == original and frozen() == (before, observation),
                     'forward migration changed old source/Main/request or selected another graph')
             target = install_complete_bundle(h, binary, graph)
-            selected = activate_owner(h, target, policy, original['graph_revision'], 'source-complete40-owner')
+            selected = activate_owner(h, target, policy, original['graph_revision'], 'source-complete-owner')
             require(frozen() == (before, observation), 'new source activation rewrote original frozen request')
             h.command('chat', 'work')
             with closing(sqlite3.connect(dbpath)) as db, db:
@@ -382,7 +382,7 @@ def archived_source(binary, prior, root, proxy, cert, source, graph, policy):
 def run(binary, evidence, prior28=None):
     original = hashlib.sha256(binary.read_bytes()).hexdigest()
     report = dict(checks=[], actual_prior28='not_run', live_service='not_run', cleanup=False)
-    with tempfile.TemporaryDirectory(prefix='steward-github-default40-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='steward-github-default-') as tmp:
         root = Path(tmp)
         if sys.platform != 'linux':
             require(prior28 is None, 'archived28 stock HTTPS proof must use the isolated Linux carrier')
