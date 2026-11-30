@@ -37,8 +37,9 @@
 | 停用与卸载 | 活动包不可直接卸载；停用只改变新工作默认组合；卸载保留旧 Run 所需代码，拒绝新选择 | `TestDeactivateRetainsOldBindingsAndUninstallBlocksNewSelection` |
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
 | 回收已退役包字节 | 拒绝回收已有准备图或历史 Run 的快照，只移除无图引用的包字节，同摘要可重新安装 | `TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity` |
+| 后台自动回收 | 插件任务处理无人引用的退役包，读取中断的改名后状态，冷启继续清理。两次任务只留一份完成审计 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
 | 候选进程配额 | 有候选占用配额时，第二个准备请求按时限退出，冻结 Run 仍可调用 | `TestVerificationQuotaDoesNotHoldLiveDispatch` |
-| 本地预授权试验 | 隔离生成及真实 SDK 提案，验证和切换后由新 Run 观察。拒绝越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用无重复接纳 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
+| 本地预授权试验 | 隔离生成配置与配方并封存实际候选，使用真实 SDK 提案。独立用例和切换后的新 Run 都读取生成字节。拒绝错误包、越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用只接纳一次 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
 | 验证环境绑定 | 不同 Host 内容的证据不可用于激活，失败不改变活动组合 | `TestActivationRejectsEvidenceFromDifferentHost` |
 | 历史数据库升级 | 历史 schema 夹具可升级；既有 Run 绑定内置组合；既有审批／回放测试继续通过 | Agent SQLite 迁移与现有回归 |
 
