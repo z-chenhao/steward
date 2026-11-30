@@ -297,7 +297,11 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 		}
 	}
 	failedCase, failureStage := -1, ""
-	for index, result := range h.verifyCases(ctx, g.Graph, bindings, packages, p.Cases) {
+	var results []verifiedCase
+	if passed {
+		results = h.verifyCases(ctx, g.Graph, bindings, packages, p.Cases)
+	}
+	for index, result := range results {
 		if !result.passed && failedCase < 0 {
 			failedCase, failureStage = index, result.failure
 		}
@@ -325,7 +329,7 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 	if env != started {
 		return "", ErrVerification
 	}
-	decision, err := h.Store.Decide(ctx, Evidence{CandidateID: c.ID, Target: g.Revision, PolicyDigest: pd, Passed: passed, Cases: len(p.Cases), Environment: env})
+	decision, err := h.Store.Decide(ctx, Evidence{CandidateID: c.ID, Target: g.Revision, PolicyDigest: pd, Passed: passed, Cases: len(results), Environment: env})
 	if err != nil {
 		return "", err
 	}

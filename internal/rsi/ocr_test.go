@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/artifact"
@@ -115,6 +116,83 @@ func TestImageOCRComputeCannotExpandAuthority(t *testing.T) {
 				t.Fatal("computation escaped permission/budget", calls, err)
 			}
 		})
+	}
+}
+
+func TestPluginVerificationRejectsUnapprovedComputeBeforeDispatch(t *testing.T) {
+	requireSandbox(t)
+	ctx := context.Background()
+	f := newFixture(t)
+	pkg, err := f.host.Install(ctx, ocrPackageSource(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := f.host.Prepare(ctx, rsiplugin.Graph{Protocol: rsiplugin.Protocol, Bindings: []rsiplugin.Binding{{InstanceID: "image-ocr", PackageDigest: pkg.Digest, Config: json.RawMessage(`{}`), StateNamespace: "image-ocr", StateVersion: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var computations atomic.Int32
+	f.host.Compute = &rsi.Compute{
+		Identity: func(context.Context) (string, error) { return "owner-test-ocr", nil },
+		Invoke: func(context.Context, rsiplugin.ComputeRequest, rsi.InputData) (rsi.Computation, error) {
+			computations.Add(1)
+			return rsi.Computation{Output: json.RawMessage(`{"error_code":"PROVIDER_UNAVAILABLE"}`)}, nil
+		},
+	}
+	p := rsi.Policy{ID: "owner-denies-compute", AllowedContracts: []string{contract.Contract, contract.TSVContract}, AllowedRequests: []string{"input.read"}, Cases: []rsi.Case{
+		{InstanceID: "image-ocr", Contract: contract.Contract, Input: json.RawMessage(`{"input_id":"image","media_type":"image/png","languages":["eng"]}`), Inputs: []rsi.InputData{{ID: "image", Data: []byte("owner image fixture")}}, Expected: json.RawMessage(`{"error_code":"PROVIDER_UNAVAILABLE"}`)},
+		{InstanceID: "image-ocr", Contract: contract.TSVContract, Input: json.RawMessage(`{"input_id":"tsv","width":100,"height":50,"languages":["eng"]}`), Inputs: []rsi.InputData{{ID: "tsv", Data: []byte("invalid TSV fixture")}}, Expected: json.RawMessage(`{"error_code":"PROVIDER_UNAVAILABLE"}`)},
+	}}
+	verify := func(policy rsi.Policy) (rsi.Activation, error) {
+		t.Helper()
+		if err := f.host.Store.PutPolicy(ctx, policy); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.host.Propose(ctx, rsi.Candidate{ID: policy.ID, Target: g.Revision, PolicyID: policy.ID, Goal: "Verify with explicit owner compute permission"}); err != nil {
+			t.Fatal(err)
+		}
+		decision, err := f.host.Verify(ctx, policy.ID)
+		return rsi.Activation{OperationID: policy.ID, Target: g.Revision, DecisionID: decision}, err
+	}
+	rejected, err := verify(p)
+	if !errors.Is(err, rsi.ErrVerification) {
+		t.Fatal("policy without compute permission passed", err)
+	}
+	if got := computations.Load(); got != 0 {
+		t.Fatalf("Guardian dispatched %d unauthorized compute requests during verification", got)
+	}
+	if evidence, err := f.host.Store.Decision(ctx, rejected.DecisionID); err != nil || evidence.Passed || evidence.Cases != 0 {
+		t.Fatal("preflight rejection did not record zero cases", evidence, err)
+	}
+	if _, err = f.host.Activate(ctx, rejected); !errors.Is(err, rsi.ErrVerification) {
+		t.Fatal("rejected decision authorized promotion", err)
+	}
+	p.ID = "owner-allows-compute"
+	p.AllowedRequests = append(p.AllowedRequests, "compute.ocr")
+	approved, err := verify(p)
+	if err != nil || computations.Load() != 1 {
+		t.Fatal("separately authorized verification did not execute the fixture", computations.Load(), err)
+	}
+	if status, err := f.host.Store.Status(ctx); err != nil || status.Revision != "" || status.Epoch != 0 {
+		t.Fatal("verification changed selection", status, err)
+	}
+	epoch := int64(0)
+	approved.ExpectedEpoch = &epoch
+	if err = f.host.Store.Stop(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.host.Activate(ctx, approved); !errors.Is(err, rsi.ErrRevoked) {
+		t.Fatal("stopped Guardian allowed promotion", err)
+	}
+	if err = f.host.Store.Stop(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.host.Activate(ctx, approved); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatal("same baseline with a stale epoch allowed promotion", err)
+	}
+	epoch = 2
+	if receipt, err := f.host.Activate(ctx, approved); err != nil || receipt.Current != g.Revision || receipt.Epoch != 3 {
+		t.Fatal("explicit owner promotion did not select exact verified graph", receipt, err)
 	}
 }
 

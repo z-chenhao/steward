@@ -36,6 +36,7 @@
 | 工具与回复贯穿 Loop | 原始模型结果不变，Hook 参数修改进入正常工具接纳；纯插件工具实际执行；回复只改变投影；settled 事件持久消费一次 | `TestLoopAdmitsTransformedToolArgumentsAndProjectsReply` |
 | 停用与卸载 | 活动包不可直接卸载；停用只改变新工作默认组合；卸载保留旧 Run 所需代码，拒绝新选择 | `TestDeactivateRetainsOldBindingsAndUninstallBlocksNewSelection` |
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
+| 权限预检与独立激活 | 真实 OCR 候选的计算权限缺失时，原生计算调用为零，失败裁定不能激活。明确授予权限后重验，证明 stop、过期 epoch 及确切目标的所有者激活 | `TestPluginVerificationRejectsUnapprovedComputeBeforeDispatch` |
 | 放弃准备图 | 所有者显式放弃未引用的图，冷启仍查询不到原图，同操作重试保留新准备。拒绝直接删除、审计故障、候选和隔离图；共用包仍由其余图保留 | `TestPluginAbandonPreparedGraphThroughControl`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
 | 冻结引用 | 拒绝放弃活动图和已停用的历史 Run、Root／Child 及 Artifact 图。冷启保留原树的方法、Artifact 原图与字节 | `TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestDelegationPluginIndependentUpgradeRetainedTreesRollbackAndDisable`、`TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead` |
 | 后台自动回收 | 放弃最后一张图后，插件任务处理退役包。模拟目录改名后进程中断，冷启继续清理，重试只留一份完成审计。同摘要可重新安装 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity` |
