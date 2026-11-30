@@ -2,7 +2,7 @@ import {selectValue,selectParts} from './channels_controls.mjs';
 // Maintained Web UI driver: one real browser, no app-specific mock DOM.
 import {uiInteractions} from './channels_ui_interactions.mjs';
 import {modelConnections,composerModelLoading,modelPluginPolicy,modelRecoverySend} from './channels_models.mjs';
-import {capabilitySetup,capabilityDefaults,settingsAccount,pageTransitions,taskNavigation,settingsConsistency} from './channels_capabilities.mjs';
+import {capabilitySetup,capabilityDefaults,settingsAccount,pageTransitionLayouts,pageTransitionControls,taskNavigation,settingsConsistency} from './channels_capabilities.mjs';
 import {sendFeedback} from './channels_sending.mjs';
 import {memoryInspection} from './channels_memory.mjs';
 import {preferences} from './channels_preferences.mjs';
@@ -317,7 +317,9 @@ try{
   if(!await original.evaluate(node=>node.isConnected&&node.value==='Keep my conversation draft.')||await page.locator('.composer input[type=file]').evaluate(node=>node.files?.[0]?.name)!=='kept.txt')throw Error('attention navigation lost original conversation draft/file');
   await writeFile(evidence+'/attention-browser.json',JSON.stringify({questionPosts:posts,keptDraft:true,keptAttachment:true,staleReviewRejected:true,keyboard:true,language:'zh-CN',width:390},null,2));
   await stale.close();await work.close();
- }else if(phase==='send-feedback'){await sendFeedback(page,context,url,evidence)}else if(phase==='model-connections'){await modelConnections(page,context,url,evidence)}else if(phase==='model-plugin-policy'){await modelPluginPolicy(page,context,url,evidence)}else if(phase==='settings-consistency'){await settingsConsistency(page,context,url,evidence)}else if(phase==='page-transitions'){await pageTransitions(page,context,url,evidence)}else if(phase==='capability-defaults'){await capabilityDefaults(page,context,url,evidence)}else if(phase==='settings-account'){await settingsAccount(page,context,url,evidence)}else if(phase==='capability-setup'){await capabilitySetup(page,context,url,evidence)}else{
+ }else if(phase==='page-transition-layouts'){await pageTransitionLayouts(page,context,url,evidence)
+ }else if(phase==='page-transition-controls'){await pageTransitionControls(page,context,url,evidence)
+ }else if(phase==='send-feedback'){await sendFeedback(page,context,url,evidence)}else if(phase==='model-connections'){await modelConnections(page,context,url,evidence)}else if(phase==='model-plugin-policy'){await modelPluginPolicy(page,context,url,evidence)}else if(phase==='settings-consistency'){await settingsConsistency(page,context,url,evidence)}else if(phase==='capability-defaults'){await capabilityDefaults(page,context,url,evidence)}else if(phase==='settings-account'){await settingsAccount(page,context,url,evidence)}else if(phase==='capability-setup'){await capabilitySetup(page,context,url,evidence)}else{
  if(phase==='setup'){
   await page.evaluate(()=>document.fonts.ready);
   await page.setViewportSize({width:320,height:740});

@@ -168,9 +168,8 @@ class ChannelHarness(MainHarness):
         executable=Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
         if executable.exists():env['STEWARD_BROWSER_EXECUTABLE']=str(executable)
         run=self.processes.run if self.processes is not None else subprocess.run
-        # Page transitions drive 36 model layouts plus Apps, persisted navigation,
-        # and delayed-bundle cases in a single browser launch.
-        long_phase=phase in ('capability-setup', 'model-connections', 'page-transitions', 'ui-interactions') or phase.startswith('intelligent-ui-preview-')
+        long_phase=phase in ('capability-setup', 'model-connections', 'page-transition-layouts',
+                             'page-transition-controls', 'ui-interactions') or phase.startswith('intelligent-ui-preview-')
         timeout=90 if long_phase else 45
         result=run(['node',str(ROOT/'tests/system/channels_browser.mjs'),self.url,str(evidence),phase],env=env,capture_output=True,text=True,timeout=timeout)
         require(result.returncode==0,'browser drive failed: '+result.stderr)
@@ -931,8 +930,12 @@ def page_transitions(binary, evidence, report):
             h.command('model', 'add', 'http://127.0.0.1:1/v1', 'candidate-model')
             h.start()
             output = evidence.parent / 'page-transitions-ui'
-            h.browser(output, 'page-transitions')
-            report['scenarios']['page-transitions'] = json.loads((output / 'page-transitions.json').read_text())
+            transitions = {}
+            for phase in ('page-transition-layouts', 'page-transition-controls'):
+                h.browser(output, phase)
+                transitions.update(json.loads((output / (phase + '.json')).read_text()))
+            (output / 'page-transitions.json').write_text(json.dumps(transitions, indent=2))
+            report['scenarios']['page-transitions'] = transitions
             consistency=evidence.parent/'settings-consistency-ui'
             h.browser(consistency,'settings-consistency')
             report['scenarios']['settings-consistency']=json.loads((consistency/'settings-consistency.json').read_text())
