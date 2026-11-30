@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -177,12 +178,24 @@ def run_command(args, env, output, stopped, metrics=None):
 
 
 
+def parse_shard(spec):
+    if spec is None:
+        return None
+    if not isinstance(spec, str) or not re.fullmatch(r'[1-9][0-9]*/[1-9][0-9]*', spec):
+        raise ValueError('invalid shard specification: ' + repr(spec))
+    index, total = (int(part) for part in spec.split('/', 1))
+    if index > total:
+        raise ValueError('shard index out of range: ' + spec)
+    return index, total
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=('core', 'full'), default='core')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--gate', action='append')
     selection.add_argument('--journey', choices=JOURNEYS, help='run the gates for a documented user journey')
+    parser.add_argument('--shard', help='Optional K/N shard (1-indexed) for the full suite')
     parser.add_argument('--repeat', type=int, choices=range(1, 6), default=1)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--binary', type=Path, default=Path('bin/steward'))
@@ -192,6 +205,16 @@ def main(argv=None):
         names = JOURNEYS[args.journey]
     else:
         names = args.gate or (CORE if args.suite == 'core' else tuple(REGISTRY))
+    if args.shard is not None:
+        if args.suite != 'full' or args.gate or args.journey:
+            parser.error('--shard requires the full suite without explicit gates or a journey')
+        try:
+            index, total = parse_shard(args.shard)
+        except ValueError as error:
+            parser.error(str(error))
+        if total > len(names):
+            parser.error('cannot create more shards than gates')
+        names = names[index - 1::total]
     if not names or len(names) != len(set(names)) or set(names) - REGISTRY.keys():
         parser.error('select distinct registered gates')
     if args.list:

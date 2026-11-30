@@ -1,4 +1,5 @@
 """Check partition completeness and the fail-closed required status."""
+import json
 import unittest
 import re
 import shlex
@@ -297,6 +298,19 @@ class CIChecksTests(unittest.TestCase):
                 self.assertTrue(ci.command(lane['lane']))
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertEqual({name.removeprefix('channels-') for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_GROUPS))
+
+    def test_extended_product_jobs_cover_every_full_gate_once(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/regression.yml').read_text()
+        full_job = workflow.split('  full:\n', 1)[1].split('  race-packages:\n', 1)[0]
+        shards = re.findall(r"'([1-9][0-9]*/[1-9][0-9]*)'", full_job)
+        command = ['python3', 'tests/system/runner.py', '--suite', 'full', '--list']
+        entire = json.loads(subprocess.check_output(command, cwd=root))
+        combined = [gate for shard in shards for gate in json.loads(
+            subprocess.check_output([*command, '--shard', shard], cwd=root))]
+        self.assertTrue(entire)
+        self.assertCountEqual([gate['name'] for gate in combined], [gate['name'] for gate in entire])
+        self.assertEqual(len({gate['name'] for gate in entire}), len(entire))
 
     def test_intelligent_ui_uses_required_go_browser_and_race_checks(self):
         self.assertIn('test-go', ci.command('go'))

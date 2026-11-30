@@ -285,8 +285,9 @@ validation rather than treated as guaranteed by job timeouts.
 ### Extended regression
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
-manual dispatch. Parallel Ubuntu jobs run extended deterministic product flows
-(`make test-full`) and the full Go race inventory across the App package
+manual dispatch. Three parallel Ubuntu jobs cover the full product suite
+(`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`). Other
+Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
 two SQLite shards (`race.py --part sqlite --shard 1/2` and `2/2`). App and RSI
 run in batches with the same 15-minute deadline for each batch. The short

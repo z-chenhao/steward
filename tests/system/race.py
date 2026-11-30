@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from runner import run_command, source_state
+from runner import parse_shard, run_command, source_state
 
 BRIDGE = 'github.com/z-chenhao/assistant/internal/llm/bridge'
 RECORDER = 'github.com/z-chenhao/assistant/internal/observability/sqlite'
@@ -187,17 +187,6 @@ def drive_batch(job, folder, stopped, package):
         show_failure(output, result['returncode'])
     print(f"[race] {name}: {result['wall_seconds']:.2f}s (exit {result['returncode']})", flush=True)
     return result
-
-
-def parse_shard(spec):
-    if spec is None:
-        return None
-    if not isinstance(spec, str) or not re.fullmatch(r'[1-9][0-9]*/[1-9][0-9]*', spec):
-        raise ValueError('invalid shard specification: ' + repr(spec))
-    index, total = (int(part) for part in spec.split('/', 1))
-    if index < 1 or index > total:
-        raise ValueError('shard index out of range: ' + spec)
-    return index, total
 
 
 def shard_names(names, shard, seconds=None):
