@@ -218,7 +218,8 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
             folder = root / name
             folder.mkdir()
             metadata = None
-            if name in ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business', 'discovery'):
+            if name in ('coding', 'task-code-environments', 'task-code-recovery', 'task-code-exact-report',
+                        'tool-loading', 'main-business', 'discovery'):
                 # Keep coding calls/approvals and repeated publication recovery
                 # receipts inside the profile's protected-context budget.
                 metadata = dict(name='Capability workload', provider_kind='openai_compatible',
