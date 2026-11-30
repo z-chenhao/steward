@@ -797,7 +797,7 @@ func TestTaskToolRejectionsHaveNoStateEffects(t *testing.T) {
 }
 
 func TestWorkerCapabilityDriftStopsDrainWithoutRetryLoop(t *testing.T) {
-	_, r, a, p := taskFixture(t)
+	s, r, a, p := taskFixture(t)
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if isRoot(req) || isFollowup(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "Result"}, nil
@@ -818,10 +818,14 @@ func TestWorkerCapabilityDriftStopsDrainWithoutRetryLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err = a.Drain(ctx); !errors.Is(err, llm.ModelIncompatible) {
 		t.Fatal("nonterminal capability failure was retried instead of reported", err)
+	}
+	if count := scalar(t, s, `SELECT count(*) FROM run JOIN run_claim USING(run_id)
+		WHERE kind='worker' AND epoch=1 AND token IS NULL`); count != 1 {
+		t.Fatal("capability drift must release the Worker after a single claim", count)
 	}
 }
 

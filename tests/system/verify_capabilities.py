@@ -206,6 +206,12 @@ def check_managed_skill_receipts(h, revision):
 def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
     report = {'version': 1, 'scope': 'MCP/Skill and native file/command contracts; approvals, isolated persistent execution, CAS and unknown effects',
               'checks': [], 'crashes': [], 'cleanup': False, 'scenario_jobs': scenario_jobs}
+    # The tool scenarios retain real command output, approval and recovery
+    # receipts in the model context.
+    metadata = dict(name='Capability workload', provider_kind='openai_compatible',
+                    endpoint='http://127.0.0.1:1/v1', wire_api='openai_completions',
+                    model_id='fixture-model', context_window=16384, max_output_tokens=1024,
+                    compatibility={'tool_result_format': 'openai'}, capabilities={'text_input': True})
     with tempfile.TemporaryDirectory(prefix='steward-capabilities-') as temp:
         root = Path(temp)
         cases = []
@@ -217,15 +223,6 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
             name, fn, mode, kind = item
             folder = root / name
             folder.mkdir()
-            metadata = None
-            if name in ('coding', 'task-code-environments', 'task-code-recovery', 'task-code-exact-report',
-                        'tool-loading', 'main-business', 'discovery'):
-                # Keep coding calls/approvals and repeated publication recovery
-                # receipts inside the profile's protected-context budget.
-                metadata = dict(name='Capability workload', provider_kind='openai_compatible',
-                                endpoint='http://127.0.0.1:1/v1', wire_api='openai_completions',
-                                model_id='fixture-model', context_window=16384, max_output_tokens=1024,
-                                compatibility={'tool_result_format': 'openai'}, capabilities={'text_input': True})
             h = prepare(binary, folder, mode, metadata)
             try:
                 if fixture_context:
