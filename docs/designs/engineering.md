@@ -221,6 +221,8 @@ delay on the critical path, described by the private [CI partition](../../tests/
   Channels partitions its independent Web and transport scenarios across two
   runners; the ordinary local gate still runs both groups.
   The artifact lane owns the SQLite artifact query recovery races.
+  Intelligent UI runs up to two independent scenarios at a time and writes
+  each scenario's reports and screenshots to its own evidence directory.
 
 The local Make targets remain sequential and unchanged. Jobs share dependency
 caches, not mutable build outputs, node_modules or application state. Native
