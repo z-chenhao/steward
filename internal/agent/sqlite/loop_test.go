@@ -76,8 +76,13 @@ func activateLoop(t *testing.T, s *Store, input llm.ProfileInput) llm.Profile {
 }
 func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
 	t.Helper()
+	return loopFixtureWithModel(t, modelInput())
+}
+
+func loopFixtureWithModel(t *testing.T, model llm.ProfileInput) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
+	t.Helper()
 	s := openModels(t)
-	activateLoop(t, s, modelInput())
+	activateLoop(t, s, model)
 	h, err := conversationsqlite.Open(context.Background(), filepath.Dir(s.path))
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +177,10 @@ func TestLoopHostLeavesRoomForBridgeGenerationAndCleanup(t *testing.T) {
 }
 
 func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
-	s, r, h, a, p := loopFixture(t)
+	model := modelInput()
+	// Keep all 32 user/tool exchanges in the model's working context.
+	model.ContextWindow = 32768
+	s, r, h, a, p := loopFixtureWithModel(t, model)
 	ctx := context.Background()
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
