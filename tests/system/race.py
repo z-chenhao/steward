@@ -87,8 +87,8 @@ def groups(packages, part=None):
     return isolated + [('remainder', [p for p in packages if p not in (BRIDGE, RECORDER, APP, RSI)])]
 
 
-def cpu_budget():
-    limits = [4, os.cpu_count() or 1]
+def cpu_budget(*, ceiling=4):
+    limits = [ceiling, os.cpu_count() or 1]
     if hasattr(os, 'sched_getaffinity'):
         limits.append(len(os.sched_getaffinity(0)))
     if os.environ.get('GOMAXPROCS'):

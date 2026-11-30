@@ -27,6 +27,7 @@ from urllib.request import Request, urlopen
 from feishu_sandbox import Sandbox
 from event_broker import Broker
 from fixture_pool import run as run_fixture_process, run_cases
+from race import cpu_budget
 from verify_main import MainHarness, require
 from terminal_driver import Terminal
 
@@ -890,7 +891,9 @@ def web_channels(binary, evidence, report):
     files = {}
     scenarios = dict(report['scenarios'])
     checks = list(report['checks'])
-    for folder, result in run_cases(actions, drive, 4):
+    # Keep browser scenarios serial below the verified four-worker CPU budget.
+    jobs = 4 if cpu_budget(ceiling=16) == 16 else 1
+    for folder, result in run_cases(actions, drive, jobs):
         overlap = scenarios.keys() & result['scenarios'].keys()
         require(not overlap, f'duplicate Web scenarios: {sorted(overlap)}')
         scenarios.update(result['scenarios'])

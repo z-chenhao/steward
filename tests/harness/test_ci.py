@@ -163,6 +163,22 @@ class CIChecksTests(unittest.TestCase):
             self.assertFalse(isolated.parent.parent.exists())
             self.assertIsNot(actual_report, report)
 
+    def test_web_fixture_admission_preserves_cpu_affinity_and_parent_limit(self):
+        binary = Path('/unused/steward')
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary) / 'report.json'
+            for affinity, limit, jobs in ((4, '', 1), (16, '4', 1), (16, '', 4)):
+                with self.subTest(affinity=affinity, limit=limit), \
+                     patch.dict(race.os.environ, GOMAXPROCS=limit), \
+                     patch.object(race.os, 'cpu_count', return_value=32), \
+                     patch.object(race.os, 'sched_getaffinity', return_value=set(range(affinity)), create=True), \
+                     patch.object(verify_channels, 'run_cases', return_value=[]) as pool:
+                    verify_channels.web_channels(binary, evidence, dict(checks=[], scenarios={}))
+                cases, _, admitted = pool.call_args.args
+                self.assertEqual(len(cases), 17)
+                self.assertEqual(len(set(cases)), 17)
+                self.assertEqual(admitted, jobs)
+
     def test_connected_apps_and_browser_regressions_are_required_software_lanes(self):
         root = Path(__file__).resolve().parents[2]
         lanes = {row['lane']: row for row in ci.plan('software')['include']}
