@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_channels import ChannelHarness
+from verify_channels import COLD_STARTUP_TIMEOUT, ChannelHarness
 
 
 class ChannelSnapshotTests(unittest.TestCase):
@@ -80,8 +80,9 @@ class ChannelSnapshotTests(unittest.TestCase):
             with self.subTest(fails=fails):
                 self.harness.fixture='terminal-input'
                 self.harness.production_events=True
-                def command(*args):
+                def command(*args, timeout):
                     self.assertEqual(args,('channel','status'))
+                    self.assertEqual(timeout, COLD_STARTUP_TIMEOUT)
                     self.assertEqual(self.harness.fixture,'')
                     self.assertFalse(self.harness.production_events)
                     if fails:
