@@ -44,7 +44,7 @@ Main 和 Worker 可发现可用方法，再按需读取正文和资源；Main �
 
 配置受控 Skills 目录后，Agent 按需 list/view 使用已有方法。操作员可经 `steward skill manage` 从 stdin 提交 Reviewer 请求。
 
-要学习试验结果，请在本机 Chat 提交一条纯文本授权消息。使用 `/learn-success NAME` 时，第二行填确切的 `invocation:REF`。接着写一行说明和至少两行可复用步骤。用另一 Task 的已审批成功回执发送相同名称、说明和步骤。配方达到独立试验门槛后创建一个候选。
+要学习试验结果，请在本机 Chat 提交一条纯文本授权消息。Web 和 CLI 均接受 LF 或 CRLF 换行。使用 `/learn-success NAME` 时，第二行填确切的 `invocation:REF`。接着写一行说明和至少两行可复用步骤。用另一 Task 的已审批成功回执发送相同名称、说明和步骤。配方达到独立试验门槛后创建一个候选。
 
 要学习一次失败恢复，首行用 `/learn-recovery NAME`，第二行填写失败回执，第三行填写同一 Task 下一次执行的成功回执。其后为说明和步骤。两个回执均须来自已审批、未超时、未截断的精确测试命令。用 `skill manage` 的 `list` 和 `view` 查看候选与原始引用。
 

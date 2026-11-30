@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/conversation"
+	"github.com/z-chenhao/assistant/internal/interaction"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/skill"
 	"github.com/z-chenhao/assistant/internal/task"
 	"github.com/z-chenhao/assistant/internal/tool"
+	"github.com/z-chenhao/assistant/internal/tool/codemode"
 )
 
 func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) {
@@ -25,7 +29,7 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 	}
 	first, _ := run("test-first", experienceTestCommand, "", 0)
 	generic, _ := run("test-generic", "printf success", "", 0)
-	if _, err := a.Submit(ctx, "generic-success", learner("verified-method", generic)); !errors.Is(err, agent.ErrConflict) {
+	if _, err := a.Submit(ctx, "generic-success", strings.ReplaceAll(learner("verified-method", generic), "\n", "\r\n")); !errors.Is(err, agent.ErrConflict) {
 		t.Fatal("generic success was accepted as a test", err)
 	}
 	second, _ := run("test-second", experienceTestCommand, "", 0)
@@ -33,16 +37,38 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 	if len(items) != 0 {
 		t.Fatal("unconsented successful tests became experience", items)
 	}
-	one := mustSubmit(t, a, "learn-first", learner("verified-method", first))
-	retry := mustSubmit(t, a, "learn-first", learner("verified-method", first))
+	if _, err := s.BindChannel(ctx, "web", interaction.WebSubject, interaction.WebDestination, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Browser FormData sends CRLF while the CLI can send LF or a mixture.
+	webText := strings.ReplaceAll(learner("verified-method", first), "\n", "\r\n")
+	event := interaction.InboundEvent{
+		Channel: "web", Subject: interaction.WebSubject, Destination: interaction.WebDestination,
+		EventID: "learn-first", SourceID: "learn-first", Content: conversation.Text(webText),
+	}
+	one, err := r.AcceptInbound(ctx, event)
+	if err != nil {
+		t.Fatal("Web CRLF consent was not accepted", err)
+	}
+	retry, err := r.AcceptInbound(ctx, event)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mustSubmit(t, a, "learn-same-proof", learner("verified-method", first))
 	drift := strings.Replace(learner("verified-method", second), "pinned validation", "other validation", 1)
 	mustSubmit(t, a, "different-method", drift)
 	if one.MessageID != retry.MessageID || len(outcomeCandidates(t, r, config)) != 0 {
 		t.Fatal("retry, duplicate proof or different method counted independently")
 	}
-	two := mustSubmit(t, a, "learn-second", learner("verified-method", second))
+	cliText := strings.Replace(learner("verified-method", second), "\nRead ", "\r\nRead ", 1)
+	two := mustSubmit(t, a, "learn-second", cliText)
 	mustDrain(t, a)
+	for id, original := range map[string]string{one.MessageID: webText, two.MessageID: cliText} {
+		accepted, err := r.history.Get(ctx, idAgent(t, s), id)
+		if err != nil || !reflect.DeepEqual(accepted.Content, conversation.Text(original)) {
+			t.Fatal("Conversation did not retain the original consent bytes", accepted, err)
+		}
+	}
 	items = outcomeCandidates(t, r, config)
 	if len(items) != 1 {
 		t.Fatal("two authorized independent successes did not create a candidate", items)
@@ -73,6 +99,23 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 		t.Fatal(err)
 	}
 	for i, key := range []string{"verify-one", "verify-two"} {
+		sealedShell := i == 1
+		if sealedShell {
+			defs := []tool.Definition{codemode.Definition()}
+			for _, spec := range a.Registry.Describe() {
+				def, _ := a.Registry.Resolve(spec.Name)
+				if spec.Name == "builtin__bash" {
+					def.Spec.CodeModeOnly = true
+				}
+				defs = append(defs, def)
+			}
+			reg, err := tool.NewRegistry(defs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Registry, r.registry = reg, reg
+			r.ConfigureJavaScript(realCodeRuntime(t))
+		}
 		start := skill.ReviewRequest{Operation: "start_verification", CandidateRef: q.CandidateRef, Version: q.Version, RequestKey: key}
 		queued, err := r.ReviewExperience(ctx, config, start)
 		if err != nil {
@@ -85,8 +128,9 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 		}
 		mustDrain(t, a)
 		if scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN run r USING(run_id) JOIN task t USING(task_id)
- WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='waiting' AND i.attempt_count=0`, taskRef) != 1 {
-			t.Fatal("prebound verification bypassed exact approval")
+ WHERE t.task_ref=? AND i.tool_name='builtin__bash' AND i.status='waiting' AND i.attempt_count=0
+ AND (i.parent_invocation_id IS NOT NULL)=? AND json_extract(i.arguments_json,'$.command')=?`, taskRef, sealedShell, experienceTestCommand) != 1 {
+			t.Fatalf("prebound verification did not reach exact approval (shell sealed=%v)", sealedShell)
 		}
 		approveOutcome(t, s, r)
 		mustDrain(t, a)
@@ -99,6 +143,9 @@ func TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence(t *testing.T) 
 		var frozen llm.GenerationRequest
 		if err = json.Unmarshal([]byte(request), &frozen); err != nil {
 			t.Fatal(err)
+		}
+		if sealedShell && slices.ContainsFunc(frozen.Tools, func(spec llm.ToolSpec) bool { return spec.Name == "builtin__bash" }) {
+			t.Fatal("sealed verification Worker was offered direct bash")
 		}
 		var sawMethod bool
 		for _, message := range frozen.Messages {
@@ -150,7 +197,7 @@ func TestExperienceApprovedRecoveryRequiresExactFailedPredecessor(t *testing.T) 
 	failed, taskRef := run("test-failed", experienceTestCommand, "", 1)
 	other, _ := run("test-unrelated", experienceTestCommand, "", 0)
 	note := func(a, b string) string {
-		return "/learn-recovery recovered-method\n" + a + "\n" + b + "\nRecover a failed test.\nInspect the failing assertion.\nRepair it and rerun the test."
+		return "/learn-recovery recovered-method\r\n" + a + "\r\n" + b + "\r\nRecover a failed test.\nInspect the failing assertion.\r\nRepair it and rerun the test."
 	}
 	for key, text := range map[string]string{"cross-task": note(failed, other), "no-failure": note(other, other)} {
 		if _, err := a.Submit(ctx, key, text); !errors.Is(err, agent.ErrConflict) {
@@ -225,6 +272,13 @@ func outcomeRuntime(t *testing.T) (*Store, *Runs, agent.Actor, func(key, command
 		switch {
 		case isRoot(req) && last.Role != "tool":
 			args, _ := json.Marshal(map[string]string{"command": command})
+			source := `return await tools.builtin__bash({command: "` + command + `"});`
+			if strings.Contains(last.Text, source) &&
+				slices.ContainsFunc(req.Tools, func(spec llm.ToolSpec) bool { return spec.Name == codemode.ToolName }) &&
+				!slices.ContainsFunc(req.Tools, func(spec llm.ToolSpec) bool { return spec.Name == bash.Spec.Name }) {
+				code, _ := json.Marshal(map[string]string{"source": source})
+				return calls(codemode.ToolName, string(code)), nil
+			}
 			return calls(bash.Spec.Name, string(args)), nil
 		case isRoot(req) && exit != 0:
 			return llm.GenerationResult{}, llm.ModelNotFound

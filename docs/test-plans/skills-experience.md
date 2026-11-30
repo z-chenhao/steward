@@ -52,12 +52,12 @@
 
 ### 独立授权纠正
 
-`TestExperienceAuthorizedCorrectionsBecomeOneRejectableCandidate` 经实际 Main 入口提交普通输入、同键重试、同一 Run 的第二条输入和另一 Run 的纠正。检查候选引用原始两条证据、拒绝未验证晋升、CAS 拒绝后不再创建、停用后拒绝新学习且旧输入仍可读回。memory-maintenance 系统门禁复验真实 CLI Chat 和本机 Reviewer 列出、查看、拒绝自动候选。
+`TestExperienceAuthorizedCorrectionsBecomeOneRejectableCandidate` 经实际 Main 入口提交普通输入、同键重试、同一 Run 的第二条输入和另一 Run 的纠正。第一条纠正用 CRLF，后续用 LF。检查候选引用原始两条证据、拒绝未验证晋升、CAS 拒绝后不再创建、停用后拒绝新学习且旧输入仍可读回。memory-maintenance 系统门禁复验真实 CLI Chat 和本机 Reviewer 列出、查看、拒绝自动候选。
 
 ### 已授权的测试结果
 
-`TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence` 经真实 Actor 的 Task、工具审批和结果回执提交学习授权。未授权结果、普通命令成功、重复回执和方法变更均达不到门槛。两个成功回执从相同方法的独立 Task 创建一个候选。触发回执、无关 Task 的后续获批测试、旧无绑定回执和重复验证回执都不能推进审核。验证 Task 在执行前由 Reviewer 创建，检查重试复用、Root 收到的确切方法、等待审批和两个独立回执。退役后保持原记录，Forget 后旧证据不可学习或读取。
+`TestExperienceApprovedRepeatedSuccessUsesIndependentEvidence` 经真实 Actor 的 Task、工具审批和结果回执提交学习授权。Web 接纳 CRLF，CLI 接纳混合换行。同一方法的两个独立 Task 创建一个候选，候选引用两条授权，Conversation 可读回各自的原始字节。未授权结果、普通命令成功、重复回执和方法变更均达不到门槛。触发回执、无关 Task 的后续获批测试、旧无绑定回执和重复验证回执都不能推进审核。Reviewer 在执行前创建复验 Task。直接调用 bash 和通过 Code Mode 调用 bash 的两次独立复验，都检查重试复用、Root 收到的确切方法、等待审批及审批后的回执。退役后保持原记录，Forget 后旧证据不可学习或读取。
 
-`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 用真实 Task 追加触发新的 Root。交叉 Task、无失败和旧代次被拒绝。合格候选保留已审批的失败与恢复回执及授权消息。拒绝后重报仍保留拒绝状态。
+`TestExperienceApprovedRecoveryRequiresExactFailedPredecessor` 用真实 Task 追加触发新的 Root，并用混合换行提交恢复授权。交叉 Task、无失败和旧代次被拒绝。合格候选保留已审批的失败与恢复回执及授权消息。拒绝后重报仍保留拒绝状态。
 
 `memory-maintenance` 让真实 CLI 在一次性工作区执行测试，核对自动候选的原始回执和后续独立验证。运行 `make build` 后执行 `python3 tests/system/runner.py --gate memory-maintenance --binary bin/steward --evidence "$(mktemp -d)"`。`make test-memory` 包含新结果触发的 race 回归。

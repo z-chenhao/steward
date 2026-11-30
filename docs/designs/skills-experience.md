@@ -30,7 +30,11 @@ flowchart TD
 
 Task 原执行与后来复验由本机所有者和 Reviewer 消费。Host 在接纳授权消息的同一事务查询不可变 `conversation_intent`，读取同所有者的确切 `tool_invocation`、`approval` 和 Run 与 Task 归属。重复成功要求相同的所有者命名方法和独立的 Task。失败恢复要求失败的测试回执及同 Task 紧邻后继 epoch 的成功回执，且两次运行的工具资源相同。任务当前代次、批准哈希、一次已知执行、完整退出证明与 Forget 边界都参与裁决。原始日志由原回执保留。
 
+`FormData` 会用 CRLF 提交 Web Chat 的多行文字。Host 只在解析显式学习指令和匹配历史授权时将 CRLF 当作 LF。Conversation、回执和命令的原始字节继续参与原有读回和校验。
+
 `experience-learning` 使用已有私有配方整理所有者编写的步骤，并指定证据和验证门槛。Host 提供步骤及原因。候选保留确切授权消息和执行回执。对结果触发的候选，本机 Reviewer 的 `start_verification` 在同一事务中建立独立 Task、候选 ID 和方法哈希的绑定，再冻结 Root 的方法上下文。Task 列表使用固定描述。Reviewer 验证该首代 Root 的确切审批回执。普通 Task 的成功与历史无绑定回执不计入晋升门槛。拒绝和退役保留方法名与生命周期记录，后续报告不能重开候选。
+
+新复验的任务指令说明如何调用当前 Run 所提供的 bash。默认配置下，Root 使用 `builtin__codemode_execute` 调用 `tools.builtin__bash`。直接暴露 bash 的 Run 可直接调用。两种方式都要获批同一个确切测试命令。
 
 学习触发使用已有 Conversation 与执行回执。复验授权独立保存在不可变的 `experience_verification_task` 中。另一种方案是让所有者通过 Chat 指令启动，再将 Task 创建回执追溯到带标记的消息。这会把私有方法和启动意图引入普通 Main 历史。直接通过 Reviewer 固定方法复用现有 Task 队列、模型快照、审批和 Forget 围栏。该接线是私有实验级，普通模型仍使用既有 list/view 权限。
 

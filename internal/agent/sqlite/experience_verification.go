@@ -27,8 +27,11 @@ func (r *Runs) startExperienceVerification(ctx context.Context, tx *sql.Tx, owne
 			agentID: owner, conversationID: owner, at: time.Now().UnixMicro(), artifactsJSON: "[]",
 			request: task.ManageRequest{
 				Title: "Verify experience method",
-				Task: "Independently apply the following candidate method in this Task. Then run the exact approved test command " +
-					experienceTestCommand + " and report the actual result.",
+				Task: "Independently apply the following candidate method in this Task. Then run the exact test command `" +
+					experienceTestCommand + "` and report the actual result.\n" +
+					"If bash is available only through Code Mode, use `builtin__codemode_execute` to run `return await tools.builtin__bash({command: \"" +
+					experienceTestCommand + "\"});`.\n" +
+					"If `builtin__bash` is exposed directly, call it with the same command. Both routes require normal bash approval.",
 			},
 		}
 		if err = r.insertTask(ctx, tx, &change); err != nil {

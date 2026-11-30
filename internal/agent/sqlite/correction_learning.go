@@ -19,6 +19,9 @@ const learnCorrection = "/learn-correction "
 const learnSuccess = "/learn-success "
 const learnRecovery = "/learn-recovery "
 
+// Match prior consent using the same line breaks as the input parser.
+const experienceConsentTextSQL = `replace(json_extract(ci.message_json,'$.content[0].text'),char(13)||char(10),char(10))`
+
 type experienceLearning struct {
 	request  skill.ReviewRequest
 	original string
@@ -58,7 +61,8 @@ func (r *Runs) planExperienceLearning(ctx context.Context, parts []conversation.
 	if len(raw) > 8192 || memory.HasSecret(raw) {
 		return nil, agent.ErrConflict
 	}
-	lines := strings.Split(strings.TrimSpace(raw), "\n")
+	// Interpret CRLF as a line break without changing the submitted evidence.
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(raw, "\r\n", "\n")), "\n")
 	if len(lines) < 4+proofCount || len(lines) > 18+proofCount {
 		return nil, agent.ErrConflict
 	}
@@ -138,7 +142,7 @@ func (r *Runs) materializeExperienceLearning(ctx context.Context, tx *sql.Tx, ow
 	FROM main_input i JOIN conversation_intent ci USING(message_id)
 	WHERE i.agent_id=? AND ci.sequence>coalesce((SELECT history_floor FROM memory_privacy WHERE agent_id=?),0)
 	AND json_extract(ci.message_json,'$.role')='user' AND json_extract(ci.message_json,'$.source') IN ('cli','web')
-	AND json_array_length(ci.message_json,'$.content')=1 AND substr(json_extract(ci.message_json,'$.content[0].text'),1,length(?))=?
+	AND json_array_length(ci.message_json,'$.content')=1 AND substr(`+experienceConsentTextSQL+`,1,length(?))=?
 	) SELECT message_id FROM numbered WHERE position=1 ORDER BY sequence LIMIT ?`, owner, owner, prefix, prefix, p.count)
 	if e != nil {
 		return e

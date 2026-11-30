@@ -120,16 +120,18 @@ func (r *Runs) materializeOutcomeLearning(ctx context.Context, tx *sql.Tx, owner
 
 func independentOutcomeAuthorizations(ctx context.Context, tx *sql.Tx, owner, messageID string, p *experienceLearning, latest experienceOutcome) ([]string, error) {
 	header := learnSuccess + p.request.Name + "\n"
-	rows, err := tx.QueryContext(ctx, `WITH marked AS (
- SELECT ci.message_id,ci.sequence,substr(ci.message_json->>'$.content[0].text',length(?)+1) line
+	rows, err := tx.QueryContext(ctx, `WITH consent AS (
+ SELECT ci.message_id,ci.sequence,`+experienceConsentTextSQL+` text
  FROM main_input i JOIN conversation_intent ci USING(message_id)
  WHERE i.agent_id=? AND ci.message_id!=? AND ci.sequence>coalesce((SELECT history_floor FROM memory_privacy WHERE agent_id=i.agent_id),0)
  AND ci.message_json->>'$.role'='user' AND ci.message_json->>'$.source' IN ('cli','web')
  AND json_array_length(ci.message_json,'$.content')=1 AND ci.message_json->>'$.content[0].type'='text'
- AND substr(ci.message_json->>'$.content[0].text',1,length(?))=?
+ ), marked AS (
+ SELECT message_id,sequence,substr(text,length(?)+1) line FROM consent
+ WHERE substr(text,1,length(?))=?
  ) SELECT message_id,substr(line,1,instr(line,char(10))-1) ref FROM marked
  WHERE trim(substr(line,instr(line,char(10))+1),char(10)||char(13)||char(9)||' ')=?
- ORDER BY sequence`, header, owner, messageID, header, header, p.method)
+ ORDER BY sequence`, owner, messageID, header, header, header, p.method)
 	if err != nil {
 		return nil, err
 	}
