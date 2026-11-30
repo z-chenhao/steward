@@ -846,7 +846,14 @@ try{
   await editor.focus();await editor.press('ArrowLeft');
   let source=await page.locator('input[name="source_id"]').inputValue();
   const selection=await editor.evaluate(input=>[input.selectionStart,input.selectionEnd]);
-  await page.evaluate(()=>{window.liveEditor=document.querySelector('textarea');window.liveFile=document.querySelector('input[type=file]');scrollTo(0,180)});
+  const readAt=async top=>{
+   await page.mouse.move(500,240);
+   const position=await page.evaluate(()=>scrollY);
+   await page.mouse.wheel(0,top-position);
+   await page.waitForFunction(top=>Math.abs(scrollY-top)<2,top);
+  };
+  await page.evaluate(()=>{window.liveEditor=document.querySelector('textarea');window.liveFile=document.querySelector('input[type=file]')});
+  await readAt(180);
   const anchor=await page.locator('[data-live-key^="message:"]').first().evaluate(node=>({key:node.dataset.liveKey,top:node.getBoundingClientRect().top}));
   const checkDraft=async(focused=true)=>{
    if(await editor.inputValue()!=='Keep this unsent draft exactly.'||await page.locator('input[name="source_id"]').inputValue()!==source)throw new Error('live update lost draft or request identity');
@@ -888,7 +895,7 @@ try{
   await page.getByLabel('Attach a file').setInputFiles({name:'pending.txt',mimeType:'text/plain',buffer:Buffer.from('Unsent attachment bytes.\n')});
   source=await page.locator('input[name="source_id"]').inputValue();
   await editor.evaluate((input,range)=>input.setSelectionRange(...range),selection);
-  await page.locator('[data-live-key="'+anchor.key+'"]').evaluate((node,top)=>scrollBy(0,node.getBoundingClientRect().top-top),anchor.top);
+  await readAt(await page.locator('[data-live-key="'+anchor.key+'"]').evaluate((node,top)=>scrollY+node.getBoundingClientRect().top-top,anchor.top));
   await checkDraft(false);if(attemptedSends!==1)throw Error('failed send was automatically repeated');
   await page.unroute('**/message');await editor.focus();await editor.evaluate((input,range)=>input.setSelectionRange(...range),selection);
   await echo('live-reply','LIVE_REPLY_WHILE_TYPING');
