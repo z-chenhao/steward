@@ -45,9 +45,15 @@ runs:
       if: inputs.sandbox == 'true'
       shell: bash
       run: |
-        # Keep the hosted runner's mirror priorities so APT can fall back when a mirror stalls.
-        sudo timeout --kill-after=10s 150s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Languages=none update
-        sudo timeout --kill-after=10s 180s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+        # Keep the hosted priorities and add an official archive mirror on a separate network.
+        mirrors=/etc/apt/apt-mirrors.txt
+        fallback=https://mirrors.mit.edu/ubuntu/
+        if [ -f "$mirrors" ] && ! grep -Fq "$fallback" "$mirrors"; then
+          printf '%s\tpriority:4\n' "$fallback" | sudo tee -a "$mirrors"
+        fi
+        apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+        sudo timeout --kill-after=10s 150s apt-get "${apt_options[@]}" -o Acquire::Languages=none update
+        sudo timeout --kill-after=10s 180s apt-get "${apt_options[@]}" install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
         mkdir -p evidence
         prlimit --version > evidence/plugin-limit-launcher-version.txt
         sha256sum /usr/bin/prlimit > evidence/plugin-limit-launcher-sha256.txt
