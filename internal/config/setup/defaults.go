@@ -171,6 +171,14 @@ func defaultMemoryKey(ctx context.Context, root string, secrets llm.SecretStore)
 	return saved.Ref, nil
 }
 
+// ExistingMemoryKeyRef resolves a configured or published key without initializing automatic Memory.
+func ExistingMemoryKeyRef(c config.Config) string {
+	if c.Memory != nil {
+		return c.Memory.EncryptionKeyRef
+	}
+	return savedMemoryRef(c.App.DataRoot)
+}
+
 func savedMemoryRef(root string) string {
 	var saved struct {
 		Ref string `json:"ref"`

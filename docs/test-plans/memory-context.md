@@ -43,7 +43,7 @@ Recall 系统夹具必须在真实上下文压缩后识别已完成的 Task 更�
 | [tests/system/verify_github_evidence.py](../../tests/system/verify_github_evidence.py) | CLI 创建 Task 和绑定，由真实 Actor 接纳合成 PR 观察，再验证双向精确读取、UTF-8 续页、CI 结论、配置/撤权/重绑/Forget 及数据库逻辑内容不变。以 `--binary bin/steward --evidence evidence/github-linked.json` 运行 |
 | [internal/agent/sqlite/evidence_github_test.go](../../internal/agent/sqlite/evidence_github_test.go) | 同代多个 Task epoch 的观察可导航。旧 Run 保留 v1 请求和 Task 链接。v2 接续 Main 双向精读本 Task 的确切 PR 正文，猜测另一个真实 Task 的观察 ID 返回 NOT_FOUND。 |
 | [tests/system/verify_channels.py](../../tests/system/verify_channels.py) | Memory 页面和真实 CLI 读取相邻修订和替代前的确切 Conversation 来源。Forget 后两端拒绝打开整条被遗忘的修订链。用 `python3 tests/system/runner.py --gate channels --binary bin/steward --evidence "$(mktemp -d)"` 复现。 |
-| [cmd/steward/evidence_test.go](../../cmd/steward/evidence_test.go) | 真实 CLI 重开续读产物和密封 Memory，覆盖无 embedding、执行依赖故障、来源校验、坏密文/缺钥/坏钥、旧明文表示和原文落盘边界 |
+| [cmd/steward/evidence_test.go](../../cmd/steward/evidence_test.go) | 真实 CLI 重开续读产物和密封 Memory，覆盖无 embedding、执行依赖故障、来源校验、坏密文/缺钥/坏钥、旧明文和原文落盘。显式与默认配置都能读取已发布的自动密钥。首次证据读取不创建密钥。 |
 | [internal/agent/child_test.go](../../internal/agent/child_test.go) | Main Conversation 导航不进入 Worker/Child 的冻结工作面；旧 catalog Select 不自动追加新工具由 evidence 存储回归验证 |
 | [internal/llm/fake/context_test.go](../../internal/llm/fake/context_test.go) | 确定性 Delegate fixture 消费摘要保留的已接纳回执与 Host Task update，再次摘要仍保留进度；旧摘要位于新显式输入之前时不抑制新请求，仅验证测试协议而不代表模型语义质量 |
 

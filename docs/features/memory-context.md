@@ -207,7 +207,7 @@ parameters conflicts. Memory writes never use Security Approval.
 
 ### 默认密钥存储
 
-Memory 自动配置的 32 字节密钥使用 Steward 数据根下的 `secrets/` 私有文件存储，不依赖 macOS Keychain 或桌面登录会话；目录 0700、文件 0600。`default-memory.json` 仅保存引用，重启复用同一密钥。已发布的引用缺少密钥时保持不可用，不能自动生成替代密钥导致已有记忆无法解密。显式 env 引用继续可用。
+Memory 自动配置的 32 字节密钥使用 Steward 数据根下的 `secrets/` 私有文件存储。目录权限为 0700，文件权限为 0600。`default-memory.json` 仅保存引用，重启复用同一密钥。所有者运行 `evidence read` 时复用已发布的自动密钥引用，读取无需初始化记忆维护。密钥丢失时报告证据不可用。显式 env 引用继续可用。
 
 新冻结的 memory_search v3 提供有界原文摘录与精读位置，排除当前输入／Task 来源；memory_manage v5 支持同一 User／Agent 的 transcript 精读，含分页、密封和 Forget 屏障。CodeMode 精读在传输副本中展开；旧工具与已冻结上下文保留原表示。
 
