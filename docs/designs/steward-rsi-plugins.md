@@ -196,7 +196,8 @@ flowchart LR
     R -->|符合期望并记入审计| K[按所有者请求导出包与图]
     K --> I[所有者在目标数据根安装并准备]
     I --> V[提交候选并独立验证]
-    V --> A2[所有者批准后显式激活]
+    V --> A2[所有者显式激活]
+    V -->|目标根已有一次性预授权| A3[Guardian 核对裁定和 epoch 后晋级]
     R -->|偏离、未知或不可用| U[重验并恢复预授权基线]
 ```
 
@@ -212,6 +213,16 @@ flowchart LR
 
 指定 `expected_epoch` 时，停机再恢复等选择变更也会使原请求冲突。Guardian 仍重检环境、内容、已退役包、停机和隔离状态。试验报告保留原试验的证据，目标数据根只接纳自己的独立裁定。
 
+#### 预授权晋级纯服务
+
+所有者或获授权的本地调用方可使用 `plugin promote CANDIDATE DECISION`。在目标根的独立政策中添加 `promotion`，填写 `candidate_id`、`baseline`、`target`、`expected_epoch` 和 UTC Unix 秒数 `expires_unix`。`plugin verify` 返回该候选在本根的裁定。试验报告供所有者审阅，导入它无法创建目标根裁定。
+
+自动选择要求基线和目标均为单实例纯服务。两个包使用同一插件 ID、实例、服务及配置和状态 schema，目标使用另一个封存版本。包不得声明工具、Hook、依赖、资源挂载或额外权限。Guardian 复查目标包及 Host 环境，晋级过程只读取已有证据与包，提交后由新 Run 按原入口选择。旧 Run 与引用保留原版本。
+
+SQLite 在激活事务中核对规则、时间、当前 epoch、隔离及已通过的确切裁定。选择、回执、`candidate.promoted` 与原激活审计共同提交。使用同一裁定重试返回原回执。停机或有额外选版发生后，过时规则无法改变当前选择。包的正常激活与回退走原控制面。
+
+规则由所有者设置。绑定、验收、停机与原子选版是 Guardian 职责。接口保持本机实验级。支持任意图或依据可修改的导出报告直接选版，会扩大权限或跳过本根验收。持续触发、生产灰度、长期观察与自动回退需另行确定真实消费者和恢复权限。
+
 ## 操作入口
 
 以下均为本机所有者控制面，不注册成模型工具。`seal` 为离线构建操作，不读取配置或打开个人数据根。JSON 从 stdin 严格读取一份对象。
@@ -223,6 +234,7 @@ flowchart LR
 | `plugin policy`／`propose` | 输入 `rsi.Policy`／`rsi.Candidate`，创建政策／候选 |
 | `plugin verify CANDIDATE` | 隔离执行独立用例，返回 `decision_ref` |
 | `plugin activate` | 输入 `rsi.Activation`，幂等 CAS 激活与审计 |
+| `plugin promote CANDIDATE DECISION` | 使用目标根的通过裁定，按所有者预授权规则晋级单实例纯服务 |
 | `plugin deactivate` | 输入 `operation_id`、`expected_graph_revision`，新 Run 清除插件选择，已迁移服务明确不可用 |
 | `plugin uninstall DIGEST` | 阻止未来选择，保留旧引用；活动包先移出选择 |
 | `plugin abandon` | 输入 `operation_id`、`graph_revision`，显式放弃未被引用且从未激活的准备图 |

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/rsi/trial"
@@ -187,7 +188,7 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	t.Setenv("TMPDIR", trialTemp)
 	t.Setenv("STEWARD_DATA_ROOT", ownerRoot)
 	config := filepath.Join(root, "config.yaml")
-	cli := func(input any, output any, args ...string) {
+	invoke := func(input any, args ...string) ([]byte, string, error) {
 		t.Helper()
 		cmd := exec.Command(bin, append([]string{"-config", config, "plugin"}, args...)...)
 		var stderr strings.Builder
@@ -200,8 +201,13 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 			cmd.Stdin = bytes.NewReader(raw)
 		}
 		out, err := cmd.Output()
+		return out, stderr.String(), err
+	}
+	cli := func(input any, output any, args ...string) {
+		t.Helper()
+		out, stderr, err := invoke(input, args...)
 		if err != nil {
-			t.Fatalf("plugin %v: %s\n%s\n%v", args, stderr.String(), out, err)
+			t.Fatalf("plugin %v: %s\n%s\n%v", args, stderr, out, err)
 		}
 		if output != nil {
 			if err := json.Unmarshal(out, output); err != nil {
@@ -250,15 +256,39 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	if err := os.WriteFile(config, []byte("version: 1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var initial, after rsi.Status
-	cli(nil, &initial, "status")
 	assertSelection := func(want rsi.Status) {
 		t.Helper()
+		var after rsi.Status
 		cli(nil, &after, "status")
 		if after != want {
-			t.Fatalf("selection changed before explicit activation: got %+v, want %+v", after, want)
+			t.Fatalf("selection %+v, want %+v", after, want)
 		}
 	}
+	assertSelection(rsi.Status{})
+	// The trial generator has proposal authority. The target root instead
+	// starts from an independently installed version of the pure service.
+	baseline := manifest()
+	baseline.PluginID, baseline.Hooks, baseline.Tools = "steward.trial-fixture", nil, nil
+	source := trialSource(t, baseline)
+	var installed rsi.Package
+	cli(nil, &installed, "install", source.Directory)
+	var baseGraph rsi.ResolvedGraph
+	cli(rsiplugin.Graph{Protocol: rsiplugin.Protocol, Bindings: []rsiplugin.Binding{{
+		InstanceID: "test", PackageDigest: installed.Digest, Config: json.RawMessage(`{"tag":"-owner-base"}`), StateNamespace: "test", StateVersion: 1,
+	}}}, &baseGraph, "prepare")
+	basePolicy := rsi.Policy{ID: "target-baseline-policy", AllowedContracts: []string{"steward.echo/1"}, Cases: []rsi.Case{{
+		InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-owner-base"}`),
+	}}}
+	cli(basePolicy, nil, "policy")
+	cli(rsi.Candidate{ID: "target-baseline", Target: baseGraph.Revision, PolicyID: basePolicy.ID, Goal: "Install target baseline"}, nil, "propose")
+	var decision struct {
+		ID string `json:"decision_ref"`
+	}
+	cli(nil, &decision, "verify", "target-baseline")
+	cli(rsi.Activation{OperationID: "target-baseline", Target: baseGraph.Revision, DecisionID: decision.ID}, nil, "activate")
+	initial := rsi.Status{Revision: baseGraph.Revision, Epoch: 1}
+	assertSelection(initial)
+
 	var pkg rsi.Package
 	cli(nil, &pkg, "install", packageDir)
 	if pkg.Digest != plan.Target.Digest {
@@ -273,21 +303,42 @@ func TestPluginTrialExportSupportsOwnerPromotion(t *testing.T) {
 	assertSelection(initial)
 	ownerPolicy := rsi.Policy{ID: "owner-promotion-policy", AllowedContracts: []string{"steward.echo/1"}, Cases: []rsi.Case{{
 		InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"owner"}`), Expected: json.RawMessage(`{"text":"owner-candidate-generated"}`),
-	}}}
+	}}, Promotion: &rsi.PromotionRule{
+		CandidateID: "owner-promotion", Baseline: initial.Revision, Target: prepared.Revision,
+		ExpectedEpoch: initial.Epoch, ExpiresUnix: time.Now().Add(time.Hour).Unix(),
+	}}
 	cli(ownerPolicy, nil, "policy")
 	candidate := rsi.Candidate{ID: "owner-promotion", Baseline: initial.Revision, Target: prepared.Revision, PolicyID: ownerPolicy.ID, Goal: "Owner approves promotion in a disposable root"}
 	cli(candidate, nil, "propose")
-	var decision struct {
-		ID string `json:"decision_ref"`
+	var trialDecision string
+	for _, event := range report.Audit {
+		var evidence rsi.Evidence
+		if event.Kind == "candidate.decided" && json.Unmarshal(event.Detail, &evidence) == nil && evidence.CandidateID == report.Candidate && evidence.Passed {
+			trialDecision = event.Reference
+			break
+		}
 	}
+	if trialDecision == "" {
+		t.Fatal("trial verification did not record a decision")
+	}
+	if _, stderr, err := invoke(nil, "promote", candidate.ID, trialDecision); err == nil || !strings.Contains(stderr, rsi.ErrNotFound.Error()) {
+		t.Fatalf("trial evidence was accepted in the target root: %v %s", err, stderr)
+	}
+	assertSelection(initial)
 	cli(nil, &decision, "verify", candidate.ID)
 	if decision.ID == "" {
 		t.Fatal("owner verification did not return a decision")
 	}
 	assertSelection(initial)
-	cli(rsi.Activation{OperationID: candidate.ID, Expected: initial.Revision, Target: candidate.Target, DecisionID: decision.ID, ExpectedEpoch: &initial.Epoch}, nil, "activate")
-	assertSelection(rsi.Status{Revision: plan.TargetRevision, Epoch: initial.Epoch + 1})
-	t.Logf("package %s, graph %s, owner decision %s, selection before activation %+v, after %+v", pkg.Digest, prepared.Revision, decision.ID, initial, after)
+	var receipt, retry rsi.Receipt
+	cli(nil, &receipt, "promote", candidate.ID, decision.ID)
+	cli(nil, &retry, "promote", candidate.ID, decision.ID)
+	if receipt != retry || receipt.Previous != initial.Revision || receipt.Current != prepared.Revision {
+		t.Fatalf("promotion receipt %+v, retry %+v", receipt, retry)
+	}
+	selected := rsi.Status{Revision: plan.TargetRevision, Epoch: initial.Epoch + 1}
+	assertSelection(selected)
+	t.Logf("package %s, target decision %s, target selection before promotion %+v, after %+v", pkg.Digest, decision.ID, initial, selected)
 }
 
 func trialSource(t *testing.T, m rsiplugin.Manifest) trial.Source {

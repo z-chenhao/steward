@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -324,8 +325,12 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if json.Unmarshal([]byte(candidateJSON), &candidate) != nil || !passed || target != a.Target || candidate.Baseline != a.Expected {
 			return rsi.ErrVerification
 		}
+		protectedBaseline := ""
+		if a.PromotionPolicy != "" {
+			protectedBaseline = a.Expected
+		}
 		var quarantined bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_quarantine WHERE revision=?)`, target).Scan(&quarantined); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_quarantine WHERE revision IN (?,?))`, target, protectedBaseline).Scan(&quarantined); err != nil {
 			return err
 		}
 		if quarantined {
@@ -350,6 +355,11 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 			}
 
 		}
+		if a.PromotionPolicy != "" {
+			if err := authorizePromotion(ctx, tx, a, candidate); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE rsi_control SET active_graph=?,epoch=epoch+1 WHERE singleton=1 AND epoch=? AND coalesce(active_graph,'')=? AND stopped=0`, target, epoch, a.Expected)
 		if err != nil {
 			return err
@@ -362,9 +372,34 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if _, err = tx.ExecContext(ctx, `INSERT INTO rsi_activation VALUES(?,?,?)`, a.OperationID, hash, raw(out)); err != nil {
 			return err
 		}
+		if a.PromotionPolicy != "" {
+			detail := struct {
+				CandidateID string `json:"candidate_id"`
+				DecisionID  string `json:"decision_ref"`
+				PolicyID    string `json:"policy_id"`
+			}{candidate.ID, a.DecisionID, a.PromotionPolicy}
+			if err = audit(ctx, tx, "candidate.promoted", a.OperationID, detail); err != nil {
+				return err
+			}
+		}
 		return audit(ctx, tx, "graph.activated", a.OperationID, out)
 	})
 	return out, err
+}
+
+func authorizePromotion(ctx context.Context, tx *sql.Tx, a rsi.Activation, c rsi.Candidate) error {
+	if a.PromotionPolicy != c.PolicyID || a.OperationID != "promotion:"+c.PolicyID || a.ExpectedEpoch == nil {
+		return rsi.ErrVerification
+	}
+	p, err := readControlRecord[rsi.Policy](tx.QueryRowContext(ctx, `SELECT policy_json FROM rsi_policy WHERE policy_id=?`, c.PolicyID))
+	if err != nil {
+		return err
+	}
+	rule := p.Promotion
+	if rule == nil || !rule.Matches(c) || rule.ExpectedEpoch != *a.ExpectedEpoch || rule.ExpiresUnix <= time.Now().Unix() {
+		return rsi.ErrRevoked
+	}
+	return nil
 }
 
 func (s *Store) ActivationReceipt(ctx context.Context, a rsi.Activation) (rsi.Receipt, error) {

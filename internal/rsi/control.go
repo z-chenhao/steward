@@ -32,6 +32,7 @@ type Policy struct {
 	AllowedHooks     []rsiplugin.Stage `json:"allowed_hooks"`
 	AllowedContracts []string          `json:"allowed_contracts"`
 	AllowedRequests  []string          `json:"allowed_requests,omitempty"`
+	Promotion        *PromotionRule    `json:"promotion,omitempty"`
 }
 type Candidate struct {
 	ID       string `json:"candidate_id"`
@@ -49,11 +50,12 @@ type Evidence struct {
 	Environment  Environment `json:"environment"`
 }
 type Activation struct {
-	OperationID   string `json:"operation_id"`
-	Expected      string `json:"expected_graph_revision"`
-	Target        string `json:"target_graph_revision"`
-	DecisionID    string `json:"decision_ref"`
-	ExpectedEpoch *int64 `json:"expected_epoch,omitempty"`
+	OperationID     string `json:"operation_id"`
+	Expected        string `json:"expected_graph_revision"`
+	Target          string `json:"target_graph_revision"`
+	DecisionID      string `json:"decision_ref"`
+	ExpectedEpoch   *int64 `json:"expected_epoch,omitempty"`
+	PromotionPolicy string `json:"promotion_policy,omitempty"`
 }
 type GraphAbandonment struct {
 	OperationID string `json:"operation_id"`
@@ -139,6 +141,11 @@ func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
 	g, err := h.Store.Graph(ctx, a.Target)
 	if err != nil {
 		return Receipt{}, err
+	}
+	if a.PromotionPolicy != "" {
+		if err := h.checkPromotionScope(ctx, a.Expected, g); err != nil {
+			return Receipt{}, err
+		}
 	}
 	current, err := h.environment(ctx, g)
 	if err != nil {
@@ -679,6 +686,9 @@ const maxVerificationCases = 512
 
 func ValidatePolicy(p Policy) error {
 	if !identifier.MatchString(p.ID) || len(p.Cases) == 0 || len(p.Cases) > maxVerificationCases {
+		return ErrInvalid
+	}
+	if p.Promotion != nil && (!p.Promotion.valid() || len(p.AllowedHooks)+len(p.AllowedRequests) != 0) {
 		return ErrInvalid
 	}
 	for _, c := range p.Cases {

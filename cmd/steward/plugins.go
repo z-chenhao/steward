@@ -148,7 +148,13 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 		if e := pluginInput(in, &v); e != nil {
 			return e
 		}
+		if v.PromotionPolicy != "" {
+			return rsi.ErrInvalid
+		}
 		result, e := h.Activate(ctx, v)
+		return emit(result, e)
+	case "promote":
+		result, e := h.Promote(ctx, f.Arg(2), f.Arg(3))
 		return emit(result, e)
 	case "status":
 		v, e := h.Store.Status(ctx)

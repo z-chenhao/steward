@@ -4,7 +4,7 @@
 
 ## 范围与证据
 
-覆盖 F-070／F-072 的 0.1 协议基础，以及冻结视图挂载、引用感知回收、候选进程配额和本地预授权试验。生产自动晋级、长期质量监测和跨 Run 状态迁移有独立验收范围。
+覆盖 F-070／F-072 的 0.1 协议基础，以及冻结视图挂载、到期清理、候选进程配额、本地预授权试验和目标根纯服务晋级。生产自动触发、长期质量监测和跨 Run 状态迁移有独立验收范围。
 
 主要入口为 [SDK 协议回归](../../pkg/rsiplugin/protocol_test.go) 与 [Host 集成回归](../../internal/rsi/rsi_test.go)。Host 回归使用真实 SQLite、真实插件子进程、实际 Actor／模型账本和工具接纳管线；受控模型输出不调用生产模型。平台沙箱不可用时隔离用例会明确跳过，跳过不能作为该平台安全验收。
 
@@ -44,7 +44,8 @@
 | 中断回收后重装 | 冷启重装后首次后台任务清理状态收敛，原摘要的包可正常准备图，重试只保留一份收尾和重装审计 | `TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick` |
 | 候选进程配额 | 有候选占用配额时，第二个准备请求按时限退出，冻结 Run 仍可调用 | `TestVerificationQuotaDoesNotHoldLiveDispatch` |
 | 本地预授权试验 | 隔离生成配置与配方并封存实际候选，使用真实 SDK 提案。独立用例和切换后的新 Run 都读取生成字节。拒绝错误包、越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用只接纳一次 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
-| 所有者导出并晋升试验候选 | 普通试验清理临时根。错误包、越权图、验证失败及观察偏离、未知或不可用均无导出。使用实际 CLI 运行试验、核对导出包字节和图摘要，在独立数据根安装、准备与验证后选择保持原值。显式批准激活后选择才更新 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure`、`TestPluginTrialExportSupportsOwnerPromotion` |
+| 所有者导出并晋级试验候选 | 普通试验清理临时根。错误包、越权图、验证失败及观察偏离、未知或不可用均无导出。使用实际 CLI 核对导出字节与图摘要，在目标根安装并准备。目标根拒绝试验裁定，重新验证和晋级前选择保持原值，重试返回原回执 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure`、`TestPluginTrialExportSupportsOwnerPromotion` |
+| 预授权边界 | 拒绝未授权、其他候选或目标、不同 epoch、已过期、失败裁定与扩展服务。审计写入失败则选择与 epoch 均保持原值。真实旧 Run 与新 Run 调用各自版本，重试保留原回执和人工停机 | `TestPluginPromotionRequiresExactRuleAndLocalDecision` |
 | 验证环境绑定 | 不同 Host 内容的证据不可用于激活，失败不改变活动组合 | `TestActivationRejectsEvidenceFromDifferentHost` |
 | 历史数据库升级 | 历史 schema 夹具可升级；既有 Run 绑定内置组合；既有审批／回放测试继续通过 | Agent SQLite 迁移与现有回归 |
 
