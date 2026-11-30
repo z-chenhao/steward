@@ -180,6 +180,8 @@ func TestWebAccessTavilyExtractApprovalKeepsFrozenGraphAcrossRollback(t *testing
 	calls := tavilyFixtureCalls(tavilyPublicURL)
 	s, r, claim, executor, exchange := admitPolicyRun(t, webaccess.Definitions(cfg), calls, false, configureTavilyFixture(t, cfg, transport))
 	defer r.Release(ctx, claim)
+	stop := keepRunClaim(r, claim)
+	defer stop()
 	if _, err := executor.Execute(ctx, exchange, calls); !errors.Is(err, tool.ErrSuspended) {
 		t.Fatal(err)
 	}
