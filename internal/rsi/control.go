@@ -99,7 +99,8 @@ type Store interface {
 	Quarantine(context.Context, string) error
 	Deactivate(context.Context, string, string) (Receipt, error)
 	Retire(context.Context, string) error
-	AuthorizeReclaim(context.Context, string) error
+	AuthorizeReclaim(context.Context, string) (bool, error)
+	FinishReclaim(context.Context, string) error
 	Audit(context.Context) ([]Audit, error)
 	Binding(context.Context, string) (string, error)
 	CheckGraph(context.Context, string) error
@@ -167,7 +168,8 @@ func (h Host) Reclaim(ctx context.Context, digest string) error {
 		return err
 	}
 	defer lock.Close()
-	if err := h.Store.AuthorizeReclaim(ctx, digest); err != nil {
+	pending, err := h.Store.AuthorizeReclaim(ctx, digest)
+	if err != nil || !pending {
 		return err
 	}
 	path := h.Catalog.Path(digest)
@@ -175,13 +177,13 @@ func (h Host) Reclaim(ctx context.Context, digest string) error {
 	if err := os.RemoveAll(trash); err != nil {
 		return err
 	}
-	if err := os.Rename(path, trash); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+	if err := os.Rename(path, trash); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.RemoveAll(trash)
+	if err := os.RemoveAll(trash); err != nil {
+		return err
+	}
+	return h.Store.FinishReclaim(ctx, digest)
 }
 
 func (h Host) Prepare(ctx context.Context, g rsiplugin.Graph) (ResolvedGraph, error) {

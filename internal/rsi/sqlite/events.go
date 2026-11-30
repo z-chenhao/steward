@@ -36,7 +36,7 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 			return nil
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			return count, nil
+			return count, s.reclaimRetired(ctx, catalog)
 		}
 		if err != nil {
 			return count, err
@@ -93,5 +93,5 @@ func (s *Store) Work(ctx context.Context, catalog rsi.Catalog) (int, error) {
 		}
 		count++
 	}
-	return count, nil
+	return count, s.reclaimRetired(ctx, catalog)
 }

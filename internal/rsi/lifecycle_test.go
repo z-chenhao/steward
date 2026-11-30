@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	agentsqlite "github.com/z-chenhao/assistant/internal/agent/sqlite"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 	"golang.org/x/sys/unix"
@@ -70,6 +71,77 @@ func TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity(t *testing.T) 
 		t.Fatalf("reinstall changed digest: %s", reinstalled.Digest)
 	}
 	graph(t, f, reinstalled, "-reinstalled")
+}
+
+func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T) {
+	requireSandbox(t)
+	ctx := context.Background()
+	f := newFixture(t)
+	base := install(t, f, manifest())
+	retained := graph(t, f, base, "-retain")
+	if err := f.host.Store.Retire(ctx, base.Digest); err != nil {
+		t.Fatal(err)
+	}
+	m := manifest()
+	m.Version = "1.0.1"
+	unused := install(t, f, m)
+	m.Version = "1.0.2"
+	interrupted := install(t, f, m)
+	for _, p := range []rsi.Package{unused, interrupted} {
+		if err := f.host.Store.Retire(ctx, p.Digest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pending, err := f.host.Store.AuthorizeReclaim(ctx, interrupted.Digest); err != nil || !pending {
+		t.Fatalf("authorize interrupted reclamation: %t, %v", pending, err)
+	}
+	path := f.host.Catalog.Path(interrupted.Digest)
+	trash := filepath.Join(f.host.Catalog.Root, ".reclaim-"+filepath.Base(path))
+	if err := os.Rename(path, trash); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cold, err := agentsqlite.Open(ctx, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cold.Close()
+	for i := 0; i < 2; i++ {
+		if _, err := cold.Plugins().Work(ctx, f.host.Catalog); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, removed := range []string{path, trash, f.host.Catalog.Path(unused.Digest)} {
+		if _, err := os.Stat(removed); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("retired bytes remain at %s: %v", filepath.Base(removed), err)
+		}
+	}
+	if g, err := cold.Plugins().Graph(ctx, retained.Revision); err != nil || g.Graph.Bindings[0].PackageDigest != base.Digest {
+		t.Fatalf("prepared graph was lost: %v", err)
+	}
+	if _, err := f.host.Catalog.Load(base.Digest); err != nil {
+		t.Fatalf("prepared package was lost: %v", err)
+	}
+	audit, err := cold.Plugins().Audit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorized, finished := 0, 0
+	for _, record := range audit {
+		if record.Reference == interrupted.Digest || record.Reference == unused.Digest {
+			switch record.Kind {
+			case "package.reclaim-authorized":
+				authorized++
+			case "package.reclaimed":
+				finished++
+			}
+		}
+	}
+	if authorized != 2 || finished != 2 {
+		t.Fatalf("repeated tick duplicated effect: authorized %d, completed %d", authorized, finished)
+	}
 }
 
 func TestVerificationQuotaDoesNotHoldLiveDispatch(t *testing.T) {

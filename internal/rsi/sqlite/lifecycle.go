@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
@@ -62,7 +64,11 @@ func (s *Store) Retire(ctx context.Context, digest string) error {
 		if active {
 			return rsi.ErrConflict
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO rsi_retired VALUES(?) ON CONFLICT DO NOTHING`, digest); err != nil {
+		res, err := tx.ExecContext(ctx, `INSERT INTO rsi_retired VALUES(?) ON CONFLICT DO NOTHING`, digest)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
 		return audit(ctx, tx, "package.retired", digest, struct{}{})
@@ -71,16 +77,80 @@ func (s *Store) Retire(ctx context.Context, digest string) error {
 
 // Every prepared graph is currently retained. This includes active selections,
 // historical Run/Child bindings, candidate targets and owner references.
-func (s *Store) AuthorizeReclaim(ctx context.Context, digest string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		var retired, referenced bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_retired WHERE digest=?),
-			EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b WHERE json_extract(b.value,'$.package_digest')=?)`, digest, digest).Scan(&retired, &referenced); err != nil {
-			return err
-		}
-		if !retired || referenced {
+const referencesPackage = `EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b WHERE json_extract(b.value,'$.package_digest')=r.digest)`
+const reclaimPhase = `coalesce((SELECT kind FROM rsi_audit WHERE reference=r.digest AND kind IN('package.retired','package.reclaim-authorized','package.reclaimed') ORDER BY sequence DESC LIMIT 1),'')`
+
+func (s *Store) AuthorizeReclaim(ctx context.Context, digest string) (bool, error) {
+	pending := false
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		var referenced bool
+		var phase string
+		err := tx.QueryRowContext(ctx, `SELECT `+referencesPackage+`, `+reclaimPhase+` FROM rsi_retired r WHERE r.digest=?`, digest).Scan(&referenced, &phase)
+		if errors.Is(err, sql.ErrNoRows) || referenced {
 			return rsi.ErrConflict
 		}
-		return audit(ctx, tx, "package.reclaim-authorized", digest, struct{}{})
+		if err != nil {
+			return err
+		}
+		switch phase {
+		case "package.reclaimed":
+			return nil
+		case "package.reclaim-authorized":
+			pending = true
+			return nil
+		default:
+			pending = true
+			return audit(ctx, tx, "package.reclaim-authorized", digest, struct{}{})
+		}
 	})
+	return pending, err
+}
+
+func (s *Store) FinishReclaim(ctx context.Context, digest string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return audit(ctx, tx, "package.reclaimed", digest, struct{}{})
+	})
+}
+
+func (s *Store) reclaimRetired(ctx context.Context, catalog rsi.Catalog) error {
+	// A package installation or preparation may hold the filesystem lock.
+	// Prefer a later tick to holding up normal lifecycle-event dispatch.
+	work, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	err := s.reclaimBatch(work, catalog)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) reclaimBatch(ctx context.Context, catalog rsi.Catalog) error {
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.digest FROM rsi_retired r WHERE NOT `+referencesPackage+` AND `+reclaimPhase+`!='package.reclaimed' ORDER BY r.digest LIMIT 8`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var batch []string
+	for rows.Next() {
+		var digest string
+		if err := rows.Scan(&digest); err != nil {
+			return err
+		}
+		batch = append(batch, digest)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	h := rsi.Host{Catalog: catalog, Store: s}
+	for _, digest := range batch {
+		err := h.Reclaim(ctx, digest)
+		// A new install can revoke eligibility between the scan and the lock.
+		if err != nil && !errors.Is(err, rsi.ErrConflict) {
+			return err
+		}
+	}
+	return nil
 }
