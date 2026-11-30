@@ -50,7 +50,7 @@ func (t *tools) executeWebAccess(ctx context.Context, inv tool.Invocation) (tool
 		}
 	}
 	if !matched {
-		return tool.Failure("MODEL_INCOMPATIBLE"), nil
+		return tool.Failure("PERMISSION_DENIED"), nil
 	}
 	if name == webaccess.TavilyExtractName {
 		return t.executeTavilyExtract(ctx, inv, run, args)

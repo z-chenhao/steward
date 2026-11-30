@@ -177,7 +177,7 @@ Web Access 1.0.3 对可接纳的长 Exa 响应保留符合当前查询范围的�
 
 **需求与依据**：个人搜索可选择已有或自行部署的搜索服务，减少对单一商业 API 的依赖。SearXNG 是聚合搜索服务，软件开源不代表机器、维护或所有上游均无成本。
 
-**当前实现**：F-069 已有自建 JSON Search API 适配器及 HTTP peer；未选择或部署真实实例，实例位置、上游、网络和维护责任待确认。
+**当前实现**：F-069 使用自建 JSON Search API 适配器。已通过本机临时 SearXNG 与 Wikipedia 上游的真实查询验证工作台来源与回执。长期实例的位置、上游、网络和维护责任待确认。
 
 **候选范围与边界**：只连接所有者明确选择的实例，通过[官方 JSON 搜索接口](https://docs.searxng.org/dev/search_api.html)获得标题、URL、摘要和可用的时间信息。实例认证经 SecretStore 引用；受信搜索服务端点与任意网页 URL 的访问范围分别校验。不自动使用随机公共实例或部署服务；不少公共实例禁用 JSON，接口可达也不能证明所有上游正常。时间／域名能力按实际引擎验证，不把查询运算符当作统一硬过滤保证。
 
@@ -209,6 +209,8 @@ web_access:
 **提取与持久化**：网络访问在 Go Host 校验并固定公开 DNS，重定向重新检查，拒绝内网／保留地址、非标准端口及任意本机路径；不带浏览器登录或账户认证。提取进程只收到本次有界文档，使用独立 HOME／TMPDIR、不继承密钥且禁用解析器网络请求。HTML 通过通用 Readability／Defuddle／Turndown 解析，PDF 通过 unpdf 本地提取；未配置解析程序时 HTML 可用基本正文提取，PDF 明确不可用。标准安装自动装配 `web-extract.mjs`；显式安装可指定绝对路径 `extract_command`／`extract_script`。下载至多 8 MiB，PDF 至多 200 页，文本至多 5 MiB，证据集至多 24 MiB；超限明确失败。图片限 32M 像素并转为最大 2000×2000 JPEG；至多八个媒体附件，与状态和工具终态原子提交。
 
 公开网页直读默认使用系统 DNS。系统为公开域名返回保留地址时，所有者可在 `web_access` 中显式设置 `public_dns: cloudflare_https`。该选项将网页主机名的 A／AAAA 查询发送到 Cloudflare 1.1.1.1 的 HTTPS DNS，只适用于公开正文读取。Host 仍在每次连接前检查全部候选地址、固定拨号地址，并以原域名验证 HTTPS 证书。重定向重新执行相同检查。解析错误不会切回系统 DNS；配置变化受原 Run 的网络范围约束。[Cloudflare DNS wireformat](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-wireformat/)
+
+更改已配置的网络范围后，旧 Run 仍可按冻结的工具声明恢复，并通过 `artifact_manage` 读取可见的保存结果。旧 Run 申请新的网络访问时，Host 按当前授权核对范围并拒绝已变更的权限。新 Run 使用所有者当前配置。
 
 全文、来源、时间与证据片段保存在当前作用域 Artifact，`responseId` 就是该 Artifact 引用，不依赖进程缓存。问答不会覆盖原文；摘要 `summary-review` 返回 `reviewRequired` 的未批准草稿。查找只读已保存证据；已完成工具结果重放不重新访问网络，未知的搜索／提取不自动重复计费。所有内容均为不可信证据，不能授予权限；可见性、Forget、发布和取消继续由既有机制负责。
 

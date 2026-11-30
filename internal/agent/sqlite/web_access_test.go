@@ -12,11 +12,59 @@ import (
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/artifact"
 	artifacttools "github.com/z-chenhao/assistant/internal/artifact/tools"
+	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/plugin/webaccess"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/tool/codemode"
+	"github.com/z-chenhao/assistant/internal/webcontent"
 )
+
+func TestWebAccessConfigurationChangeKeepsFrozenRunRecoverable(t *testing.T) {
+	ctx := t.Context()
+	old := webaccess.Config{SourceOrder: []string{"exa"}}
+	request := llm.ToolCall{ID: "fetch", Name: webaccess.FetchName, Arguments: `{"url":"https://example.org/public"}`}
+	s, r, p, id := preparePolicyRun(t, webaccess.Definitions(old), []llm.ToolCall{request}, false, func(_ *Store, r *Runs) {
+		r.ConfigureWebAccess(old, nil)
+	})
+	newConfig := old
+	newConfig.PublicDNS = webcontent.CloudflarePublicDNS
+	registry, err := tool.NewRegistry(webaccess.Definitions(newConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ConfigureWebAccess(newConfig, nil)
+	r.registry = registry
+	requestCount := 0
+	r.webFetch = func(_ context.Context, raw string) (webaccess.Page, error) {
+		requestCount++
+		return webaccess.Page{URL: raw, Text: "public result", Untrusted: true}, nil
+	}
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if req.Messages[len(req.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "Finished reading result"}, nil
+		}
+		return llm.GenerationResult{ToolCalls: []llm.ToolCall{request}}, nil
+	}
+	a := agent.Actor{Store: r, Provider: p, Registry: registry}
+	if err = a.Drain(ctx); err != nil {
+		t.Fatal("old Run prevented the actor from serving", err)
+	}
+	var status, code string
+	if err = s.db.QueryRow(`SELECT status,json_extract(error_json,'$.code') FROM tool_invocation WHERE run_id=? AND tool_name=?`, id, webaccess.FetchName).Scan(&status, &code); err != nil || status != "failed" || code != "PERMISSION_DENIED" || requestCount != 0 {
+		t.Fatal("old Run used new network authority", status, code, requestCount, err)
+	}
+	if scalar(t, s, `SELECT count(*) FROM run WHERE run_id=? AND status='completed'`, id) != 1 {
+		t.Fatal("old Run lost its original reply path")
+	}
+	next, err := r.Submit(ctx, "after-network-change", conversation.Text("read the public result with the new configuration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.Drain(ctx); err != nil || requestCount != 1 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE run_id=? AND tool_name=? AND status='succeeded'`, next.RunID, webaccess.FetchName) != 1 {
+		t.Fatal("new Run could not use its explicitly configured network authority", err, requestCount)
+	}
+}
 
 func TestWebAccessUsesFrozenPolicyAndAcceptedArguments(t *testing.T) {
 	ctx := context.Background()
@@ -39,7 +87,7 @@ func TestWebAccessUsesFrozenPolicyAndAcceptedArguments(t *testing.T) {
 	r.ConfigureWebAccess(webaccess.Config{ExaFallback: true}, nil)
 	result, e = executor.Store.(tool.HostStore).ExecuteBuiltin(ctx, invs[0])
 	raw, _ := json.Marshal(result)
-	if e != nil || result.Error == nil || result.Error.Code != "MODEL_INCOMPATIBLE" {
+	if e != nil || result.Error == nil || result.Error.Code != "PERMISSION_DENIED" {
 		t.Fatal(string(raw), e)
 	}
 }
