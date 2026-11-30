@@ -1,0 +1,58 @@
+"""Coverage and outcome proofs for the ordinary Go domain worker."""
+from collections import Counter
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import go_domains
+
+
+class GoDomainsTests(unittest.TestCase):
+    def test_existing_evidence_is_not_reused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            log = folder / 'discovery.jsonl'
+            log.write_text('older evidence\n')
+            with self.assertRaisesRegex(SystemExit, 'choose a fresh'):
+                go_domains.main('app', None, 1, folder)
+            self.assertEqual(log.read_text(), 'older evidence\n')
+
+    def test_domain_roots_have_exactly_one_shard_and_one_worker(self):
+        inventory = ['TestAppsOne', 'TestAppsTwo', 'TestMCPFrame', 'TestMemoryThree', 'TestNativeFour']
+        outcomes = Counter()
+        for index in range(1, 4):
+            isolated, workers = go_domains.root_groups(inventory, (index, 3), 2, {'TestMCPFrame'}, {'TestMCPFrame': 120})
+            self.assertNotIn('TestMCPFrame', [name for worker in workers for name in worker])
+            outcomes.update(isolated)
+            for worker in workers:
+                outcomes.update(worker)
+        self.assertEqual(outcomes, Counter(inventory))
+
+    def test_discovery_and_result_audit_cover_no_test_packages_and_skips(self):
+        def event(action, package, **details):
+            return dict(Action=action, Package=package, **details)
+
+        def record(path, events):
+            path.write_text('\n'.join(map(json.dumps, events)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'go-test.jsonl'
+            record(log, [event('output', 'app', Output='TestAppsOwner\nTestAppsBrowser\n'),
+                         event('pass', 'app'), event('skip', 'tool')])
+            expected = go_domains.discover(log, ['app', 'tool'])
+            self.assertEqual(expected, {'app': ['TestAppsOwner', 'TestAppsBrowser'], 'tool': []})
+            result = [event('pass', 'app', Test='TestAppsOwner/subtest'),
+                      event('pass', 'app', Test='TestAppsOwner'),
+                      event('skip', 'app', Test='TestAppsBrowser'),
+                      event('pass', 'app'), event('skip', 'tool')]
+            record(log, result)
+            self.assertEqual(go_domains.results(log, expected)['app']['TestAppsBrowser']['outcome'], 'skip')
+            for broken in (result[:2] + result[3:], result + [result[2]], result[:-1]):
+                record(log, broken)
+                with self.assertRaises(ValueError):
+                    go_domains.results(log, expected)
+
+
+if __name__ == '__main__':
+    unittest.main()

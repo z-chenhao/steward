@@ -205,6 +205,9 @@ delay on the critical path, described by the private [CI partition](../../tests/
 
 - Software lanes run all `make test lint` work. The Go partitions cover the
   prompt test roots, and `make test-prompts` runs them locally as a focused check.
+  The ordinary Go domain lanes use the `make test-go-domains` selectors and
+  audit the discovered roots against the recorded outcomes. App and SQLite
+  have independent lanes so their tests can run at the same time.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps` (split across
   `connected-apps` and `connected-apps-app`), plus `browser-infra` and
   `browser-apps` partitioning `make test-browser`. JS-only lanes (`frontend`,
@@ -214,8 +217,10 @@ delay on the critical path, described by the private [CI partition](../../tests/
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
   SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
-  `mcp-plugins` / `mcp-race`; `github-plugins`; `computer-plugins`; `connected-apps-plugins`;
-  `tool-discovery-plugins`; `coding-development`). Each runner builds its own
+  `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
+  `coding-development`). The MCP, Computer, and tool-discovery product gates
+  use the same build in `plugin-contracts`. The memory shards own the SQLite
+  race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
   Channels partitions its Web and transport scenarios across two runners.

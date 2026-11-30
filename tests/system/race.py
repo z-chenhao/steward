@@ -208,7 +208,7 @@ def shard_names(names, shard, seconds=None):
     return buckets[index - 1]
 
 
-def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None):
+def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_memory=False):
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
     serial_batches = pattern == ARTIFACT_SQLITE_PATTERN
@@ -231,6 +231,10 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         names = [name for name in names if re.search(MEMORY_PATTERN if memory else pattern, name)]
         if not names:
             raise ValueError('missing selected SQLite race inventory')
+    if exclude_memory:
+        excluded = [name for name in names if re.search(MEMORY_PATTERN, name)]
+        names = [name for name in names if name not in excluded]
+        row['excluded_tests'] = excluded
     seconds = timing_hints()
     names = shard_names(names, shard, None if serial_batches else seconds)
     if not names:
@@ -319,7 +323,9 @@ def run_batched_package(package, folder, stopped, pattern='.'):
                 wall_seconds=time.monotonic() - started)
 
 
-def main(part=None, shard=None):
+def main(part=None, shard=None, exclude_part=None):
+    if exclude_part is not None and (part, exclude_part) != ('capabilities-sqlite', 'memory'):
+        raise ValueError('--exclude-part memory requires --part capabilities-sqlite')
     parsed_shard = parse_shard(shard)
     if parsed_shard is not None and part not in ('sqlite', 'memory', *SQLITE_PATTERNS):
         raise ValueError('sharding is only supported for SQLite race parts')
@@ -353,12 +359,9 @@ def main(part=None, shard=None):
             if not selected:
                 continue
             if name == 'remainder':
-                if parsed_shard is not None:
-                    row = run_remainder(selected, folder, stopped, memory=part == 'memory',
-                                        pattern=SQLITE_PATTERNS.get(part), shard=parsed_shard)
-                else:
-                    row = run_remainder(selected, folder, stopped, memory=part == 'memory',
-                                        pattern=SQLITE_PATTERNS.get(part))
+                row = run_remainder(selected, folder, stopped, memory=part == 'memory',
+                                    pattern=SQLITE_PATTERNS.get(part), shard=parsed_shard,
+                                    exclude_memory=exclude_part == 'memory')
             elif name in ('app', 'rsi'):
                 row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.')
             else:
@@ -391,5 +394,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'memory', 'apps', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for SQLite race parts')
+    parser.add_argument('--exclude-part', choices=['memory'],
+                        help='For capabilities-sqlite, omit roots covered by the memory race part')
     parsed = parser.parse_args()
-    raise SystemExit(main(parsed.part, parsed.shard))
+    raise SystemExit(main(parsed.part, parsed.shard, parsed.exclude_part))

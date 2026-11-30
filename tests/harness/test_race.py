@@ -56,6 +56,64 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     for flag in ('-race', '-count=1', '-timeout=10m'):
                         self.assertIn(flag, command)
 
+    def test_capabilities_can_delegate_every_overlapping_root_to_the_memory_shards(self):
+        capabilities_only = {'TestMainQueuesSecondRequest', 'TestCodingEnvironmentRecovers'}
+        memory_only = {'TestFreshMemoryRegression', 'TestObjectIDs'}
+        shared = {'TestRecallFrozenPerTurnAndFenced', 'TestCodingCheckLateForgetRejectsPlan',
+                  'TestUIFormViewSnapshotReceiptRecoveryRetainsOriginalGraphAndForgetFence'}
+        names = [*race.SERIAL_SQLITE, 'TestUnrelated', *sorted(capabilities_only | memory_only | shared)]
+
+        def execute(command, env, output, stopped, metrics):
+            metrics.update(owned_group_drained=True, cpu_seconds=.01)
+            self.assertEqual(command[:5], ['go', 'test', '-race', '-count=1', '-timeout=10m'])
+            self.assertEqual(command[-1], race.SQLITE)
+            if '-list' in command:
+                output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
+            else:
+                self.assertEqual(env['GOMAXPROCS'], '1')
+                selected = command[command.index('-run') + 1][2:-2].split('|')
+                output.write_text('\n'.join(map(json.dumps, events(selected))))
+            return 0
+
+        def run(part, evidence, shard=None, exclude_part=None):
+            self.assertEqual(race.main(part, shard, exclude_part), 0)
+            report = json.loads((evidence / 'inventory.json').read_text())
+            self.assertTrue(report['passed'])
+            stage = report['stages'][0]
+            return Counter(name for worker in stage['workers'] for name in worker['tests']), stage
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence = root / 'evidence'
+            packages = '\n'.join([race.SQLITE, race.BRIDGE, race.RECORDER])
+            with patch.object(race, 'Path', side_effect=lambda value: root / value), \
+                 patch.object(race, 'source_state', return_value={'source': 'fixed'}), \
+                 patch.object(race.subprocess, 'check_output', return_value=packages), \
+                 patch.object(race.signal, 'signal'), \
+                 patch.object(race, 'run_command', side_effect=execute), \
+                 patch.object(race, 'cpu_budget', return_value=4), \
+                 patch.object(race, 'timing_hints', return_value={}):
+                capabilities, _ = run('capabilities-sqlite', evidence / 'race')
+                local_memory, _ = run('memory', evidence / 'race')
+                deduplicated, stage = run('capabilities-sqlite', evidence / 'race', exclude_part='memory')
+                shards = Counter()
+                for index in (1, 2):
+                    roots, _ = run('memory', evidence / f'race-memory-shard-{index}-of-2',
+                                   shard=f'{index}/2')
+                    shards.update(roots)
+        self.assertEqual(capabilities, Counter(capabilities_only | shared))
+        self.assertEqual(local_memory, Counter(memory_only | shared))
+        self.assertEqual(deduplicated, Counter(capabilities_only))
+        self.assertEqual(Counter(stage['excluded_tests']), Counter(shared))
+        self.assertEqual(shards, local_memory)
+        self.assertEqual(deduplicated + shards, capabilities | local_memory)
+
+    def test_only_capabilities_can_delegate_to_the_memory_race_part(self):
+        for part, excluded in ((None, 'memory'), ('apps-sqlite', 'memory'),
+                               ('memory', 'memory'), ('capabilities-sqlite', 'github-sqlite')):
+            with self.subTest(part=part, excluded=excluded), self.assertRaises(ValueError):
+                race.main(part, exclude_part=excluded)
+
     def test_deadline_packages_are_isolated_without_losing_or_repeating_inventory(self):
         extra = 'github.com/z-chenhao/assistant/new/pkg'
         packages = [race.SQLITE, extra, race.RECORDER, race.BRIDGE, race.APP, race.RSI]
@@ -317,7 +375,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             unrelated = folder / 'retained-note.txt'
             unrelated.write_text('keep')
 
-            def execute(selected, output, stopped, memory=False, pattern=None):
+            def execute(selected, output, stopped, memory=False, pattern=None, shard=None, exclude_memory=False):
                 self.assertTrue(memory)
                 self.assertEqual(output, folder)
                 self.assertTrue(all(not path.exists() for path in stale))

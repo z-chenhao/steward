@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Distribute the ordinary Go domain recipes and audit their actual test roots."""
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import subprocess
+import tempfile
+import threading
+
+from race import APP, SERIAL_SQLITE, SQLITE, cpu_budget, partitions, timing_hints
+from runner import parse_shard, run_command, source_state
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
+GO = ['go', 'test', '-p', '1', '-timeout=15m']
+
+
+def recipes():
+    output = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-go-domains'], cwd=ROOT, text=True)
+    commands = [shlex.split(line) for line in output.splitlines() if line.startswith('go test ')]
+    for command in commands:
+        selector = command[6:-1]
+        if (command[:6] != [*GO, './...'] or command[-1] != '-count=1'
+                or selector[::2] not in (['-run'], ['-run', '-skip'])
+                or len(selector) % 2
+                or any(not re.fullmatch(r'\^Test(?:\([A-Za-z|]+\)|[A-Za-z]+)', pattern)
+                       for pattern in selector[1::2])):
+            raise ValueError('unsupported ordinary Go domain recipe: ' + shlex.join(command))
+    if len(commands) != 3:
+        raise ValueError('expected the three ordinary Go domain recipes')
+    return [command[6:-1] for command in commands]
+
+
+def matches(name, selector):
+    return re.search(selector[1], name) and (len(selector) == 2 or not re.search(selector[3], name))
+
+
+def json_events(log):
+    return (json.loads(row) for row in log.read_text().splitlines())
+
+
+def package_results(events, packages):
+    terminal = Counter(event['Package'] for event in events
+                       if not event.get('Test') and event.get('Action') in ('pass', 'skip'))
+    if terminal != Counter(iter(packages)):
+        raise ValueError('missing, duplicate or unexpected Go package completion')
+
+
+def discover(log, packages):
+    inventory = {package: [] for package in packages}
+    events = list(json_events(log))
+    package_results(events, packages)
+    for event in events:
+        if event.get('Action') != 'output':
+            continue
+        for line in event['Output'].splitlines():
+            if line.startswith(('Test', 'Fuzz', 'Example')) and line.isidentifier():
+                inventory[event['Package']].append(line)
+    if any(len(names) != len(set(names)) for names in inventory.values()):
+        raise ValueError('duplicate Go roots in discovery')
+    return inventory
+
+
+def results(log, expected):
+    events = list(json_events(log))
+    package_results(events, expected)
+    found = Counter()
+    outcomes = {package: {} for package in expected}
+    for event in events:
+        name, action = event.get('Test'), event.get('Action')
+        if name and '/' not in name and action in ('pass', 'skip', 'fail'):
+            package = event['Package']
+            found[package, name] += 1
+            outcomes[package][name] = dict(outcome=action, elapsed_seconds=event.get('Elapsed'))
+    if (found != Counter((package, name) for package, names in expected.items() for name in names)
+            or any(r['outcome'] == 'fail' for roots in outcomes.values() for r in roots.values())):
+        raise ValueError('missing, duplicate, unexpected or failed Go roots')
+    return outcomes
+
+
+def root_groups(names, shard, workers, isolated, costs):
+    # Split for runner placement first. CPU isolation within a runner never
+    # changes that partition, and measured weights never select a test.
+    if shard:
+        index, total = shard
+        if total > len(names):
+            raise ValueError('more Go domain shards than roots')
+        names = partitions(names, total, costs)[index - 1]
+    serial = [name for name in names if name in isolated]
+    parallel = [name for name in names if name not in isolated]
+    return serial, partitions(parallel, workers, costs) if parallel else []
+
+
+def main(part, shard, workers, folder):
+    try:
+        folder.mkdir(parents=True)
+    except FileExistsError:
+        raise SystemExit(f'choose a fresh Go domain evidence directory: {folder}') from None
+    source = source_state()
+    stopped = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stopped.set())
+    env = os.environ.copy()
+    with tempfile.TemporaryDirectory(prefix='steward-go-domains-') as cache:
+        env.setdefault('STEWARD_TEST_BUILD_CACHE_DIR', cache)
+        commands = recipes()
+        if part == 'other':
+            modules = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
+            if not set(PACKAGES.values()) <= set(modules):
+                raise ValueError('ordinary Go domain package inventory changed')
+            packages = [package for package in modules if package not in PACKAGES.values()]
+            if shard:
+                index, total = shard
+                packages = packages[index - 1::total]
+        else:
+            packages = [PACKAGES[part]]
+        if not packages or len(set(packages)) != len(packages):
+            raise ValueError('empty or duplicate Go domain package inventory')
+        flags = [*GO, '-count=1', '-json']
+
+        def run(name, command, cpus=None):
+            path = folder / (name + '.jsonl')
+            metrics = {}
+            worker_env = dict(env, GOMAXPROCS=str(cpus)) if cpus is not None else env
+            code = run_command(command, worker_env, path, stopped, metrics)
+            if code or not metrics.get('owned_group_drained'):
+                stopped.set()
+                print(path.read_text(errors='replace')[-8000:], flush=True)
+                raise RuntimeError(f'{name} failed or did not drain its process group')
+            return path, dict(name=name, command=command, gomaxprocs=worker_env.get('GOMAXPROCS'), **metrics)
+
+        listing, discovery = run('discovery', [*flags, '-list', '.', *packages])
+        inventory = discover(listing, packages)
+        selections = [{package: [name for name in names if matches(name, selector)]
+                       for package, names in inventory.items()} for selector in commands]
+
+        def audit(name, command, expected, cpus=None):
+            path, result = run(name, command, cpus)
+            try:
+                return dict(result, expected=expected, results=results(path, expected))
+            except ValueError:
+                stopped.set()
+                raise
+
+        if part == 'other':
+            rows = []
+            for i, (selector, selected) in enumerate(zip(commands, selections), start=1):
+                active = {package: roots for package, roots in selected.items() if roots}
+                if active:
+                    rows.append(audit(f'other-{i}', [*flags, *selector, *active], active))
+        else:
+            package, = packages
+            names = [name for selected in selections for name in selected[package]]
+            budget = cpu_budget()
+            workers = min(workers, budget)
+            serial, groups = root_groups(names, shard, workers, SERIAL_SQLITE if part == 'sqlite' else (), timing_hints())
+
+            def drive(name, selected, cpus):
+                return audit(name, [*flags, '-run', '^(' + '|'.join(selected) + ')$', package], {package: selected}, cpus)
+
+            rows = [drive(part + '-isolated', serial, budget)] if serial else []
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                rows.extend(pool.map(lambda pair: drive(f'{part}-{pair[0]}', pair[1], 1 if workers > 1 else None),
+                                     enumerate(groups, start=1)))
+        stable = source == source_state()
+        passed = stable and not stopped.is_set()
+        (folder / 'inventory.json').write_text(json.dumps(dict(
+            version=1, **source, source_stable=stable, part=part, shard=shard,
+            packages=packages, selectors=commands, discovery=discovery, stages=rows, passed=passed), indent=2) + '\n')
+        return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--package', choices=(*PACKAGES, 'other'), required=True)
+    parser.add_argument('--shard', help='Run partition K/N (1-indexed)')
+    parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--evidence', type=Path)
+    args = parser.parse_args()
+    if args.workers < 1 or (args.package == 'other' and args.workers != 1):
+        parser.error('a positive worker count is required and remaining packages run serially')
+    part = args.package
+    shard = parse_shard(args.shard)
+    suffix = f'-{shard[0]}-of-{shard[1]}' if shard else ''
+    raise SystemExit(main(part, shard, args.workers, args.evidence or Path(f'evidence/go-domains-{part}{suffix}')))

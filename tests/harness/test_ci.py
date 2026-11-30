@@ -12,6 +12,7 @@ import ci
 import race
 import verify_channels
 from runner import CORE
+from go_domains import recipes as go_domain_recipes
 
 
 class CIChecksTests(unittest.TestCase):
@@ -51,7 +52,7 @@ class CIChecksTests(unittest.TestCase):
         command = ci.command('capabilities-race')
         args = shlex.split(ci.RACE)
         self.assertIn('./internal/coding', args)
-        self.assertIn('python3 tests/system/race.py --part capabilities-sqlite', command)
+        self.assertIn('python3 tests/system/race.py --part capabilities-sqlite --exclude-part memory', command)
         self.assertIn('-race', args)
         pattern = args[args.index('-run') + 1]
         self.assertEqual(pattern, race.CAPABILITIES_SQLITE_PATTERN)
@@ -70,9 +71,14 @@ class CIChecksTests(unittest.TestCase):
             return [shlex.split(line) for line in commands.splitlines() if line.startswith('go test ')]
         partitions = dry_run('test-go')
         lanes = {row['lane'] for row in ci.plan('software')['include']}
-        self.assertTrue({'go', 'go-domains'} <= lanes)
-        targets = [shlex.split(ci.command(lane))[1] for lane in ('go', 'go-domains')]
-        self.assertEqual(dry_run(*targets), partitions)
+        self.assertEqual(ci.command('go'), 'make test-go-core')
+        self.assertEqual(dry_run('test-go-core', 'test-go-domains'), partitions)
+        self.assertEqual(go_domain_recipes(), [recipe[6:-1] for recipe in dry_run('test-go-domains')])
+        domain_lanes = [lane for lane in lanes if lane.startswith('go-domains')]
+        domain_commands = [shlex.split(line) for lane in domain_lanes for line in ci.command(lane).splitlines()]
+        self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands],
+                              ('app', 'sqlite', 'web', 'other'))
+        self.assertTrue(all(args[:2] == ['python3', 'tests/system/go_domains.py'] for args in domain_commands))
         self.assertEqual(len(partitions), 7)
         for tokens in partitions:
             self.assertIn('-timeout=15m', tokens)
@@ -90,7 +96,7 @@ class CIChecksTests(unittest.TestCase):
 
     def test_prompt_partitions_keep_inheritance_and_managed_lifecycles_required(self):
         software = [ci.command(row['lane']) for row in ci.plan('software')['include']]
-        for target in ('test-go-core', 'test-go-domains', 'test-tool-discovery'):
+        for target in ('test-go-core', 'test-tool-discovery'):
             self.assertEqual(sum(target in shlex.split(command) for command in software), 1)
         self.assertFalse(any('test-prompts' in shlex.split(command) for command in software))
         root = Path(__file__).resolve().parents[2]
@@ -222,8 +228,8 @@ class CIChecksTests(unittest.TestCase):
     def test_default24_discovery_requires_actual_stock_cli_system_gate(self):
         from runner import REGISTRY
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
-        self.assertIn('tool-discovery-plugins', lanes)
-        command = ci.command('tool-discovery-plugins')
+        self.assertIn('plugin-contracts', lanes)
+        command = ci.command('plugin-contracts')
         self.assertIn('make build', command)
         self.assertEqual(command.count('--gate tool-discovery-plugins'), 1)
         self.assertEqual(REGISTRY['tool-discovery-plugins'], 'verify_tool_discovery_plugins.py')
@@ -609,8 +615,8 @@ class CIChecksTests(unittest.TestCase):
 
     def test_default_computer_business_gate_is_a_required_system_lane(self):
         lanes = {lane['lane']: lane for lane in ci.plan('system')['include']}
-        self.assertIn('computer-plugins', lanes)
-        command = ci.command('computer-plugins')
+        self.assertIn('plugin-contracts', lanes)
+        command = ci.command('plugin-contracts')
         self.assertIn('make build', command)
         self.assertEqual(command.count('--gate computer-plugins'), 1)
         from runner import REGISTRY
@@ -635,9 +641,9 @@ class CIChecksTests(unittest.TestCase):
 
     def test_default_mcp_business_gate_is_a_required_system_lane(self):
         lanes = {lane['lane']: lane for lane in ci.plan('system')['include']}
-        self.assertIn('mcp-plugins', lanes)
+        self.assertIn('plugin-contracts', lanes)
         self.assertIn('mcp-race', lanes)
-        command = ci.command('mcp-plugins')
+        command = ci.command('plugin-contracts')
         build, system = command.splitlines()
         race_command = ci.command('mcp-race')
         packages, batches = race_command.splitlines()
@@ -654,7 +660,10 @@ class CIChecksTests(unittest.TestCase):
             self.assertIsNotNone(re.search(race.SQLITE_PATTERNS['artifact-sqlite'], name))
         self.assertEqual(batches, 'python3 tests/system/race.py --part mcp-sqlite')
         self.assertEqual(build, 'make build')
-        self.assertIn('--gate mcp-plugins --binary bin/steward', system)
+        args = shlex.split(system)
+        self.assertCountEqual((args[i + 1] for i, arg in enumerate(args) if arg == '--gate'),
+                              ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins'))
+        self.assertEqual(args[args.index('--binary') + 1], 'bin/steward')
         self.assertEqual(command.count('--gate mcp-plugins'), 1)
         from runner import REGISTRY
         self.assertEqual(REGISTRY['mcp-plugins'], 'verify_mcp_plugins.py')
