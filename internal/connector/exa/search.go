@@ -19,8 +19,8 @@ const exaEndpoint = "https://mcp.exa.ai/mcp"
 
 // Exa's public, keyless hosted MCP is an explicit policy choice. It never
 // receives Steward account headers, conversation history, or a user endpoint.
-func SearchFacts(ctx context.Context, query string, limit int, client *http.Client) (searchfacts.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+func SearchFacts(caller context.Context, query string, limit int, client *http.Client) (searchfacts.Result, error) {
+	ctx, cancel := context.WithTimeout(caller, 25*time.Second)
 	defer cancel()
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -43,9 +43,15 @@ func SearchFacts(ctx context.Context, query string, limit int, client *http.Clie
 		}
 		res, e := client.Do(req)
 		if e != nil {
+			if caller.Err() != nil {
+				return nil, llm.GenerationCancelled
+			}
 			return nil, llm.ProviderUnavailable
 		}
 		defer res.Body.Close()
+		if caller.Err() != nil {
+			return nil, llm.GenerationCancelled
+		}
 		if res.StatusCode == 429 {
 			return nil, llm.RateLimited
 		}
@@ -56,6 +62,9 @@ func SearchFacts(ctx context.Context, query string, limit int, client *http.Clie
 			session = res.Header.Get("Mcp-Session-Id")
 		}
 		body, e := io.ReadAll(io.LimitReader(res.Body, (256<<10)+1))
+		if caller.Err() != nil {
+			return nil, llm.GenerationCancelled
+		}
 		if e != nil || len(body) > 256<<10 {
 			return nil, llm.InvalidProviderResponse
 		}
@@ -123,9 +132,14 @@ func SearchFacts(ctx context.Context, query string, limit int, client *http.Clie
 	}
 	found := false
 	for _, t := range catalog.Tools {
-		if t.Name == "web_search_exa" && len(t.InputSchema.Properties["query"]) > 0 {
-			found = true
+		if t.Name != "web_search_exa" {
+			continue
 		}
+		var querySchema struct {
+			Type string `json:"type"`
+		}
+		found = json.Unmarshal(t.InputSchema.Properties["query"], &querySchema) == nil && querySchema.Type == "string"
+		break
 	}
 	if !found {
 		return searchfacts.Result{}, llm.ModelIncompatible
@@ -141,7 +155,10 @@ func SearchFacts(ctx context.Context, query string, limit int, client *http.Clie
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.IsError {
+	if json.Unmarshal(raw, &result) != nil {
+		return searchfacts.Result{}, llm.InvalidProviderResponse
+	}
+	if result.IsError {
 		return searchfacts.Result{}, llm.ProviderUnavailable
 	}
 	texts := []string{}

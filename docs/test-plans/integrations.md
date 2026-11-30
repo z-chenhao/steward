@@ -25,7 +25,7 @@
 | 独立需求 | 正常场景与可观察交付 | 关键失败／边界 | 计划层级与当前缺口 |
 | --- | --- | --- | --- |
 | [F-046 Tavily](../features/integrations.md#f-046) | 审批原 URL，读取独立 Extract 回执并续读包含原页文字的 Artifact | 429、混合成功与失败、无正文、来源替换、过大响应、私网地址、断连和不重发 | 真实账户从 Web 分别验证 Search、独立 Extract 审批、正文和可用的额度回执 |
-| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源，明确区分搜索结果与后续正文读取 | 429、工具或 schema 变化、缺正文、无效响应、严格过滤与取消 | 协议 peer、固定来源 opt-in 和托管工具中英文公开来源。长期限流和跨主题质量待评测 |
+| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源，明确区分搜索结果与后续正文读取 | 429、工具或 Schema 变化、缺正文、无效响应、严格过滤与取消 | 协议 peer、连续限流的托管回执和中英文公开来源摘录。长期额度和更广的质量待评测 |
 | [F-068 SearXNG](../features/integrations.md#f-068) | 查询选定实例，展示来源及已知上游失败／部分结果 | JSON 未启用、缺结果字段、403／429、跨 origin 丢认证、域名筛选／时间保证变化 | HTTP peer＋产品系统；实际实例与上游质量需 Live，未部署，全部待补 |
 | [F-069 Web Access Plugin](../features/integrations.md#f-069) | 按冻结的已验证账户能力搜索，读公开网页并续读 Artifact；原生及允许后备的真实来源可追溯 | 主模型／账户不切换，零命中不换源，取消／撤权终止；预算、过滤、来源／live 模式不能静默退化 | 已有模型／HTTP peer、SQLite 工具与 Artifact 集成；Steward 自有账户和内容质量仍需 Live |
 
@@ -57,9 +57,12 @@ F-069 保持部分完成：已接通的核心链路不证明未接入供应商�
 ```sh
 STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/plugin/webaccess -run '^TestLivePublicWebAccess$' -v -count=1
 STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/agent/sqlite -run '^TestLiveWebAccessExaEnglishAndChineseSources$' -v -count=1
+go test -race ./internal/connector/exa ./internal/agent/sqlite -run 'TestExaMCP|^TestWebAccessExaThrottlingAndStrictFilters$' -v -count=1
 ```
 
-第一条检查固定匿名 MCP 协议。第二条通过冻结的真实工具查询 RFC 9110 和《中华人民共和国民法典》，每条查询最多三个来源。校验单次 Exa 选路、取回时间和原站域名，另以浏览器或 HTTP 打开所记录的原站 URL。中国人大网旧链接可能只提供 HTTP。两个案例不代表通用排序、时效、完整正文和免费额度保证。
+托管公开查询覆盖 RFC 9110、中国人大网民法典资料、Go `embed` 和 2023 年修正的中国慈善法。每条查询最多三个来源。核对指定原站 URL 所对应的摘录、取回时间和时效声明。把 `STEWARD_WEB_ACCESS_LIVE_EVIDENCE` 指向当前空证据目录可保留实际 Artifact JSON。再以 HTTP 或浏览器打开对应原站 URL，确认内容。中国人大网旧链接可能只提供 HTTP。这组查询用于有限样本的来源核对，长期额度和排序仍需单独评估。
+
+限流测试走真实托管工具、Exa 适配器和 Artifact。受控协议对两个独立查询返回 HTTP 429。测试核对 `RATE_LIMITED`，无重试，后续独立查询成功且只返回来源链接。域名和日期过滤分别返回 `WEB_FILTERS_UNSUPPORTED`，没有 HTTP 请求。这一检查不消耗公开 Exa 的额度。
 
 ### F-069 公开页面验收
 
