@@ -88,10 +88,10 @@ class CIChecksTests(unittest.TestCase):
                     self.assertEqual(sum(selected(tokens, name) for tokens in partitions), 1, f'{source}: {name} must run exactly once')
 
     def test_prompt_partitions_keep_inheritance_and_managed_lifecycles_required(self):
-        self.assertEqual(ci.command('prompts'), 'make test-prompts')
         software = [ci.command(row['lane']) for row in ci.plan('software')['include']]
-        for target in ('test-go-core', 'test-go-domains', 'test-prompts', 'test-tool-discovery'):
+        for target in ('test-go-core', 'test-go-domains', 'test-tool-discovery'):
             self.assertEqual(sum(target in shlex.split(command) for command in software), 1)
+        self.assertFalse(any('test-prompts' in shlex.split(command) for command in software))
         root = Path(__file__).resolve().parents[2]
         commands = subprocess.check_output(['make', '-n', 'test-prompts'],
                                            cwd=root, text=True)
@@ -613,7 +613,14 @@ class CIChecksTests(unittest.TestCase):
         pattern = '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)'
         self.assertEqual(shlex.split(packages), ['go', 'test', '-race', '-p', '1', '-timeout=15m',
             './internal/tool/mcp/...', './internal/plugin/mcpbridge/...', '-run', pattern, '-count=1'])
-        self.assertEqual(race.SQLITE_PATTERNS['mcp-sqlite'], pattern)
+        sqlite_pattern = race.SQLITE_PATTERNS['mcp-sqlite']
+        self.assertEqual(sqlite_pattern, '^Test(MCP|ToolUnknown|TaskControlCancelTreeAndInvocationOutcomes)')
+        self.assertIn('artifact-plugins', lanes)
+        for name in ('TestArtifactQueryRecoveryCommitsExactReceipt',
+                     'TestArtifactQueryRecoveryFrozenDeadline',
+                     'TestArtifactQueryRecoveryUnsafeReceiptStaysUnknown'):
+            self.assertIsNone(re.search(sqlite_pattern, name))
+            self.assertIsNotNone(re.search(race.SQLITE_PATTERNS['artifact-sqlite'], name))
         self.assertEqual(batches, 'python3 tests/system/race.py --part mcp-sqlite')
         self.assertEqual(build, 'make build')
         self.assertIn('--gate mcp-plugins --binary bin/steward', system)

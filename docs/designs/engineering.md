@@ -6,7 +6,7 @@
 
 产品逻辑与测试分属明确模块。Makefile 和现有 system runner 提供本地入口，CI 自动执行这些入口；发布流水线独立准备原生包和草稿发布。
 
-上下文顺序与逻辑输入冻结属于现有 Go 必过检查：`make test-prompts` 校验 system/history/recall/user 顺序、工具续轮消息前缀字节不变及新输入重新召回；capabilities-race 的既有定向 race 入口包含 Recall 与 ConversationalRecall 回归。不新增 workflow 或更改 `Ubuntu checks` 聚合条件。
+Go 必过检查覆盖上下文顺序与逻辑输入冻结。用 `make test-prompts` 在本地定向校验 system/history/recall/user 顺序、工具续轮消息前缀和新输入重新召回。`capabilities-race` 覆盖 Recall 与 ConversationalRecall 的竞态回归。
 
 Web 的固定资源目录归 `assets.go`，MCP 注册与调用分别维护；系统测试共用的模型 HTTP peer 归 `tests/system/provider_endpoint.py`，不再由渠道 gate 反向导入模型 gate。
 
@@ -203,8 +203,9 @@ aggregate status. A scope job selects documentation-only checks or the full code
 path. Code runs in isolated Ubuntu lanes ordered longest-first to minimize queue
 delay on the critical path, described by the private [CI partition](../../tests/system/ci.py):
 
-- Software lanes retain all `make test lint` work, `make test-prompts`,
-  `make test-tool-discovery` and `make test-connected-apps` (split across
+- Software lanes run all `make test lint` work. The Go partitions cover the
+  prompt test roots, and `make test-prompts` runs them locally as a focused check.
+  The lanes also cover `make test-tool-discovery` and `make test-connected-apps` (split across
   `connected-apps` and `connected-apps-app`), plus `browser-infra` and
   `browser-apps` partitioning `make test-browser`. JS-only lanes (`frontend`,
   `provider`) skip Go toolchain/cache setup and Linux sandbox packages so they
@@ -219,6 +220,7 @@ delay on the critical path, described by the private [CI partition](../../tests/
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
   Channels partitions its independent Web and transport scenarios across two
   runners; the ordinary local gate still runs both groups.
+  The artifact lane owns the SQLite artifact query recovery races.
 
 The local Make targets remain sequential and unchanged. Jobs share dependency
 caches, not mutable build outputs, node_modules or application state. Native

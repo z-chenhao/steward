@@ -18,7 +18,6 @@ SOFTWARE = {
     'connected-apps-app': 'make test-connected-apps-app',
     'browser-apps': 'make test-browser-apps',
     'tool-discovery': 'make test-tool-discovery',
-    'prompts': 'make test-prompts',
     'connected-apps': 'make test-connected-apps-core',
     'browser-infra': 'make test-browser-web test-infra',
     'provider': 'npm test --prefix provider-bridge',
