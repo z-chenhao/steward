@@ -1,7 +1,11 @@
 package sqlite
 
 // Newer fixture layers must be removed by every older reconstructed schema.
-const removeExperienceVerificationTaskFixtureSchema = `DROP TABLE experience_verification_task; `
+const removeGraphAbandonmentFixtureSchema = `DROP INDEX rsi_graph_abandon_operation;
+DROP TRIGGER rsi_graph_immutable_delete;
+CREATE TRIGGER rsi_graph_immutable_delete BEFORE DELETE ON rsi_graph BEGIN SELECT RAISE(ABORT,'retained plugin graph'); END; `
+
+const removeExperienceVerificationTaskFixtureSchema = removeGraphAbandonmentFixtureSchema + `DROP TABLE experience_verification_task; `
 
 const removeCodingDraftFixtureSchema = removeExperienceVerificationTaskFixtureSchema + `DROP TABLE IF EXISTS coding_draft_publication; `
 

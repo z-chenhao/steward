@@ -15,19 +15,26 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity(t *testing.T) {
+func TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity(t *testing.T) {
 	requireSandbox(t)
 	ctx := context.Background()
 	f := newFixture(t)
 	active := install(t, f, manifest())
 	g := graph(t, f, active, "-old")
 	activate(t, f, g, "old-reclaim")
+	abandon := rsi.GraphAbandonment{OperationID: "abandon-live", Revision: g.Revision}
+	if err := f.host.Store.AbandonGraph(ctx, abandon); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatalf("abandonment of active graph: %v", err)
+	}
 	run, err := f.actor.Submit(ctx, "retained", "use original")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.host.Store.Deactivate(ctx, "disable-reclaim", g.Revision); err != nil {
 		t.Fatal(err)
+	}
+	if err := f.host.Store.AbandonGraph(ctx, abandon); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatalf("abandonment of historical Run graph: %v", err)
 	}
 	if err := f.host.Store.Retire(ctx, active.Digest); err != nil {
 		t.Fatal(err)
@@ -43,12 +50,39 @@ func TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity(t *testing.T) 
 	m := manifest()
 	m.Version = "1.0.1"
 	prepared := install(t, f, m)
-	graph(t, f, prepared, "-prepared")
+	pending := graph(t, f, prepared, "-pending")
+	quarantined := graph(t, f, prepared, "-quarantined")
+	unusedGraph := graph(t, f, prepared, "-prepared")
+	policy := rsi.Policy{ID: "pending-policy", Cases: []rsi.Case{{InstanceID: "test", Contract: "steward.echo/1", Input: []byte(`{"text":"owner"}`), Expected: []byte(`{"text":"owner-pending"}`)}}}
+	if err := f.host.Store.PutPolicy(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.host.Propose(ctx, rsi.Candidate{ID: "pending-candidate", Target: pending.Revision, PolicyID: policy.ID, Goal: "owner candidate"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.host.Store.Quarantine(ctx, quarantined.Revision); err != nil {
+		t.Fatal(err)
+	}
+	for _, pin := range []rsi.ResolvedGraph{pending, quarantined} {
+		if err := f.host.Store.AbandonGraph(ctx, rsi.GraphAbandonment{OperationID: "abandon-pinned", Revision: pin.Revision}); !errors.Is(err, rsi.ErrConflict) {
+			t.Fatalf("abandonment of a pinned preparation: %v", err)
+		}
+	}
 	if err := f.host.Store.Retire(ctx, prepared.Digest); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.host.Reclaim(ctx, prepared.Digest); !errors.Is(err, rsi.ErrConflict) {
 		t.Fatalf("reclaim of a prepared graph: %v", err)
+	}
+	abandon = rsi.GraphAbandonment{OperationID: "abandon-unused", Revision: unusedGraph.Revision}
+	if err := f.host.Store.AbandonGraph(ctx, abandon); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.host.Store.AbandonGraph(ctx, rsi.GraphAbandonment{OperationID: abandon.OperationID, Revision: pending.Revision}); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatalf("operation identity accepted with a different revision: %v", err)
+	}
+	if err := f.host.Reclaim(ctx, prepared.Digest); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatalf("abandonment reclaimed bytes shared with a retained graph: %v", err)
 	}
 
 	m.Version = "1.0.2"
@@ -88,10 +122,33 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 	unused := install(t, f, m)
 	m.Version = "1.0.2"
 	interrupted := install(t, f, m)
+	interruptedGraph := graph(t, f, interrupted, "-abandoned")
 	for _, p := range []rsi.Package{unused, interrupted} {
 		if err := f.host.Store.Retire(ctx, p.Digest); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := f.db.Exec(`DELETE FROM rsi_graph WHERE revision=?`, interruptedGraph.Revision); err == nil {
+		t.Fatal("unreferenced graph was deleted without an explicit owner operation")
+	}
+	if _, err := f.db.Exec(`CREATE TRIGGER fail_abandon_audit BEFORE INSERT ON rsi_audit WHEN new.kind='graph.abandoned' BEGIN SELECT RAISE(ABORT,'injected audit failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	abandon := rsi.GraphAbandonment{OperationID: "abandon-interrupted", Revision: interruptedGraph.Revision}
+	if err := f.host.Store.AbandonGraph(ctx, abandon); err == nil {
+		t.Fatal("abandonment succeeded without audit")
+	}
+	if _, err := f.host.Store.Graph(ctx, interruptedGraph.Revision); err != nil {
+		t.Fatal("failed audit did not retain graph", err)
+	}
+	if err := f.host.Reclaim(ctx, interrupted.Digest); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatal("failed audit did not retain package", err)
+	}
+	if _, err := f.db.Exec(`DROP TRIGGER fail_abandon_audit`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.host.Store.AbandonGraph(ctx, abandon); err != nil {
+		t.Fatal(err)
 	}
 	if pending, err := f.host.Store.AuthorizeReclaim(ctx, interrupted.Digest); err != nil || !pending {
 		t.Fatalf("authorize interrupted reclamation: %t, %v", pending, err)
@@ -122,6 +179,9 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 	if g, err := cold.Plugins().Graph(ctx, retained.Revision); err != nil || g.Graph.Bindings[0].PackageDigest != base.Digest {
 		t.Fatalf("prepared graph was lost: %v", err)
 	}
+	if _, err := cold.Plugins().Graph(ctx, interruptedGraph.Revision); !errors.Is(err, rsi.ErrNotFound) {
+		t.Fatal("abandoned preparation recovered after reopening", err)
+	}
 	if _, err := f.host.Catalog.Load(base.Digest); err != nil {
 		t.Fatalf("prepared package was lost: %v", err)
 	}
@@ -129,8 +189,11 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	authorized, finished := 0, 0
+	authorized, finished, abandoned := 0, 0, 0
 	for _, record := range audit {
+		if record.Reference == interruptedGraph.Revision && record.Kind == "graph.abandoned" {
+			abandoned++
+		}
 		if record.Reference == interrupted.Digest || record.Reference == unused.Digest {
 			switch record.Kind {
 			case "package.reclaim-authorized":
@@ -140,8 +203,8 @@ func TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename(t *testing.T)
 			}
 		}
 	}
-	if authorized != 2 || finished != 2 {
-		t.Fatalf("repeated tick duplicated effect: authorized %d, completed %d", authorized, finished)
+	if authorized != 2 || finished != 2 || abandoned != 1 {
+		t.Fatalf("wrong recovery audit: authorized %d, completed %d, abandoned %d", authorized, finished, abandoned)
 	}
 }
 

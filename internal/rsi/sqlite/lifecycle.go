@@ -9,6 +9,8 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
+	sqlitedriver "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Deactivate is an explicit owner operation: new Runs select the built-in
@@ -55,6 +57,47 @@ func (s *Store) Deactivate(ctx context.Context, operation, expected string) (rsi
 	})
 	return out, err
 }
+
+// AbandonGraph discards only an owner's exact, unreferenced preparation. The
+// audit and delete share a transaction, and retries cannot discard a later preparation.
+func (s *Store) AbandonGraph(ctx context.Context, request rsi.GraphAbandonment) error {
+	if request.OperationID == "" || len(request.OperationID) > 256 || request.Revision == "" {
+		return rsi.ErrInvalid
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var previous string
+		err := tx.QueryRowContext(ctx, `SELECT reference FROM rsi_audit WHERE kind='graph.abandoned' AND json_extract(detail_json,'$.operation_id')=?`, request.OperationID).Scan(&previous)
+		if err == nil {
+			if previous != request.Revision {
+				return rsi.ErrConflict
+			}
+			return nil
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+		detail := struct {
+			OperationID string `json:"operation_id"`
+		}{request.OperationID}
+		if err := audit(ctx, tx, "graph.abandoned", request.Revision, detail); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM rsi_graph WHERE revision=?`, request.Revision)
+		if err != nil {
+			var sq *sqlitedriver.Error
+			if errors.As(err, &sq) && (sq.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER || sq.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY) {
+				return rsi.ErrConflict
+			}
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err == nil && n == 0 {
+			return rsi.ErrNotFound
+		}
+		return err
+	})
+}
+
 func (s *Store) Retire(ctx context.Context, digest string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var active bool
@@ -75,8 +118,8 @@ func (s *Store) Retire(ctx context.Context, digest string) error {
 	})
 }
 
-// Every prepared graph is currently retained. This includes active selections,
-// historical Run/Child bindings, candidate targets and owner references.
+// All retained graphs pin package bytes, including preparations that the owner
+// has not abandoned and graphs with live or historical references.
 const referencesPackage = `EXISTS(SELECT 1 FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b WHERE json_extract(b.value,'$.package_digest')=r.digest)`
 const reclaimPhase = `coalesce((SELECT kind FROM rsi_audit WHERE reference=r.digest AND kind IN('package.retired','package.reclaim-authorized','package.reclaimed') ORDER BY sequence DESC LIMIT 1),'')`
 

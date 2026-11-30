@@ -232,6 +232,12 @@ func TestDelegationPluginIndependentUpgradeRetainedTreesRollbackAndDisable(t *te
 	if err = h.Store.Retire(ctx, pkg); err != nil {
 		t.Fatal(err)
 	}
+	if err = h.Store.AbandonGraph(ctx, rsi.GraphAbandonment{OperationID: "abandon-retained-tree", Revision: second}); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatal("abandonment of retained Root/Child graph", err)
+	}
+	if err = h.Reclaim(ctx, pkg); !errors.Is(err, rsi.ErrConflict) {
+		t.Fatal("reclamation of retained Root/Child package", err)
+	}
 	s, r, a = reopenMethodRuntime(t, s, r, a, p)
 	h = *r.plugins
 	mustDrain(t, a)

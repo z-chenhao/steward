@@ -32,6 +32,56 @@ func TestPluginTrialDoesNotOpenConfiguredDataRoot(t *testing.T) {
 	}
 }
 
+func TestPluginAbandonPreparedGraphThroughControl(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("STEWARD_DATA_ROOT", root)
+	ctx := context.Background()
+	invoke := func(command, input string) ([]byte, error) {
+		var out, diagnostics bytes.Buffer
+		err := run(ctx, []string{"plugin", command}, strings.NewReader(input), &out, &diagnostics)
+		return out.Bytes(), err
+	}
+	graphJSON, _ := json.Marshal(rsiplugin.Graph{Protocol: rsiplugin.Protocol})
+	prepared, err := invoke("prepare", string(graphJSON))
+	var graph rsi.ResolvedGraph
+	if err != nil || json.Unmarshal(prepared, &graph) != nil || graph.Revision == "" {
+		t.Fatal("prepare failed", err, string(prepared))
+	}
+	abandon := `{"operation_id":"abandon-unused","graph_revision":"` + graph.Revision + `"}`
+	receipt, err := invoke("abandon", abandon)
+	if err != nil {
+		t.Fatal("owner could not abandon unused graph", err)
+	}
+	cfg, err := config.Load("", func(k string) (string, bool) { return root, k == "STEWARD_DATA_ROOT" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.OpenControl(ctx, cfg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Plugins().Store.Graph(ctx, graph.Revision); !errors.Is(err, rsi.ErrNotFound) {
+		t.Fatal("abandoned graph survived reopening", err)
+	}
+	if err = a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invoke("prepare", string(graphJSON)); err != nil {
+		t.Fatal("same graph could not be prepared again", err)
+	}
+	if replay, err := invoke("abandon", abandon); err != nil || !bytes.Equal(receipt, replay) {
+		t.Fatal("abandon retry did not return its original receipt", err, string(replay))
+	}
+	a, err = app.OpenControl(ctx, cfg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err = a.Plugins().Store.Graph(ctx, graph.Revision); err != nil {
+		t.Fatal("retry discarded the new preparation", err)
+	}
+}
+
 func TestPluginSealDoesNotInitializeUserState(t *testing.T) {
 	root := t.TempDir()
 	dataRoot := filepath.Join(root, "private-data")

@@ -207,8 +207,16 @@ func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 		if err != sql.ErrNoRows {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO rsi_candidate VALUES(?,?,?,?)`, c.ID, raw(c), c.Target, c.PolicyID); err != nil {
+		res, err := tx.ExecContext(ctx, `INSERT INTO rsi_candidate SELECT ?,?,revision,? FROM rsi_graph WHERE revision=?`, c.ID, raw(c), c.PolicyID, c.Target)
+		if err != nil {
 			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return rsi.ErrNotFound
 		}
 		return audit(ctx, tx, "candidate.proposed", c.ID, struct{ Target string }{c.Target})
 	})

@@ -36,8 +36,9 @@
 | 工具与回复贯穿 Loop | 原始模型结果不变，Hook 参数修改进入正常工具接纳；纯插件工具实际执行；回复只改变投影；settled 事件持久消费一次 | `TestLoopAdmitsTransformedToolArgumentsAndProjectsReply` |
 | 停用与卸载 | 活动包不可直接卸载；停用只改变新工作默认组合；卸载保留旧 Run 所需代码，拒绝新选择 | `TestDeactivateRetainsOldBindingsAndUninstallBlocksNewSelection` |
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
-| 回收已退役包字节 | 拒绝回收已有准备图或历史 Run 的快照，只移除无图引用的包字节，同摘要可重新安装 | `TestPluginReclaimRetainsEveryPreparedGraphAndVersionIdentity` |
-| 后台自动回收 | 插件任务处理无人引用的退役包，读取中断的改名后状态，冷启继续清理。两次任务只留一份完成审计 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
+| 放弃准备图 | 所有者显式放弃未引用的图，冷启仍查询不到原图，同操作重试保留新准备。拒绝直接删除、审计故障、候选和隔离图；共用包仍由其余图保留 | `TestPluginAbandonPreparedGraphThroughControl`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
+| 冻结引用 | 拒绝放弃活动图和已停用的历史 Run、Root／Child 及 Artifact 图。冷启保留原树的方法、Artifact 原图与字节 | `TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestDelegationPluginIndependentUpgradeRetainedTreesRollbackAndDisable`、`TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead` |
+| 后台自动回收 | 放弃最后一张图后，插件任务处理退役包。模拟目录改名后进程中断，冷启继续清理，重试只留一份完成审计。同摘要可重新安装 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity` |
 | 中断回收后重装 | 冷启重装后首次后台任务清理状态收敛，原摘要的包可正常准备图，重试只保留一份收尾和重装审计 | `TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick` |
 | 候选进程配额 | 有候选占用配额时，第二个准备请求按时限退出，冻结 Run 仍可调用 | `TestVerificationQuotaDoesNotHoldLiveDispatch` |
 | 本地预授权试验 | 隔离生成配置与配方并封存实际候选，使用真实 SDK 提案。独立用例和切换后的新 Run 都读取生成字节。拒绝错误包、越权图、超预算和独立门槛失败，偏差与未知触发原图回退，未知调用只接纳一次 | `TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure` |
@@ -64,7 +65,7 @@
 | 跨 Run 可持久复用状态、迁移与回退 | 当前仅有 Run 内状态；需真实新旧格式、迁移中断与回退兼容夹具 |
 | 计划／观察器插件 | 双版本游标交接、租约失效、重启及重复 fire 不重复推进 |
 | 生产自动演化与部署策略 | 真实失败触发、费用授权、分批启用、持续效果监测和生产停派／回退 |
-| 进一步回收与隔离 | 已准备图的到期和引用协议，以及跨数据根汇总配额 |
+| 进一步回收与隔离 | 自动到期、候选及历史图的退役条件，以及跨数据根汇总配额 |
 | 更强隔离 | Linux 实机负向用例与资源压测；macOS 硬内存限制需新的载体机制 |
 | 演化来源的隐私清理 | 当前 Run 结果／状态／事件正文支持 Forget；未来自动生成的候选源码、资料和验证产物需独立清理契约 |
 | 真实质量收益 | 同任务／环境对照，报告成功率、成本和延迟；不把机制通过当作效果提升 |

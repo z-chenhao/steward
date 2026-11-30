@@ -55,6 +55,10 @@ type Activation struct {
 	DecisionID    string `json:"decision_ref"`
 	ExpectedEpoch *int64 `json:"expected_epoch,omitempty"`
 }
+type GraphAbandonment struct {
+	OperationID string `json:"operation_id"`
+	Revision    string `json:"graph_revision"`
+}
 type Receipt struct {
 	OperationID string `json:"operation_id"`
 	Previous    string `json:"previous_graph_revision"`
@@ -98,6 +102,7 @@ type Store interface {
 	Stop(context.Context, bool) error
 	Quarantine(context.Context, string) error
 	Deactivate(context.Context, string, string) (Receipt, error)
+	AbandonGraph(context.Context, GraphAbandonment) error
 	Retire(context.Context, string) error
 	AuthorizeReclaim(context.Context, string) (bool, error)
 	FinishReclaim(context.Context, string) error

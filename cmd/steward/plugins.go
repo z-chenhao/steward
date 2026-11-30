@@ -87,6 +87,12 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 		return emit(struct {
 			Digest string `json:"digest"`
 		}{f.Arg(2)}, h.Store.Retire(ctx, f.Arg(2)))
+	case "abandon":
+		var input rsi.GraphAbandonment
+		if err := pluginInput(in, &input); err != nil {
+			return err
+		}
+		return emit(input, h.Store.AbandonGraph(ctx, input))
 	case "reclaim":
 		return emit(struct {
 			Digest string `json:"digest"`
