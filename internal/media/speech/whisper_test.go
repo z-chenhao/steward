@@ -1,6 +1,7 @@
 package speech
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -58,6 +59,35 @@ func TestSpeechWAVProfileAndSilence(t *testing.T) {
 		binary.LittleEndian.PutUint32(stereo[40:], rate*4-2)
 		if _, err := InspectWAV(stereo); !errors.Is(err, ErrFormat) {
 			t.Fatal("incomplete stereo frame accepted", err)
+		}
+	}
+}
+
+func TestSpeechWAV24ChecksExtensiblePCMAndCompleteFrames(t *testing.T) {
+	const samples = 16000 * 3
+	b := make([]byte, 68+samples)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(len(b)-8))
+	copy(b[8:], "WAVEfmt ")
+	copy(b[16:], []byte{40, 0, 0, 0, 0xfe, 0xff, 1, 0, 0x80, 0x3e, 0, 0, 0x80, 0xbb, 0, 0, 3, 0, 24, 0, 22, 0, 24, 0, 4, 0, 0, 0})
+	copy(b[44:], "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71")
+	copy(b[60:], "data")
+	binary.LittleEndian.PutUint32(b[64:], samples)
+	if _, err := InspectWAV24(b); !errors.Is(err, ErrSilence) {
+		t.Fatal(err)
+	}
+	b[70] = 128
+	if got, err := InspectWAV24(b); err != nil || got != (Format{Channels: 1, SampleRate: 16000, DurationMS: 1000}) {
+		t.Fatal(got, err)
+	}
+	if _, err := InspectWAV(b); !errors.Is(err, ErrFormat) {
+		t.Fatal("24-bit input was accepted by the historical WAV profile", err)
+	}
+	for _, offset := range []int{32, 36, 40, 44, 64} {
+		bad := bytes.Clone(b)
+		bad[offset]--
+		if _, err := InspectWAV24(bad); !errors.Is(err, ErrFormat) {
+			t.Fatal("unsupported WAV parameters", offset, err)
 		}
 	}
 }

@@ -63,14 +63,14 @@ func wordBody(t *testing.T, body string, padding int) []byte {
 }
 
 func docxPackageSource(t *testing.T) string {
-	return docxPackageVersion(t, "1.0.3")
+	return docxPackageVersion(t, "1.0.4")
 }
 
 func docxPackageVersion(t *testing.T, version string) string {
 	t.Helper()
 	source := t.TempDir()
 	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/docx-reader")
-	if version != "1.0.3" {
+	if version != "1.0.4" {
 		implementation, err := filepath.Abs("../plugin/docxreader/plugin.go")
 		if err != nil {
 			t.Fatal(err)
@@ -79,12 +79,14 @@ func docxPackageVersion(t *testing.T, version string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		updated := strings.Replace(string(code), `Version: "1.0.3"`, `Version: "`+version+`"`, 1)
+		updated := strings.Replace(string(code), `Version: "1.0.4"`, `Version: "`+version+`"`, 1)
 		if updated == string(code) {
 			t.Fatal("plugin version fixture did not change")
 		}
 		if version == "1.0.2" {
-			updated = strings.Replace(updated, "docx.TextWithNestedTables", "docx.TextWithContentControls", 1)
+			updated = strings.Replace(updated, "docx.TextWithTextBoxes", "docx.TextWithContentControls", 1)
+		} else if version == "1.0.3" {
+			updated = strings.Replace(updated, "docx.TextWithTextBoxes", "docx.TextWithNestedTables", 1)
 		}
 		override := filepath.Join(t.TempDir(), "plugin.go")
 		if err = os.WriteFile(override, []byte(updated), 0600); err != nil {
@@ -161,11 +163,15 @@ const nestedLayout = `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Outer cell</w:t></w:r></
 
 const nestedLayoutText = "Outer cell\n嵌套🧭\tNext inner cell\nAfter inner table\tNext outer cell"
 
+const textBoxLayout = `<w:p xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:shape="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml"><w:r><w:t>Before box</w:t><mc:AlternateContent><mc:Choice xmlns:shape="urn:unsupported" Requires="shape"><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Unsupported choice</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Choice><mc:Choice Requires="shape"><w:drawing><wp:anchor><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><shape:wsp><shape:txbx><w:txbxContent><w:p><w:r><w:t>批注框🧩</w:t></w:r></w:p></w:txbxContent></shape:txbx></shape:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Duplicate fallback</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent><w:t>After box</w:t></w:r></w:p>`
+
+const textBoxLayoutText = "Before box\n批注框🧩\nAfter box"
+
 func TestDocxPluginReadsLargeInputAndExistingEvidenceTool(t *testing.T) {
 	requireSandbox(t)
 	ctx := context.Background()
 	f := newFixture(t, evidence.Definition())
-	doc := wordBody(t, nestedLayout+"<w:sdt><w:sdtContent><w:p><w:r><w:t>"+strings.Repeat("合同正文🧭", 500)+"</w:t></w:r></w:p></w:sdtContent></w:sdt>", 2<<20)
+	doc := wordBody(t, nestedLayout+textBoxLayout+"<w:sdt><w:sdtContent><w:p><w:r><w:t>"+strings.Repeat("合同正文🧭", 500)+"</w:t></w:r></w:p></w:sdtContent></w:sdt>", 2<<20)
 	if len(doc) <= rsiplugin.MaxFrameBytes {
 		t.Fatal("fixture did not exercise out-of-frame input")
 	}
@@ -192,7 +198,7 @@ func TestDocxPluginReadsLargeInputAndExistingEvidenceTool(t *testing.T) {
 	// The old owner-facing evidence API now executes the independently built
 	// parser; it receives only this authorized object's verified bytes.
 	page, err := f.runs.ReadEvidence(ctx, evidence.Request{Ref: ref, Limit: 4096})
-	if err != nil || page.Representation != "docx_text" || !strings.HasPrefix(page.Text, nestedLayoutText+"\n合同正文🧭") {
+	if err != nil || page.Representation != "docx_text" || !strings.HasPrefix(page.Text, nestedLayoutText+"\n"+textBoxLayoutText+"\n合同正文🧭") {
 		t.Fatal(page, err)
 	}
 	if page.ReaderRevision != g.Revision || page.NextOffset == nil {
@@ -230,7 +236,7 @@ func TestDocxPluginReadsLargeInputAndExistingEvidenceTool(t *testing.T) {
 	if err = json.Unmarshal([]byte(raw), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Error != nil || !strings.Contains(result.Text, "docx_text") || !strings.Contains(result.Text, "合同正文") || !strings.Contains(result.Text, "嵌套🧭") {
+	if result.Error != nil || !strings.Contains(result.Text, "docx_text") || !strings.Contains(result.Text, "合同正文") || !strings.Contains(result.Text, "嵌套🧭") || !strings.Contains(result.Text, "批注框🧩") || strings.Contains(result.Text, "Duplicate fallback") {
 		t.Fatal("native evidence path missed plugin", raw)
 	}
 	var calls int
@@ -317,7 +323,7 @@ func TestDocxIndependentUpgradeRollbackRetainsActualBinaries(t *testing.T) {
 	requireSandbox(t)
 	ctx := context.Background()
 	f := newFixture(t)
-	first := installDocxFrom(t, f, docxPackageVersion(t, "1.0.2"))
+	first := installDocxFrom(t, f, docxPackageVersion(t, "1.0.3"))
 	old, err := f.actor.Submit(ctx, "docx-before-upgrade", "old work")
 	if err != nil {
 		t.Fatal(err)
@@ -337,10 +343,11 @@ func TestDocxIndependentUpgradeRollbackRetainsActualBinaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := wordBody(t, nestedLayout, 0)
+	data := wordBody(t, nestedLayout+textBoxLayout, 0)
+	newText := nestedLayoutText + "\n" + textBoxLayoutText
 	withNested := policy
 	withNested.ID = "docx-nested-gates"
-	expected, _ := json.Marshal(docxreader.Response{Text: nestedLayoutText})
+	expected, _ := json.Marshal(docxreader.Response{Text: newText})
 	withNested.Cases = append(withNested.Cases, rsi.Case{InstanceID: "docx", Contract: docxreader.Contract, Input: json.RawMessage(`{"input_id":"document"}`), Inputs: []rsi.InputData{{ID: "document", Data: data}}, Expected: expected})
 	if err = f.host.Store.PutPolicy(ctx, withNested); err != nil {
 		t.Fatal(err)
@@ -359,7 +366,7 @@ func TestDocxIndependentUpgradeRollbackRetainsActualBinaries(t *testing.T) {
 		}
 	}
 	activateVersion("docx-upgrade", first.Revision, second.Revision, withNested.ID)
-	const oldText = "Outer cell\nAfter inner table\tNext outer cell"
+	const oldText = nestedLayoutText + "\nBefore boxAfter box"
 	read := func(run, key, expected string) {
 		t.Helper()
 		value, err := f.host.CallWithInput(ctx, rsiplugin.Execution{RunID: run}, "docx", docxreader.Contract, key, json.RawMessage(`{"input_id":"document"}`), []rsi.InputData{{ID: "document", Data: data}})
@@ -376,7 +383,7 @@ func TestDocxIndependentUpgradeRollbackRetainsActualBinaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read(newRun.RunID, "new-version", nestedLayoutText)
+	read(newRun.RunID, "new-version", newText)
 	var previous, current string
 	if err = f.db.QueryRow(`SELECT coalesce(graph_revision,'') FROM rsi_run WHERE run_id=?`, old.RunID).Scan(&previous); err != nil {
 		t.Fatal(err)
@@ -391,6 +398,6 @@ func TestDocxIndependentUpgradeRollbackRetainsActualBinaries(t *testing.T) {
 	if err = f.host.Store.Retire(ctx, secondPackage.Digest); err != nil {
 		t.Fatal(err)
 	}
-	read(newRun.RunID, "retained-v2-after-rollback-and-retirement", nestedLayoutText)
+	read(newRun.RunID, "retained-v2-after-rollback-and-retirement", newText)
 	read(old.RunID, "retained-v1", oldText)
 }

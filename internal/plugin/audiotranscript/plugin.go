@@ -14,7 +14,7 @@ import (
 )
 
 func Handlers() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.2", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Service: transcript}}
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Service: transcript}}
 }
 
 func transcript(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
@@ -24,9 +24,11 @@ func transcript(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error)
 	}
 	if req.Operation == "plan" && len(c.Inputs) == 0 {
 		legacy := req.Channels == 0 && req.SampleRate == 0
-		wav := req.Encoding == "" && (legacy || (req.Channels >= 1 && req.Channels <= 2 && (req.SampleRate == 16000 || req.SampleRate == 44100 || req.SampleRate == 48000)))
+		pcm := req.Channels >= 1 && req.Channels <= 2 && (req.SampleRate == 16000 || req.SampleRate == 44100 || req.SampleRate == 48000)
+		wav := req.Encoding == "" && (legacy || pcm)
 		flac := req.Encoding == "flac" && req.Channels == 1 && req.SampleRate == 16000
-		if !wav && !flac {
+		addedPCM := (req.Encoding == "pcm24" || req.Encoding == "avi_pcm") && pcm
+		if !wav && !flac && !addedPCM {
 			return rsiplugin.JSONResult(ctx, contract.Result{Error: "unsupported_format"})
 		}
 		return rsiplugin.JSONResult(ctx, contract.Result{Decoder: "whisper-tiny-en-cpu"})

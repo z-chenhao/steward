@@ -1,7 +1,7 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.audio-transcript",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "feature_ids": [
     "F-014"
   ],
@@ -23,7 +23,7 @@
           },
           "channels": {"type": "integer", "minimum": 1, "maximum": 2},
           "sample_rate": {"type": "integer", "minimum": 1, "maximum": 48000},
-          "encoding": {"type": "string", "enum": ["flac"]},
+          "encoding": {"type": "string", "enum": ["flac", "pcm24", "avi_pcm"]},
           "operation": {
             "type": "string",
             "enum": [

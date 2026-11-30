@@ -39,6 +39,14 @@ type Format struct {
 
 // InspectWAV bounds work using the actual number of complete PCM frames.
 func InspectWAV(wav []byte) (Format, error) {
+	return inspectWAV(wav, 16)
+}
+
+func InspectWAV24(wav []byte) (Format, error) {
+	return inspectWAV(wav, 24)
+}
+
+func inspectWAV(wav []byte, bits uint16) (Format, error) {
 	var format Format
 	if len(wav) < 44 || len(wav) > MaxAudioBytes || string(wav[:4]) != "RIFF" || int64(binary.LittleEndian.Uint32(wav[4:8])) != int64(len(wav)-8) || string(wav[8:12]) != "WAVE" {
 		return Format{}, ErrFormat
@@ -57,7 +65,7 @@ func InspectWAV(wav []byte) (Format, error) {
 		chunk := wav[pos+8 : end]
 		switch string(wav[pos : pos+4]) {
 		case "fmt ":
-			if frameBytes != 0 || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk) != 1 || binary.LittleEndian.Uint16(chunk[14:]) != 16 {
+			if frameBytes != 0 || len(chunk) < 16 || binary.LittleEndian.Uint16(chunk[14:]) != bits {
 				return Format{}, ErrFormat
 			}
 			format.Channels = binary.LittleEndian.Uint16(chunk[2:])
@@ -65,7 +73,10 @@ func InspectWAV(wav []byte) (Format, error) {
 			if format.Channels < 1 || format.Channels > 2 || (format.SampleRate != 16000 && format.SampleRate != 44100 && format.SampleRate != 48000) {
 				return Format{}, ErrFormat
 			}
-			frameBytes = format.Channels * 2
+			if binary.LittleEndian.Uint16(chunk) != 1 && !(bits == 24 && extensiblePCM24(chunk, format.Channels)) {
+				return Format{}, ErrFormat
+			}
+			frameBytes = format.Channels * (bits / 8)
 			if binary.LittleEndian.Uint16(chunk[12:]) != frameBytes || binary.LittleEndian.Uint32(chunk[8:]) != format.SampleRate*uint32(frameBytes) {
 				return Format{}, ErrFormat
 			}
@@ -89,12 +100,21 @@ func InspectWAV(wav []byte) (Format, error) {
 		return Format{}, ErrFormat
 	}
 	format.DurationMS = (frames*1000 + rate - 1) / rate
-	for i := 0; i < len(samples); i += 2 {
-		if binary.LittleEndian.Uint16(samples[i:]) != 0 {
+	for _, sample := range samples {
+		if sample != 0 {
 			return format, nil
 		}
 	}
 	return Format{}, ErrSilence
+}
+
+func extensiblePCM24(chunk []byte, channels uint16) bool {
+	const pcmGUID = "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+	if len(chunk) != 40 || binary.LittleEndian.Uint16(chunk) != 0xfffe || binary.LittleEndian.Uint16(chunk[16:]) != 22 || binary.LittleEndian.Uint16(chunk[18:]) != 24 || string(chunk[24:]) != pcmGUID {
+		return false
+	}
+	mask := binary.LittleEndian.Uint32(chunk[20:])
+	return mask == 0 || channels == 1 && mask == 4 || channels == 2 && mask == 3
 }
 
 func Run(ctx context.Context, audio []byte, model string) ([]byte, error) {

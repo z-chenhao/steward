@@ -27,6 +27,11 @@ const (
 	contentTypesNS  = "http://schemas.openxmlformats.org/package/2006/content-types"
 	wordNS          = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 	strictWordNS    = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+	compatibilityNS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+	wordDrawingNS   = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+	drawingNS       = "http://schemas.openxmlformats.org/drawingml/2006/main"
+	wordShapeNS     = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+	vmlNS           = "urn:schemas-microsoft-com:vml"
 )
 
 var (
@@ -40,6 +45,7 @@ const (
 	nativeText readingMode = iota
 	contentControls
 	nestedTables
+	textBoxes
 )
 
 // Text never expands or opens external relationships or unrelated ZIP parts.
@@ -55,6 +61,10 @@ func TextWithContentControls(ctx context.Context, src io.Reader) (string, error)
 
 func TextWithNestedTables(ctx context.Context, src io.Reader) (string, error) {
 	return text(ctx, src, nestedTables)
+}
+
+func TextWithTextBoxes(ctx context.Context, src io.Reader) (string, error) {
+	return text(ctx, src, textBoxes)
 }
 
 func text(ctx context.Context, src io.Reader, mode readingMode) (string, error) {
@@ -251,6 +261,58 @@ type node struct {
 	role          string
 	children      int
 	contentParent int
+	namespaces    []xml.Attr
+}
+
+func requiresWordShape(requires string, attrs []xml.Attr, stack []node) bool {
+	prefixes := strings.Fields(requires)
+	if len(prefixes) != 1 {
+		return false
+	}
+	prefix := prefixes[0]
+	for i := len(stack); i > 0; i-- {
+		for _, attr := range attrs {
+			if attr.Name.Space == "xmlns" && attr.Name.Local == prefix {
+				return attr.Value == wordShapeNS
+			}
+		}
+		attrs = stack[i-1].namespaces
+	}
+	return false
+}
+
+func drawingRole(parent string, element xml.StartElement) string {
+	switch element.Name {
+	case xml.Name{Space: wordDrawingNS, Local: "inline"}, xml.Name{Space: wordDrawingNS, Local: "anchor"}:
+		if parent == "drawing" {
+			return "drawingPosition"
+		}
+	case xml.Name{Space: drawingNS, Local: "graphic"}:
+		if parent == "drawingPosition" {
+			return "graphic"
+		}
+	case xml.Name{Space: drawingNS, Local: "graphicData"}:
+		if parent == "graphic" && attribute(element, "uri") == wordShapeNS {
+			return "graphicData"
+		}
+	case xml.Name{Space: wordShapeNS, Local: "wsp"}:
+		if parent == "graphicData" {
+			return "wordShape"
+		}
+	case xml.Name{Space: wordShapeNS, Local: "txbx"}:
+		if parent == "wordShape" {
+			return "textBox"
+		}
+	case xml.Name{Space: vmlNS, Local: "shape"}, xml.Name{Space: vmlNS, Local: "rect"}:
+		if parent == "pict" {
+			return "vmlShape"
+		}
+	case xml.Name{Space: vmlNS, Local: "textbox"}:
+		if parent == "vmlShape" {
+			return "textBox"
+		}
+	}
+	return ""
 }
 
 func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error) {
@@ -269,7 +331,11 @@ func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error
 		switch e := token.(type) {
 		case xml.StartElement:
 			parent := len(stack) - 1
-			if stack[parent].role == "sdtContent" {
+			if stack[parent].role == "selectedDrawing" && (e.Name.Space != namespace || e.Name.Local != "drawing" && e.Name.Local != "pict") {
+				stack = append(stack, node{})
+				return nil
+			}
+			if stack[parent].role == "sdtContent" || stack[parent].role == "selectedDrawing" {
 				parent = stack[parent].contentParent
 			}
 			p := &stack[parent]
@@ -277,13 +343,13 @@ func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error
 				switch e.Name.Local {
 				case "sdt":
 					switch p.role {
-					case "body", "p", "tc", "tbl", "tr", "hyperlink":
-						stack = append(stack, node{role: "sdt", contentParent: parent})
+					case "body", "p", "tc", "tbl", "tr", "hyperlink", "txbxContent":
+						stack = append(stack, node{role: "sdt", contentParent: parent, namespaces: e.Attr})
 						return nil
 					}
 				case "sdtContent":
 					if p.role == "sdt" {
-						stack = append(stack, node{role: "sdtContent", contentParent: p.contentParent})
+						stack = append(stack, node{role: "sdtContent", contentParent: p.contentParent, namespaces: e.Attr})
 						return nil
 					}
 				}
@@ -302,7 +368,7 @@ func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error
 						return ErrInvalid
 					}
 					hasBody, role = true, "body"
-				case "body/p", "body/tbl", "tbl/tr", "tc/p":
+				case "body/p", "body/tbl", "tbl/tr", "tc/p", "txbxContent/p", "txbxContent/tbl":
 					role, separator = e.Name.Local, "\n"
 				case "tc/tbl":
 					if mode >= nestedTables {
@@ -316,6 +382,26 @@ func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error
 					inline = "\t"
 				case "r/br", "r/cr":
 					inline = "\n"
+				case "r/drawing", "r/pict":
+					if mode >= textBoxes {
+						role = e.Name.Local
+					}
+				case "textBox/txbxContent":
+					role, inline = "txbxContent", "\n"
+				}
+			} else if mode >= textBoxes {
+				switch {
+				case e.Name == (xml.Name{Space: compatibilityNS, Local: "AlternateContent"}) && p.role == "r":
+					stack = append(stack, node{role: "alternateDrawing", contentParent: parent, namespaces: e.Attr})
+					return nil
+				case e.Name.Space == compatibilityNS && p.role == "alternateDrawing" && p.children == 0:
+					if e.Name.Local == "Fallback" || e.Name.Local == "Choice" && requiresWordShape(attribute(e, "Requires"), e.Attr, stack) {
+						p.children++
+						stack = append(stack, node{role: "selectedDrawing", contentParent: p.contentParent, namespaces: e.Attr})
+						return nil
+					}
+				default:
+					role = drawingRole(p.role, e)
 				}
 			}
 			if role != "" {
@@ -326,13 +412,18 @@ func bodyText(ctx context.Context, body []byte, mode readingMode) (string, error
 				}
 				p.children++
 			}
-			stack = append(stack, node{role: role})
+			stack = append(stack, node{role: role, namespaces: e.Attr})
 			return write(inline)
 		case xml.CharData:
 			if stack[len(stack)-1].role == "t" {
 				return write(string(e))
 			}
 		case xml.EndElement:
+			if stack[len(stack)-1].role == "txbxContent" {
+				if err := write("\n"); err != nil {
+					return err
+				}
+			}
 			stack = stack[:len(stack)-1]
 		}
 		return nil

@@ -158,6 +158,8 @@ func TestAudioTranscriptOfficialLocalCLI(t *testing.T) {
 		{sample, "audio/wav", "fellow americans", ""},
 		{os.Getenv("STEWARD_TEST_WHISPER_STEREO_WAV"), "audio/wav", "fellow americans", ""},
 		{os.Getenv("STEWARD_TEST_WHISPER_FLAC"), "audio/flac", "its place amidst the tents", "flac_streaminfo"},
+		{os.Getenv("STEWARD_TEST_WHISPER_PCM24_WAV"), "audio/wav", "fellow americans", ""},
+		{os.Getenv("STEWARD_TEST_WHISPER_AVI"), "video/x-msvideo", "fellow americans", "avi_audio_frames"},
 	} {
 		if recording.path == "" {
 			continue

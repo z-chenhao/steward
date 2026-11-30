@@ -33,3 +33,20 @@ The source is `LibriSpeech/test-clean/6930/75918/6930-75918-0000.flac` in the Op
 curl -fLsS https://www.openslr.org/resources/12/test-clean.tar.gz | tar -xzOf - LibriSpeech/test-clean/6930/75918/6930-75918-0000.flac > evidence/media-web-public/librispeech-test-clean.flac
 whisper-cli -m evidence/media-web-public/ggml-tiny.en.bin -f - -oj -of evidence/media-web-public/pinned-flac -l en -ng -np -t 2 < evidence/media-web-public/librispeech-test-clean.flac
 ```
+
+## 24-bit WAV and AVI
+
+The acceptance inputs use the official `jfk.wav` above. FFmpeg 8.1.3 creates a 24-bit extensible PCM WAV and an AVI with a black video track and the original 16-bit PCM audio. FFmpeg is used only to create the fixtures. The pinned whisper.cpp CLI produces a 0–10360 ms segment for both inputs. Steward checks the original video and sound file hashes before and after transcription.
+
+```sh
+ffmpeg -v error -i jfk.wav -c:a pcm_s24le jfk-pcm24.wav
+ffmpeg -v error -f lavfi -i 'color=black:size=160x120:rate=10' -i jfk.wav -c:v mpeg4 -c:a pcm_s16le -shortest jfk-pcm.avi
+```
+
+| Input | SHA-256 |
+| --- | --- |
+| `ffmpeg-8.1.3.tar.xz` official source | `7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3` |
+| `jfk-pcm24.wav` | `01a0fc4f712273e089aed209b90f35674b5478083abd0c310a8349ba673a1e54` |
+| `jfk-pcm.avi` | `cef674c0d2d7329133cc191e1840d8fa36f849a9d0bdd957abf37fa51d6c5b85` |
+
+Set `STEWARD_TEST_WHISPER_PCM24_WAV` and `STEWARD_TEST_WHISPER_AVI` to the fixture paths alongside the official model and WAV paths. Run `go test ./internal/agent/sqlite -run '^TestAudioTranscriptOfficialLocalCLI$' -v -count=1`. [FFmpeg releases](https://ffmpeg.org/releases/)

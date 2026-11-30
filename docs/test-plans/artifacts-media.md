@@ -103,9 +103,11 @@
 
 设置 `STEWARD_TEST_WHISPER_FLAC` 为固定的 LibriSpeech `6930-75918-0000.flac`，用同一 CLI 测试核对 FLAC 原件、时长来源、保存和转写。运行 `go test ./internal/media/speech -run '^TestSpeechFLAC' -count=1` 检查空声明帧数、超限时长、错误采样率、过大块和不完整元数据。[官方 FLAC 样本和协议夹具](../../tests/fixtures/speech/README.md#mono-flac)
 
+设置 `STEWARD_TEST_WHISPER_PCM24_WAV` 和 `STEWARD_TEST_WHISPER_AVI`，让同一 CLI 测试读取用发布版 FFmpeg 派生的 24 位 WAV 和带英文 PCM 声轨的 AVI。核对实际转写内容、片段时间戳、AVI 的 `avi_audio_frames`、原件摘要和读回字节。`TestSpeechWAV24ChecksExtensiblePCMAndCompleteFrames` 及 `TestSpeechAVIExtractsOnlyBoundedOriginalPCMTrack` 检查格式、帧对齐和轨道边界。AVI 夹具验证语音转写。[派生和验证命令](../../tests/fixtures/speech/README.md#24-bit-wav-and-avi)
+
 ### F-014 DOCX 正文回归
 
-覆盖块、行内、嵌套和表格内容控件。实际 Main 和 owner 工具从授权原件读取子表、子表后的段落与相邻父单元格。1.0.2 和 1.0.3 独立二进制给出不同的嵌套结果。升级、回退和退役后用原 Run 再读同一字节，核对版本和确切次序。
+覆盖块、行内、嵌套与表格内容控件，以及正文中的 DrawingML 文本框和 VML 兼容分支。实际 Main 和 owner 工具从授权原件读取子表、相邻父单元格和包含文本框的段落。1.0.3 与 1.0.4 独立二进制对同一文件给出可区分的结果。升级、回退和退役后用原 Run 再读同一字节，核对版本和确切次序。`TestTextBoxesUseSupportedFallbackAndIgnoreUnrelatedDrawings` 验证错误命名空间和绘图层级不会带入文字。
 
 - [插件业务集成](../../internal/rsi/docx_test.go) 编译真实独立 DOCX 程序，经 Host 安装／验证／激活后走原 Main 证据工具。覆盖大于 1 MiB 的原文件、分页、历史原生解释器、新 Run 固定图、源摘要冲突、隔离及停用后不可用、独立 v1/v1.1 二进制升级回退、所有者旧分页修订及未激活版本拒绝。SDK 输入回归覆盖坏块、截断、摘要与尺寸上限；构建命令覆盖离线封装不初始化用户状态。
 

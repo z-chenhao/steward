@@ -97,7 +97,7 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 	}
 	var a evidenceAccess
 	var opened *artifactsqlite.Opened
-	var flac bool
+	var media string
 	err = r.evidenceReadTx(ctx, func(tx *sql.Tx) error {
 		var e error
 		a, e = r.evidenceAccess(ctx, tx, nil)
@@ -111,9 +111,8 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 		if d.CreatedAt.UnixMicro() <= a.floor {
 			return artifact.ErrNotFound
 		}
-		media, _, _ := mime.ParseMediaType(d.MediaType)
-		flac = media == "audio/flac" || media == "audio/x-flac"
-		if !flac && !wavMediaType(media) {
+		media, _, _ = mime.ParseMediaType(d.MediaType)
+		if !wavMediaType(media) && media != "audio/flac" && media != "audio/x-flac" && media != "video/x-msvideo" && media != "video/avi" {
 			return speech.ErrFormat
 		}
 		if d.ByteSize > speech.MaxAudioBytes {
@@ -171,24 +170,30 @@ func (r *Runs) transcribeAudio(ctx context.Context, h rsi.Host, ref, model strin
 			resultErr = err
 		}
 	}()
-	inspect := speech.InspectWAV
-	if flac {
-		inspect = speech.InspectFLAC
+	var format speech.Format
+	var encoding, durationSource string
+	switch media {
+	case "audio/flac", "audio/x-flac":
+		format, err = speech.InspectFLAC(source)
+		encoding, durationSource = "flac", "flac_streaminfo"
+	case "video/x-msvideo", "video/avi":
+		format, source, err = speech.UnwrapAVI(source)
+		encoding, durationSource = "avi_pcm", "avi_audio_frames"
+	default:
+		format, err = speech.InspectWAV(source)
+		if errors.Is(err, speech.ErrFormat) {
+			format, err = speech.InspectWAV24(source)
+			encoding = "pcm24"
+		}
 	}
-	format, err := inspect(source)
 	if err != nil {
 		return invalid, err
 	}
 	duration := format.DurationMS
-	requestFormat := contract.Request{Operation: "plan", DurationMS: duration}
-	extended := flac || format.Channels != 1 || format.SampleRate != 16000
+	requestFormat := contract.Request{Operation: "plan", DurationMS: duration, Encoding: encoding}
+	extended := encoding != "" || format.Channels != 1 || format.SampleRate != 16000
 	if extended {
 		requestFormat.Channels, requestFormat.SampleRate = format.Channels, format.SampleRate
-	}
-	durationSource := ""
-	if flac {
-		requestFormat.Encoding = "flac"
-		durationSource = "flac_streaminfo"
 	}
 	planRequest, _ := json.Marshal(requestFormat)
 	planRaw, err := h.ReadService(ctx, status.Revision, contract.Service, planRequest, nil)
