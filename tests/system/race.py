@@ -41,10 +41,12 @@ PACKAGE_BATCH_SIZE = 12
 RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
 TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
-# The native and managed forms share one unchanged five-second context across
-# three approval/Drain phases. Give both the full CPU budget before overlap.
+# The approval roots share a five-second context across three Drain phases.
+# The 40,000-block MCP frame must complete within the real tool deadline.
+# Give these roots the full CPU budget before overlapping independent tests.
 SERIAL_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
-                 'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases']
+                 'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
+                 'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
 # Independently compiled plugin and retained-version cases have enlarged this
 # package. Bound process batches rather than relaxing its aggregate alarm.
 SQLITE_BATCH_SIZE = 8

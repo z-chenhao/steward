@@ -561,7 +561,8 @@ func TestMCPPluginOriginalFrameWithFortyThousandTextBlocks(t *testing.T) {
 	mustSubmit(t, a, "mcp-original-frame", "Read the full original peer response")
 	mustDrain(t, a)
 	if sources != 2 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND coalesce(json_extract(result_json,'$.text'),'')=''`) != 1 {
-		t.Fatal("managed method narrowed the original peer frame support", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='failed' AND json_extract(error_json,'$.code')='TIMEOUT'`)
+		t.Fatalf("managed method did not accept the original peer frame: source callbacks=%d, timed-out invocations=%d", sources, timeouts)
 	}
 }
 

@@ -203,6 +203,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         for feature, inherited in product(('Artifact', 'MCP'), (None, '2')):
             pattern = race.SQLITE_PATTERNS[feature.lower() + '-sqlite']
             chosen = [f'Test{feature}New{i:02}' for i in reversed(range(19))]
+            isolated = ['TestMCPPluginOriginalFrameWithFortyThousandTextBlocks'] if feature == 'MCP' else []
             names = [*race.SERIAL_SQLITE, 'TestUnrelated', *chosen]
             with self.subTest(feature=feature, inherited=inherited), tempfile.TemporaryDirectory() as directory:
                 selected = []
@@ -212,8 +213,12 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                         output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
                         return 0
                     batch = command[command.index('-run') + 1][2:-2].split('|')
+                    if batch == isolated:
+                        self.assertEqual(selected, [])
+                        self.assertEqual(env['GOMAXPROCS'], '4')
+                    else:
+                        self.assertEqual(env.get('GOMAXPROCS'), inherited if feature == 'Artifact' else '1')
                     selected.append(batch)
-                    self.assertEqual(env.get('GOMAXPROCS'), inherited if feature == 'Artifact' else '1')
                     for flag in ('-p=1', '-race', '-count=1', '-timeout=15m'):
                         self.assertIn(flag, command)
                     output.write_text('\n'.join(map(json.dumps, events(batch))))
@@ -228,6 +233,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                                                 pattern=pattern)
                 self.assertEqual(result['returncode'], 0)
                 self.assertTrue(result['selection_complete'])
+                self.assertEqual(result['isolated_tests'], isolated)
                 if feature == 'Artifact':
                     pool.assert_called_once_with(max_workers=1)
                     self.assertEqual(result['sqlite_workers'], 1)
@@ -237,7 +243,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     pool.assert_called_once_with(max_workers=3)
                     self.assertEqual(result['sqlite_workers'], 3)
                     self.assertEqual(result['partition_strategy'], 'longest_measured_first')
-                    self.assertCountEqual([root for batch in selected for root in batch], chosen)
+                    self.assertEqual(selected[0], isolated)
+                    self.assertCountEqual([root for batch in selected for root in batch], chosen + isolated)
 
     def test_large_inventory_uses_bounded_batches_and_checks_later_evidence(self):
         names = [*race.SERIAL_SQLITE, *[f'TestBatch{i:03}' for i in range(400)]]
