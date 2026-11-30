@@ -39,8 +39,8 @@ type TavilyExtractEvidence struct {
 	Untrusted   bool                  `json:"untrusted"`
 }
 
-// Only the trusted transport observes provider results. The policy can select
-// bounded excerpts from those exact bytes but cannot relabel a search snippet.
+// The Host owns the raw provider response and source receipts. The policy
+// receives accepted text and chooses bounded excerpts.
 type TavilyExtractReply struct {
 	Texts []string `json:"texts"`
 }
