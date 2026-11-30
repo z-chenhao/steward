@@ -32,6 +32,7 @@ from terminal_driver import Terminal
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = 'sandbox-web-owner-token-at-least-24-bytes'
+COLD_STARTUP_TIMEOUT = 60
 
 
 class ChannelHarness(MainHarness):
@@ -49,7 +50,10 @@ class ChannelHarness(MainHarness):
             self.config.write_text(self.config.read_text() + runtime_yaml())
         self.env.update(STEWARD_WEB_TEST_TOKEN=TOKEN, STEWARD_FEISHU_VERIFY='sandbox-verify-token',
                         STEWARD_FEISHU_ENCRYPT='sandbox-encrypt-key', STEWARD_FEISHU_ACCESS='sandbox-access-token')
-        self.bind = self.command('channel','manage',text=json.dumps(dict(op='bind',channel='feishu',subject='sandbox-tenant:sandbox-app:owner',destination='bound-chat',enabled=True,version=0)))
+        # Opening a fresh runtime can verify and activate the shipped plugins.
+        self.bind = self.command('channel', 'manage', timeout=COLD_STARTUP_TIMEOUT,
+                                 text=json.dumps(dict(op='bind', channel='feishu', subject='sandbox-tenant:sandbox-app:owner',
+                                                      destination='bound-chat', enabled=True, version=0)))
         self.process = None
 
     def enable_default_plugins(self):
@@ -60,7 +64,7 @@ class ChannelHarness(MainHarness):
         try:
             self.fixture=''
             self.production_events=False
-            self.command('channel','status')
+            self.command('channel', 'status', timeout=COLD_STARTUP_TIMEOUT)
         finally:
             self.fixture=fixture
             self.production_events=events
@@ -86,7 +90,7 @@ class ChannelHarness(MainHarness):
         # Cold startup independently verifies the entire shipped composition.
         # This harness deadline is separate from Run leases and tool budgets.
         self.wait_state(lambda status: status['readiness'] == 'ready', description,
-                        reader=lambda _: self.http('/api/status'), timeout=60)
+                        reader=lambda _: self.http('/api/status'), timeout=COLD_STARTUP_TIMEOUT)
 
     def stop(self, kill=False):
         if self.process and self.process.poll() is None:
