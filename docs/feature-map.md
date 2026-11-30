@@ -67,14 +67,14 @@
 | [F-041](features/branding.md#f-041) | Steward 个人助手品牌与工作空间 | Steward 字标、悬停尺寸稳定的黑白头像、统一中英文界面和跨页操作布局；偏好设置用分组语言列表、自动保存；设置使用无外框字段行，删除重复分类与正常 Ready 标签，保留真实异常和辅助语义；全 Web 清理冗余介绍，必要指引用共享问号按需查看；模型同意常驻、Trace 状态可读，跨页复用 Select／Switch、字号与窄屏触控规则，通过复用门禁、首屏／状态 UT 和跨页／Task 浏览器回归约束；折叠偏好与慢加载布局稳定，编辑后清除过期连接／保存反馈，保留真实执行与审批语义。 | 是 · 已完成 |
 | [F-042](features/integrations.md#f-042) | 可靠的环境事件监听 | 多个显式配置的精确 PR 独立接收评审、CI 和显式授权的普通评论，在分页边界核实末页，可显式关联原 Task 经 Main 接续。现有 PR 监听已由 `github-pr-followup` 托管，扫描、独立换版、回退、停用、冷恢复、原回执与 Forget 已验收。真实 GitHub 权限、平台历史边界、更多事件源与真实飞书原话题交付仍待验证或扩展。可选 `task-mail` 支持绑定任务的可撤销入站转发地址。 | 否 · 部分完成 |
 | [F-045](features/automation.md#f-045) | 主动规则的观察与启用 | 已有 Task 的工作台可选择确切 GitHub PR、观察事件类型或 CI 失败、查看匹配原因、启用自动接续和停止规则。CI 接续核对当前 PR head，来源失效时仍可停止规则。可仅用 Google 日历准备次日首场会议，显式加选 Gmail 后补充有来源的相关邮件。 | 否 · 部分完成 |
-| [F-046](features/integrations.md#f-046) | Tavily 搜索与网页正文 | 已有自建 Search API 适配；独立 Extract 及真实服务 Live 待验，不将摘要当全文。 | 否 · 部分完成 |
-| [F-067](features/integrations.md#f-067) | Exa MCP 搜索候选 | 验证免密钥的官方托管搜索、免费限流与来源结果；严格过滤不得静默降级，远端协议及质量待验证。 | 否 · 部分完成 |
+| [F-046](features/integrations.md#f-046) | Tavily 搜索与网页正文 | Search 和独立 Extract 已接入。Extract 核对确切 URL 和额度，需要具体审批，分别保留正文、来源及失败回执。未知结果不自动重发。真实 Tavily 账户验收待补。 | 否 · 部分完成 |
+| [F-067](features/integrations.md#f-067) | Exa MCP 搜索候选 | 免密钥的托管协议和中英文来源结果已通过在线验证。严格过滤保留原限制，长期限流和更广的搜索质量仍待验证。 | 否 · 部分完成 |
 | [F-068](features/integrations.md#f-068) | SearXNG 自托管搜索候选 | 已有自建 JSON API 适配及协议回归；真实实例、部署及维护责任待确认。 | 否 · 部分完成 |
-| [F-069](features/integrations.md#f-069) | Web Access Plugin | 自建 native／Exa／SearXNG／Tavily 搜索、正文／PDF／图片、问答与来源证据；搜索、研究编排／摘要预览、fetch 表达／结果规范化、HTML／图片转换、MIME／模式分派与完整证据阅读已迁入 Web Access；Node／PDF 已迁入独立 Web Extract。原 Run／Child／引用、换版／回退／停用及清理已验收；当前默认分发二十三包；更多服务与真实质量仍待验证。 | 否 · 部分完成 |
-| [F-070](features/plugins-evolution.md#f-070) | 功能原子插件与无损生命周期 | 现有业务已迁入默认40个独立版本包，SDK／CLI、隔离调用（含 Linux 大资源回调）、Owner 验证、Run／Child／引用固定、升级回退与停用、隐私／unknown 恢复及替代代码清理已验证。协议仍为0.1实验级；通用贡献挂载、自动资源 GC 与平台配额另行演进。现有业务迁移完成不代表这些未来平台能力完成。按冻结图清单定位服务后校验目标包。 | 否 · 部分完成 |
+| [F-069](features/integrations.md#f-069) | Web Access Plugin | 托管搜索、网页正文、PDF、图片与来源证据保留原 Run／Child／引用，支持换版、回退和停用。公开 HTTPS 正文、真实 HTML 样本与免密钥 Exa 来源已通过实际调用验证。真实服务账户、更广内容和质量覆盖仍待补。 | 否 · 部分完成 |
+| [F-070](features/plugins-evolution.md#f-070) | 功能原子插件与无损生命周期 | 现有业务已迁入独立版本包，隔离调用、Owner 验证、Run／Child／引用固定、换版回退、隐私撤销和 unknown 恢复已有验收。Intelligent UI 按冻结图挂载封存视图，后台自动回收无准备图引用的退役包字节。候选准备与验证共用数据根级配额。准备图到期、通用贡献和机器级配额仍待补。 | 否 · 部分完成 |
 | [F-071](features/integrations.md#f-071) | Composio 应用目录与账户连接 | Apps 提供目录、Logo、多账户、按需认证、连接／检查／重连／断开与设置；显式 Gmail 发信可核对已授权账户、收件人和内容；工具沿用 Code Mode／审批／unknown 恢复。目录、账户工作流、页面／样式／文案和浏览器策略已由独立版本插件持有，原动作快照／授权链接、换版／回退、停用冷读及历史组合已验收。真实账户 Live 与供应商质量另行验证。 | 否 · 部分完成 |
 
-| [F-072](features/plugins-evolution.md#f-072) | Host／Guardian 托管的受控自进化 | 插件提案、独立政策验证、环境绑定、原子激活／审计和独立停机已有基础；自动生成、效果监测、预算与自动回退闭环未完成。 | 否 · 部分完成 |
+| [F-072](features/plugins-evolution.md#f-072) | Host／Guardian 托管的受控自进化 | 本地预授权试验可用固定模板和隔离生成的配方构建候选，经 SDK 提案、Guardian 独立验证和激活。新 Run 观察实际结果，异常或未知触发限额内的精确回退。任意源码编译、生产晋级、长期效果评测和费用授权仍待补。 | 否 · 部分完成 |
 
 ## 插件化与自进化
 
