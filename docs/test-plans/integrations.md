@@ -25,7 +25,7 @@
 | 独立需求 | 正常场景与可观察交付 | 关键失败／边界 | 计划层级与当前缺口 |
 | --- | --- | --- | --- |
 | [F-046 Tavily](../features/integrations.md#f-046) | 审批原 URL，读取独立 Extract 回执并续读包含原页文字的 Artifact | 429、混合成功与失败、无正文、来源替换、过大响应、私网地址、断连和不重发 | 真实托管分发、审批与 HTTP 受控传输。真实账户和中文覆盖需 Live |
-| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源；正文有无明确，实际服务／工具可追溯 | 429、工具／schema 变化、缺正文、无效响应；严格过滤不能静默变成提示，取消后不换源 | 目标传输协议 peer＋产品系统，F-069 中已有协议 peer 和 opt-in 在线测试；长期限流／中文质量仍待验证 |
+| [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源，明确区分搜索结果与后续正文读取 | 429、工具或 schema 变化、缺正文、无效响应、严格过滤与取消 | 协议 peer、固定来源 opt-in 和托管工具中英文公开来源。长期限流和跨主题质量待评测 |
 | [F-068 SearXNG](../features/integrations.md#f-068) | 查询选定实例，展示来源及已知上游失败／部分结果 | JSON 未启用、缺结果字段、403／429、跨 origin 丢认证、域名筛选／时间保证变化 | HTTP peer＋产品系统；实际实例与上游质量需 Live，未部署，全部待补 |
 | [F-069 Web Access Plugin](../features/integrations.md#f-069) | 按冻结的已验证账户能力搜索，读公开网页并续读 Artifact；原生及允许后备的真实来源可追溯 | 主模型／账户不切换，零命中不换源，取消／撤权终止；预算、过滤、来源／live 模式不能静默退化 | 已有模型／HTTP peer、SQLite 工具与 Artifact 集成；Steward 自有账户和内容质量仍需 Live |
 
@@ -51,6 +51,15 @@ F-069 保持部分完成：已接通的核心链路不证明未接入供应商�
 ### F-046 独立 Tavily Extract
 
 `go test -race ./internal/agent/sqlite -run '^TestWebAccessTavilyExtract' -count=1` 经实际 Web Access 二进制、冻结 Run、Tool Executor 与审批消费受控 Tavily 协议。公开材料使用 Go 文档的标题，附加合成中文后缀验证 UTF-8 预览与完整提取产物。回执逐项核对原 URL、正文哈希、日期估计、额度、失败位置、原始提取字节和可续读 Artifact。验证回滚后原待批 Run 仍使用原图，新的 Run 隐藏旧包不提供的工具。真实账户、真实费用与各站点提取覆盖分别验收。[Go Documentation](https://go.dev/doc/) [Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+
+### F-067 匿名 Exa 公开来源
+
+```sh
+STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/plugin/webaccess -run '^TestLivePublicWebAccess$' -v -count=1
+STEWARD_WEB_ACCESS_LIVE=1 go test ./internal/agent/sqlite -run '^TestLiveWebAccessExaEnglishAndChineseSources$' -v -count=1
+```
+
+第一条检查固定匿名 MCP 协议。第二条通过冻结的真实工具查询 RFC 9110 和《中华人民共和国民法典》，每条查询最多三个来源。校验单次 Exa 选路、取回时间和原站域名，另以浏览器或 HTTP 打开所记录的原站 URL。中国人大网旧链接可能只提供 HTTP。两个案例不代表通用排序、时效、完整正文和免费额度保证。
 
 ### 共同验收与完成标准
 
