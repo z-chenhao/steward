@@ -45,11 +45,8 @@ runs:
       if: inputs.sandbox == 'true'
       shell: bash
       run: |
-        # Hosted regional mirrors have throttled dependency downloads.
-        if [ -f /etc/apt/apt-mirrors.txt ]; then
-          sudo sed -Ei 's#https?://(azure|[a-z0-9-]+[.]ec2)[.]archive[.]ubuntu[.]com/ubuntu#https://archive.ubuntu.com/ubuntu#g' /etc/apt/apt-mirrors.txt
-        fi
-        sudo timeout --kill-after=10s 90s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Languages=none update
+        # Keep the hosted runner's mirror priorities so APT can fall back when a mirror stalls.
+        sudo timeout --kill-after=10s 150s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Languages=none update
         sudo timeout --kill-after=10s 180s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
         mkdir -p evidence
         prlimit --version > evidence/plugin-limit-launcher-version.txt
