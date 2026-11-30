@@ -34,6 +34,10 @@ func githubRuleURL(ref, scope string) string {
 	return taskURL(ref) + "?" + url.Values{"github_scope": {scope}}.Encode() + "#github-rule"
 }
 
+func canStopGitHubRule(binding github.TaskBinding, ref string, epoch int64) bool {
+	return binding.TaskRef == ref && binding.TaskEpoch == epoch && (binding.State == "bound" || binding.State == "stale")
+}
+
 // Read local, authorized facts for one PR. Opening a task has no external effect.
 func (s *Server) loadGitHubRule(ctx context.Context, p *page, selected string) error {
 	if p.Path == "" || p.Workbench == nil || !p.Workbench.Presentation.Policy.GitHubRules {
@@ -79,7 +83,7 @@ func (s *Server) loadGitHubRule(ctx context.Context, p *page, selected string) e
 		return nil
 	}
 	v.Version = b.Version
-	v.CanStop = b.TaskRef == d.TaskRef && b.State == "bound" && b.TaskEpoch == d.Epoch
+	v.CanStop = canStopGitHubRule(b, d.TaskRef, d.Epoch)
 	v.CanStart = v.Ready && !v.CanStop && (d.Status == "active" || d.Status == "completed")
 	v.IssueComments = (github.BindingRequest{Mode: "observe", EventKind: "issue_comment"}).ValidRule()
 	if v.CanStop {
@@ -87,7 +91,7 @@ func (s *Server) loadGitHubRule(ctx context.Context, p *page, selected string) e
 		if b.CheckConclusion == "failure" {
 			v.Event = "failed_check"
 		}
-		v.CanEnable = v.Ready && b.Mode == "observe" && b.EventKind != ""
+		v.CanEnable = v.Ready && b.State == "bound" && b.Mode == "observe" && b.EventKind != ""
 	}
 	if b.TaskRef != d.TaskRef {
 		return nil
@@ -165,11 +169,11 @@ func (s *Server) changeGitHubRule(w http.ResponseWriter, r *http.Request) error 
 			return task.ErrInvalid
 		}
 	case "enable", "stop":
-		if b.TaskRef != ref || b.TaskEpoch != epoch || b.State != "bound" {
+		if !canStopGitHubRule(b, ref, epoch) {
 			return agent.ErrConflict
 		}
 		if action == "enable" {
-			if b.Mode != "observe" || b.EventKind == "" {
+			if b.State != "bound" || b.Mode != "observe" || b.EventKind == "" {
 				return agent.ErrConflict
 			}
 			q.Mode, q.EventKind, q.CheckConclusion = "automatic", b.EventKind, b.CheckConclusion

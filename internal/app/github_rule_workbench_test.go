@@ -19,7 +19,7 @@ import (
 
 // Exercise the actual distributed workbench and GitHub owners together, through
 // the same task page and forms as the browser. Only the remote PR is controlled.
-func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment func()) {
+func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment func(), setUnavailable func(bool)) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := a.BindChannel(ctx, "web", web.Subject, web.Destination, true, 0); err != nil {
@@ -134,11 +134,23 @@ func verifyGitHubRuleWorkbench(t *testing.T, a *App, carrier string, nextComment
 	post(observing, "stop", "", 409)
 	auto.Set("epoch", "2")
 	post(auto, "stop", "", 409)
-	auto.Set("epoch", "1")
-	post(auto, "stop", "", 303)
+	setUnavailable(true)
+	if err := a.PollGitHubFor(ctx, "owner/repo#7"); err == nil {
+		t.Fatal("failing PR source reported success")
+	}
+	post(get("Stop rule"), "stop", "", 303)
+	setUnavailable(false)
+	nextComment()
+	if err := a.PollGitHubFor(ctx, "owner/repo#7"); err != nil {
+		t.Fatal("PR source did not recover", err)
+	}
 	get("Start observing")
 	binding, err = a.GitHubTaskBindingFor(ctx, "owner/repo#7")
 	if err != nil || binding.State != "stopped" {
 		t.Fatal(binding, err)
+	}
+	decisions, err := a.GitHubRuleDecisionsFor(ctx, "owner/repo#7", 0)
+	if err != nil || len(decisions) != 1 || decisions[0].Mode != "observe" {
+		t.Fatal("recovery reactivated the stopped rule", decisions, err)
 	}
 }

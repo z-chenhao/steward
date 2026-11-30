@@ -34,6 +34,7 @@ func (r *Runs) recoverGitHubFollowups(ctx context.Context) error {
  FROM github_task_binding b JOIN github_watch w USING(scope) JOIN task t USING(task_id) JOIN agent_config c ON c.agent_id=t.agent_id
  JOIN github_observation o ON o.scope=b.scope AND o.sequence>b.last_sequence AND o.intent_privacy_epoch=b.privacy_epoch
  WHERE b.scope IN (SELECT value FROM json_each(?)) AND b.enabled=1 AND w.enabled=1 AND w.state='healthy' AND w.failure_code='' AND w.intent_privacy_epoch=b.privacy_epoch AND b.privacy_epoch=`+githubEpoch+`
+ AND (o.kind!='check_run' OR json_extract(o.content_json,'$.head_sha')=w.head_sha)
  AND b.rule_mode='automatic' AND (o.binding_generation=b.generation OR (o.binding_generation IS NULL AND b.rule_event_kind=''))
  AND (b.rule_event_kind='' OR EXISTS(SELECT 1 FROM github_rule_decision d
  WHERE d.observation_sequence=o.sequence AND d.task_id=b.task_id AND d.mode='automatic' AND d.event_kind=b.rule_event_kind AND d.expected_check_conclusion=b.rule_check_conclusion AND d.matched=1))

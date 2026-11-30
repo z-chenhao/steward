@@ -716,7 +716,7 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 			return llm.GenerationResult{Text: "Worker result for original task"}, nil
 		}
 		if isGitHubFollowup(req) && !githubToolReturned(req) {
-			return calls(task.ManageName, `{"operation":"append","taskRef":"`+ref+`","instruction":"Address the linked review within the original Task."}`), nil
+			return calls(task.ManageName, `{"operation":"append","taskRef":"`+ref+`","instruction":"Inspect the failed check within the original Task."}`), nil
 		}
 		if isFollowup(req) || githubToolReturned(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "Scoped result delivered"}, nil
@@ -734,10 +734,75 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	if err = s.ConfigureGitHub(ctx, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	watchBatch(t, s, cfg, "")
-	bindTask(t, s, cfg, ref)
-	watchBatch(t, s, cfg, "review-original-topic")
-	mustDrain(t, a)
+	installRuntimePackage(t, s, r, "github-pr-followup", githubOwnerPolicy("1.0.2"), githubVersionPackage(t, "1.0.2"))
+	const oldHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const nextHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	type check struct {
+		id         int
+		conclusion string
+	}
+	type snapshot struct {
+		head        string
+		checks      []check
+		commentID   int
+		unavailable bool
+	}
+	var source atomic.Pointer[snapshot]
+	source.Store(&snapshot{head: oldHead})
+	watch := githubServicePeer(t, s, cfg, func(w http.ResponseWriter, req *http.Request) {
+		current := source.Load()
+		switch req.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"id":1,"login":"owner"}`)
+		case "/repos/owner/repo/pulls/7":
+			fmt.Fprintf(w, `{"number":7,"head":{"sha":%q},"base":{"repo":{"id":99,"full_name":"owner/repo"}}}`, current.head)
+		case "/repos/owner/repo/pulls/7/comments":
+			if current.commentID == 0 {
+				fmt.Fprint(w, `[]`)
+			} else {
+				fmt.Fprintf(w, `[{"id":%d,"body":"unrelated comment","updated_at":"2026-11-01T10:00:00Z","html_url":"https://github.com/owner/repo/pull/7#discussion_r%d","user":{"id":2,"login":"reviewer"}}]`, current.commentID, current.commentID)
+			}
+		case "/repos/owner/repo/pulls/7/reviews":
+			fmt.Fprint(w, `[]`)
+		case "/repos/owner/repo/commits/" + current.head + "/check-runs":
+			if current.unavailable {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			rows := make([]string, 0, len(current.checks))
+			for _, run := range current.checks {
+				rows = append(rows, fmt.Sprintf(`{"id":%d,"name":"CI","status":"completed","conclusion":%q,"head_sha":%q,"html_url":"https://github.com/owner/repo/runs/%d","completed_at":"2026-11-01T10:00:00Z"}`, run.id, run.conclusion, current.head, run.id))
+			}
+			fmt.Fprintf(w, `{"check_runs":[%s]}`, strings.Join(rows, ","))
+		default:
+			t.Errorf("unexpected scoped GET %s", req.URL.RequestURI())
+			http.NotFound(w, req)
+		}
+	})
+	poll := func(current snapshot) {
+		t.Helper()
+		source.Store(&current)
+		err := watch.Poll(ctx)
+		if current.unavailable {
+			var failure *github.Failure
+			if !errors.As(err, &failure) || failure.Code != "UNAVAILABLE" {
+				t.Fatal("expected safe interruption", err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRule := func(mode string) {
+		t.Helper()
+		b, err := s.GitHubTaskBinding(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := github.BindingRequest{TaskRef: ref, TaskEpoch: 1, Version: b.Version, Mode: mode, EventKind: "check_run", CheckConclusion: "failure"}
+		if err = s.BindGitHubTask(ctx, cfg, q, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var sends atomic.Int64
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != "POST" || req.URL.Path != "/open-apis/im/v1/messages/om_original_topic/reply" || req.Header.Get("Authorization") != "Bearer synthetic-feishu-token" {
@@ -754,19 +819,77 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	}
 	adapter := feishu.Adapter{Client: feishu.Client{Config: feishu.Config{TenantKey: "tenant", AppID: "app", AccessTokenRef: "secret:feishu-access", APIBase: peer.URL}, Secrets: secrets}, Store: s}
 	service := delivery.Service{Store: s.Deliveries(), History: r.history, Adapter: adapter, Channel: "feishu", Destination: binding.Destination, Policy: delivery.DefaultPolicy()}
-	if err = service.Drain(ctx); err != nil {
-		t.Fatal(err)
+	drain := func() {
+		t.Helper()
+		mustDrain(t, a)
+		if err := service.Drain(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
+	drain()
+	if sends.Load() != 2 {
+		t.Fatal("original Task did not use the source topic", sends.Load())
+	}
+	initialModels := len(p.requests)
+	quiet := func(after string) {
+		t.Helper()
+		drain()
+		if sends.Load() != 2 || len(p.requests) != initialModels || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 0 {
+			t.Fatalf("%s caused model work, task continuation, or notifications. Models %d, sends %d", after, len(p.requests)-initialModels, sends.Load()-2)
+		}
+	}
+	poll(snapshot{head: oldHead, checks: []check{{1, "failure"}}})
+	quiet("off mode")
+	setRule("observe")
+	observed := snapshot{head: oldHead, checks: []check{{1, "failure"}, {2, "failure"}, {3, "success"}}, commentID: 4}
+	poll(observed)
+	poll(observed)
+	quiet("observation and duplicate")
+	reasons := func(mode string) map[string]int {
+		t.Helper()
+		rows, err := s.GitHubRuleDecisions(ctx, cfg, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := map[string]int{}
+		for _, d := range rows {
+			if d.Mode == mode {
+				counts[d.Reason]++
+			}
+		}
+		return counts
+	}
+	observations := reasons("observe")
+	if len(observations) != 3 || observations["check_conclusion_matched"] != 1 ||
+		observations["check_conclusion_mismatch"] != 1 || observations["event_kind_mismatch"] != 1 {
+		t.Fatal("wrong observation decision history", observations)
+	}
+	setRule("automatic")
+	poll(observed)
+	poll(snapshot{head: oldHead, checks: []check{{5, "success"}}, commentID: 6})
+	quiet("prior generation, successful check, and unrelated comment")
+	poll(snapshot{head: oldHead, checks: []check{{7, "failure"}}})
+	poll(snapshot{head: nextHead, unavailable: true})
+	quiet("interrupted watch")
+	poll(snapshot{head: nextHead, checks: []check{{8, "success"}}})
+	quiet("stale check after recovery on the new head")
+	if decisions := reasons("automatic"); decisions["check_conclusion_matched"] != 1 || decisions["check_conclusion_mismatch"] != 2 || decisions["event_kind_mismatch"] != 1 {
+		t.Fatal("recovery rewrote prior rule decisions", decisions)
+	}
+	current := snapshot{head: nextHead, checks: []check{{9, "failure"}}}
+	poll(current)
+	drain()
 	if sends.Load() != 4 || scalar(t, s, `SELECT count(*) FROM delivery_request WHERE channel='feishu' AND status='sent'`) != 4 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 {
 		t.Fatal("GitHub Main/Worker lost the original topic", sends.Load(), deliveryRows(t, s))
 	}
-	watchBatch(t, s, cfg, "review-original-topic")
-	mustDrain(t, a)
-	if err = service.Drain(ctx); err != nil {
-		t.Fatal(err)
+	if got := scalar(t, s, `SELECT count(*) FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence WHERE f.state='continued' AND o.source_id=9`); got != 1 {
+		t.Fatal("current failed check did not continue the original Task")
 	}
-	if sends.Load() != 4 {
-		t.Fatal("duplicate GitHub observation re-notified original topic")
+	acceptedModels := len(p.requests)
+	poll(current)
+	drain()
+	if sends.Load() != 4 || len(p.requests) != acceptedModels {
+		t.Fatal("duplicate GitHub observation repeated model work or notified the original topic again")
 	}
 }
 

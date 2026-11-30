@@ -19,6 +19,7 @@ func checkBatch(key, state string) github.Batch {
 	batch.Events[0].Key = key
 	batch.Events[0].Kind = "check_run"
 	batch.Events[0].State = state
+	batch.Events[0].HeadSHA = batch.HeadSHA
 	return batch
 }
 
