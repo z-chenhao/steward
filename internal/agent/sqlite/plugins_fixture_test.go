@@ -1,7 +1,9 @@
 package sqlite
 
 // Newer fixture layers must be removed by every older reconstructed schema.
-const removeCodingDraftFixtureSchema = `DROP TABLE IF EXISTS coding_draft_publication; `
+const removeExperienceVerificationTaskFixtureSchema = `DROP TABLE experience_verification_task; `
+
+const removeCodingDraftFixtureSchema = removeExperienceVerificationTaskFixtureSchema + `DROP TABLE IF EXISTS coding_draft_publication; `
 
 const removeTaskMailFixtureSchema = removeCodingDraftFixtureSchema + `DROP TABLE IF EXISTS task_mail_receipt; DROP TABLE IF EXISTS task_mailbox; `
 
