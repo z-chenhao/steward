@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
@@ -16,6 +17,20 @@ import (
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
+
+func TestPluginTrialDoesNotOpenConfiguredDataRoot(t *testing.T) {
+	root := t.TempDir()
+	dataRoot := filepath.Join(root, "private-data")
+	t.Setenv("STEWARD_DATA_ROOT", dataRoot)
+	var out, diagnostics bytes.Buffer
+	err := run(context.Background(), []string{"-config", filepath.Join(root, "missing-config.yaml"), "plugin", "trial"}, strings.NewReader("{}"), &out, &diagnostics)
+	if !errors.Is(err, rsi.ErrInvalid) {
+		t.Fatalf("trial did not reject its input directly: %v", err)
+	}
+	if _, err := os.Stat(dataRoot); !os.IsNotExist(err) {
+		t.Fatalf("trial opened the configured data root: %v", err)
+	}
+}
 
 func TestPluginSealDoesNotInitializeUserState(t *testing.T) {
 	root := t.TempDir()

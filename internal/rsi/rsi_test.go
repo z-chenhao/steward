@@ -96,6 +96,23 @@ func runFixture() {
 	verificationCalls := 0
 	for _, s := range manifest.Provides {
 		h.Services[s.Contract] = func(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
+			if c.Contract == "steward.trial-draft/1" {
+				return rsiplugin.JSONResult(ctx, map[string]any{"config": map[string]string{"tag": "-candidate"}})
+			}
+			if c.Contract == "steward.trial-proposal/1" {
+				var in rsiplugin.Proposal
+				if err := rsiplugin.Decode(c.Input, &in); err != nil {
+					return rsiplugin.Result{}, err
+				}
+				if in.Target == "" {
+					return rsiplugin.JSONResult(ctx, map[string]bool{"ready": true})
+				}
+				receipt, err := rsiplugin.Propose(ctx, in)
+				if err != nil {
+					return rsiplugin.Result{}, err
+				}
+				return rsiplugin.JSONResult(ctx, receipt)
+			}
 			var in struct {
 				Text    string `json:"text"`
 				Path    string `json:"path"`

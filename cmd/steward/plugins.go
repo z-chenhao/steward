@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -10,8 +11,22 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/app"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/internal/rsi/trial"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
+
+func runPluginTrial(ctx context.Context, in io.Reader, out io.Writer) error {
+	var plan trial.Plan
+	data, err := io.ReadAll(io.LimitReader(in, rsiplugin.MaxControlBytes+1))
+	if err != nil {
+		return err
+	}
+	if err := rsiplugin.DecodeControl(data, &plan); err != nil {
+		return err
+	}
+	report, err := trial.Run(ctx, plan)
+	return errors.Join(err, json.NewEncoder(out).Encode(report))
+}
 
 func pluginInput(in io.Reader, v any) error {
 	b, err := io.ReadAll(io.LimitReader(in, rsiplugin.MaxFrameBytes+1))

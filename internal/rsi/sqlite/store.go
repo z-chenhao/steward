@@ -272,7 +272,7 @@ func (s *Store) Activate(ctx context.Context, a rsi.Activation) (rsi.Receipt, er
 		if stopped {
 			return rsi.ErrRevoked
 		}
-		if current != a.Expected {
+		if current != a.Expected || a.ExpectedEpoch != nil && epoch != *a.ExpectedEpoch {
 			return rsi.ErrConflict
 		}
 		var target string

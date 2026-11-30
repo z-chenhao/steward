@@ -41,6 +41,9 @@ type Runner struct {
 }
 
 func (r Runner) Invoke(ctx context.Context, b rsiplugin.Binding, method string, input, output any) (resultErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p, err := r.Catalog.Load(b.PackageDigest)
 	if err != nil {
 		return err

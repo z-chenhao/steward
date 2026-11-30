@@ -49,10 +49,11 @@ type Evidence struct {
 	Environment  Environment `json:"environment"`
 }
 type Activation struct {
-	OperationID string `json:"operation_id"`
-	Expected    string `json:"expected_graph_revision"`
-	Target      string `json:"target_graph_revision"`
-	DecisionID  string `json:"decision_ref"`
+	OperationID   string `json:"operation_id"`
+	Expected      string `json:"expected_graph_revision"`
+	Target        string `json:"target_graph_revision"`
+	DecisionID    string `json:"decision_ref"`
+	ExpectedEpoch *int64 `json:"expected_epoch,omitempty"`
 }
 type Receipt struct {
 	OperationID string `json:"operation_id"`
@@ -110,6 +111,8 @@ type Host struct {
 	Store   Store
 	Compute *Compute
 	Parser  *parserresource.Process
+	// ProposalFence is an additional Host restriction for a scoped SDK invocation.
+	ProposalFence func(context.Context, rsiplugin.Proposal) error
 }
 
 func (h Host) Activate(ctx context.Context, a Activation) (Receipt, error) {
@@ -286,6 +289,9 @@ func (h Host) Verify(ctx context.Context, id string) (string, error) {
 		if result.passed {
 			covered[result.coverage] = true
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	for _, b := range g.Graph.Bindings {
 		pkg := packages[b.InstanceID]
@@ -586,6 +592,11 @@ func (h Host) runner(b rsiplugin.Binding, execution rsiplugin.Execution, parent 
 		}
 		if !hasRequest(pkg.Manifest, "evolution.propose") {
 			return rsiplugin.ProposalReceipt{}, ErrRevoked
+		}
+		if h.ProposalFence != nil {
+			if err := h.ProposalFence(ctx, p); err != nil {
+				return rsiplugin.ProposalReceipt{}, err
+			}
 		}
 		digest, err := rsiplugin.Digest("steward.rsi.proposal/1", struct {
 			Execution rsiplugin.Execution
