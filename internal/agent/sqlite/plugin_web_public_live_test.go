@@ -65,7 +65,7 @@ func checkLiveManagedPage(t *testing.T, sourceURL, title, marker string, capture
 		t.Fatal(results, err)
 	}
 	if results[0].Error != nil {
-		if capture == nil && title != "" && len(results[0].ArtifactRefs) == 0 && results[0].Error.Code == "PROVIDER_UNAVAILABLE" {
+		if capture == nil && title != "" && len(results[0].ArtifactRefs) == 0 && results[0].Error.Code == "WEB_ADDRESS_BLOCKED" && !results[0].Error.Retryable {
 			ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", "go.dev")
 			for _, ip := range ips {
 				if netip.MustParsePrefix("198.18.0.0/15").Contains(ip.Unmap()) {

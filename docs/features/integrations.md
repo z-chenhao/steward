@@ -155,7 +155,7 @@ Web Access 与 Web Extract 的托管迁移及适用产品门禁已完成验收�
 
 **目标与边界**：首版支持搜索及指定公开 URL 正文提取，保留来源 URL、读取时间、可用的发布时间、截断与提取失败。区分原文、转载和搜索摘要；不自动登录受限站点，不将私有资料拼入公共查询。认证与用量走 SecretStore 及现有额度机制。[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) 与 [Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract) 是不同操作，搜索命中不表示正文已读。
 
-**正文范围**。工具标记正文预览和完整的供应商提取产物。基本提取可能省略原页面内容。正文视为不可信证据。限流与过大响应触发资源上限，发出请求后失去回执时记录未知且不重发。真实 Tavily 账户的协议、额度和原站覆盖仍需 Live 验收。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+**正文范围**。工具标记正文预览和完整的供应商提取产物。基本提取可能省略原页面内容。正文视为不可信证据。限流与过大响应触发资源上限，发出请求后失去回执时记录未知且不重发。真实账户已在 Web 分别验证 Search 的来源和 Extract 的原始回执。Extract 的额度字段保留服务实际报告值，原站覆盖需逐站确认。[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
 
 <a id="f-067"></a>
 

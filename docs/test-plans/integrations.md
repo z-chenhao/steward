@@ -24,7 +24,7 @@
 
 | 独立需求 | 正常场景与可观察交付 | 关键失败／边界 | 计划层级与当前缺口 |
 | --- | --- | --- | --- |
-| [F-046 Tavily](../features/integrations.md#f-046) | 审批原 URL，读取独立 Extract 回执并续读包含原页文字的 Artifact | 429、混合成功与失败、无正文、来源替换、过大响应、私网地址、断连和不重发 | 真实托管分发、审批与 HTTP 受控传输。真实账户和中文覆盖需 Live |
+| [F-046 Tavily](../features/integrations.md#f-046) | 审批原 URL，读取独立 Extract 回执并续读包含原页文字的 Artifact | 429、混合成功与失败、无正文、来源替换、过大响应、私网地址、断连和不重发 | 真实账户从 Web 分别验证 Search、独立 Extract 审批、正文和可用的额度回执 |
 | [F-067 Exa MCP](../features/integrations.md#f-067) | 免密钥查询得到实际来源，明确区分搜索结果与后续正文读取 | 429、工具或 schema 变化、缺正文、无效响应、严格过滤与取消 | 协议 peer、固定来源 opt-in 和托管工具中英文公开来源。长期限流和跨主题质量待评测 |
 | [F-068 SearXNG](../features/integrations.md#f-068) | 查询选定实例，展示来源及已知上游失败／部分结果 | JSON 未启用、缺结果字段、403／429、跨 origin 丢认证、域名筛选／时间保证变化 | HTTP peer＋产品系统；实际实例与上游质量需 Live，未部署，全部待补 |
 | [F-069 Web Access Plugin](../features/integrations.md#f-069) | 按冻结的已验证账户能力搜索，读公开网页并续读 Artifact；原生及允许后备的真实来源可追溯 | 主模型／账户不切换，零命中不换源，取消／撤权终止；预算、过滤、来源／live 模式不能静默退化 | 已有模型／HTTP peer、SQLite 工具与 Artifact 集成；Steward 自有账户和内容质量仍需 Live |
@@ -50,7 +50,7 @@ F-069 保持部分完成：已接通的核心链路不证明未接入供应商�
 
 ### F-046 独立 Tavily Extract
 
-`go test -race ./internal/agent/sqlite -run '^TestWebAccessTavilyExtract' -count=1` 经实际 Web Access 二进制、冻结 Run、Tool Executor 与审批消费受控 Tavily 协议。公开材料使用 Go 文档的标题，附加合成中文后缀验证 UTF-8 预览与完整提取产物。回执逐项核对原 URL、正文哈希、日期估计、额度、失败位置、原始提取字节和可续读 Artifact。验证回滚后原待批 Run 仍使用原图，新的 Run 隐藏旧包不提供的工具。真实账户、真实费用与各站点提取覆盖分别验收。[Go Documentation](https://go.dev/doc/) [Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
+`go test -race ./internal/agent/sqlite -run '^TestWebAccessTavilyExtract' -count=1` 经实际 Web Access 二进制、冻结 Run、Tool Executor 与审批消费受控 Tavily 协议。公开材料使用 Go 文档的标题，附加合成中文后缀验证 UTF-8 预览与完整提取产物。回执逐项核对原 URL、正文哈希、日期估计、额度、失败位置、原始提取字节和可续读 Artifact。验证回滚后原待批 Run 仍使用原图，新的 Run 隐藏旧包不提供的工具。真实账户可在 Web 使用一条公开 URL 验证实际额度回执，并核对 Artifact 内正文的长度与摘要。各站点提取覆盖单独验收。[Go Documentation](https://go.dev/doc/) [Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
 
 ### F-067 匿名 Exa 公开来源
 
@@ -70,7 +70,7 @@ STEWARD_WEB_ACCESS_LIVE=1 STEWARD_WEB_ACCESS_PAGE_CAPTURE="$PWD/evidence/web-pub
 orca tab create --url https://go.dev/doc/ --json
 ```
 
-检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，直连用例验证拒绝后跳过。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
+检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，先验证工具返回不可重试的 `WEB_ADDRESS_BLOCKED` 且未生成 Artifact，再跳过该主机的正文校验。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
 
 ### 共同验收与完成标准
 
