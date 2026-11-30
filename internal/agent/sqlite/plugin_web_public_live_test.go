@@ -20,10 +20,14 @@ func TestLiveWebAccessManagedPublicPage(t *testing.T) {
 		t.Skip("explicit live-network opt-in")
 	}
 	t.Run("public TLS literal", func(t *testing.T) {
-		checkLiveManagedPage(t, "https://1.1.1.1/cdn-cgi/trace", "", "tls=", nil)
+		checkLiveManagedPage(t, webaccess.Config{}, "https://1.1.1.1/cdn-cgi/trace", "", "tls=", nil)
 	})
 	t.Run("public HTML direct", func(t *testing.T) {
-		checkLiveManagedPage(t, "https://go.dev/doc/", "Documentation", "Getting started", nil)
+		checkLiveManagedPage(t, webaccess.Config{}, "https://go.dev/doc/", "Documentation", "Getting started", nil)
+	})
+	t.Run("public HTML with explicit HTTPS DNS", func(t *testing.T) {
+		cfg := webaccess.Config{PublicDNS: webcontent.CloudflarePublicDNS}
+		checkLiveManagedPage(t, cfg, "https://go.dev/doc/", "Documentation", "Getting started", nil)
 	})
 	t.Run("public HTML capture", func(t *testing.T) {
 		path := os.Getenv("STEWARD_WEB_ACCESS_PAGE_CAPTURE")
@@ -35,15 +39,14 @@ func TestLiveWebAccessManagedPublicPage(t *testing.T) {
 			t.Fatal("invalid capture", err)
 		}
 		t.Logf("HTML capture SHA256=%s", webaccess.Hash(string(raw)))
-		checkLiveManagedPage(t, "https://go.dev/doc/", "Documentation", "Getting started", raw)
+		checkLiveManagedPage(t, webaccess.Config{}, "https://go.dev/doc/", "Documentation", "Getting started", raw)
 	})
 }
 
-func checkLiveManagedPage(t *testing.T, sourceURL, title, marker string, capture []byte) {
+func checkLiveManagedPage(t *testing.T, cfg webaccess.Config, sourceURL, title, marker string, capture []byte) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
-	cfg := webaccess.Config{}
 	calls := []llm.ToolCall{{ID: "managed-public-page", Name: webaccess.FetchName, Arguments: `{"url":"` + sourceURL + `"}`}}
 	s, r, claim, executor, exchange := admitPolicyRun(t, webaccess.Definitions(cfg), calls, false, func(s *Store, r *Runs) {
 		r.ConfigureWebAccess(cfg, nil)
@@ -65,11 +68,11 @@ func checkLiveManagedPage(t *testing.T, sourceURL, title, marker string, capture
 		t.Fatal(results, err)
 	}
 	if results[0].Error != nil {
-		if capture == nil && title != "" && len(results[0].ArtifactRefs) == 0 && results[0].Error.Code == "WEB_ADDRESS_BLOCKED" && !results[0].Error.Retryable {
+		if cfg.PublicDNS == "" && capture == nil && title != "" && len(results[0].ArtifactRefs) == 0 && results[0].Error.Code == "WEB_ADDRESS_BLOCKED" && !results[0].Error.Retryable {
 			ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", "go.dev")
 			for _, ip := range ips {
 				if netip.MustParsePrefix("198.18.0.0/15").Contains(ip.Unmap()) {
-					if _, err := webcontent.Fetch(ctx, sourceURL); err == nil || err.Error() != "WEB_ADDRESS_BLOCKED" {
+					if _, err := (webcontent.Config{}).Fetch(ctx, sourceURL); err == nil || err.Error() != "WEB_ADDRESS_BLOCKED" {
 						t.Fatal("reserved DNS did not trigger the public fetch guard", err)
 					}
 					t.Skip("direct hostname fetch refused: DNS resolved to 198.18.0.0/15")

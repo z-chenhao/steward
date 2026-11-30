@@ -208,6 +208,8 @@ web_access:
 
 **提取与持久化**：网络访问在 Go Host 校验并固定公开 DNS，重定向重新检查，拒绝内网／保留地址、非标准端口及任意本机路径；不带浏览器登录或账户认证。提取进程只收到本次有界文档，使用独立 HOME／TMPDIR、不继承密钥且禁用解析器网络请求。HTML 通过通用 Readability／Defuddle／Turndown 解析，PDF 通过 unpdf 本地提取；未配置解析程序时 HTML 可用基本正文提取，PDF 明确不可用。标准安装自动装配 `web-extract.mjs`；显式安装可指定绝对路径 `extract_command`／`extract_script`。下载至多 8 MiB，PDF 至多 200 页，文本至多 5 MiB，证据集至多 24 MiB；超限明确失败。图片限 32M 像素并转为最大 2000×2000 JPEG；至多八个媒体附件，与状态和工具终态原子提交。
 
+公开网页直读默认使用系统 DNS。系统为公开域名返回保留地址时，所有者可在 `web_access` 中显式设置 `public_dns: cloudflare_https`。该选项将网页主机名的 A／AAAA 查询发送到 Cloudflare 1.1.1.1 的 HTTPS DNS，只适用于公开正文读取。Host 仍在每次连接前检查全部候选地址、固定拨号地址，并以原域名验证 HTTPS 证书。重定向重新执行相同检查。解析错误不会切回系统 DNS；配置变化受原 Run 的网络范围约束。[Cloudflare DNS wireformat](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-wireformat/)
+
 全文、来源、时间与证据片段保存在当前作用域 Artifact，`responseId` 就是该 Artifact 引用，不依赖进程缓存。问答不会覆盖原文；摘要 `summary-review` 返回 `reviewRequired` 的未批准草稿。查找只读已保存证据；已完成工具结果重放不重新访问网络，未知的搜索／提取不自动重复计费。所有内容均为不可信证据，不能授予权限；可见性、Forget、发布和取消继续由既有机制负责。
 
 **明确缺口**：独立 OpenAI API Key／私有订阅端点、其他搜索供应商、登录网页／浏览器升级、GitHub clone、YouTube／本机视频和交互摘要编辑器仍待实现。GitHub 服务闭环仍归 F-047。普通公开网页可尝试本地提取，完整仓库需单独读取。免费服务限流、中文质量、SearXNG 真实实例和 Tavily 真实账户分别验收，F-069 仍登记为部分完成。本机 fake-IP 将公网 DNS 改为保留地址时会安全拒绝。

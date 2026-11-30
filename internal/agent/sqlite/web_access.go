@@ -21,7 +21,7 @@ func (r *Runs) ConfigureWebAccess(c webaccess.Config, p llm.LLMProvider, secrets
 	if len(secrets) > 0 {
 		r.webSecrets = secrets[0]
 	}
-	r.webFetch = webcontent.Fetch
+	r.webFetch = c.Extraction().Fetch
 	r.webContentFetch = webcontent.FetchContent
 	r.webProvider = nil
 	if p != nil {

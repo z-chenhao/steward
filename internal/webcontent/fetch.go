@@ -54,9 +54,13 @@ func ValidURL(raw string) error {
 	}
 	return nil
 }
-func publicClient() *http.Client {
+func (c Config) publicClient() *http.Client {
+	lookup := net.DefaultResolver.LookupNetIP
+	if c.PublicDNS == CloudflarePublicDNS {
+		lookup = cloudflareDNS().lookup
+	}
 	tr := &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second, MaxResponseHeaderBytes: 32 << 10, DisableKeepAlives: true}
-	tr.DialContext = publicDialContext(net.DefaultResolver.LookupNetIP, (&net.Dialer{Timeout: 5 * time.Second}).DialContext)
+	tr.DialContext = publicDialContext(lookup, (&net.Dialer{Timeout: 5 * time.Second}).DialContext)
 	return &http.Client{Transport: tr, Timeout: 25 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("WEB_REDIRECT_LIMIT")
@@ -108,7 +112,9 @@ type Page struct {
 	Untrusted   bool   `json:"untrusted"`
 }
 
-func Fetch(ctx context.Context, raw string) (Page, error) { return fetch(ctx, raw, publicClient()) }
+func (c Config) Fetch(ctx context.Context, raw string) (Page, error) {
+	return fetch(ctx, raw, c.publicClient())
+}
 func fetch(ctx context.Context, raw string, client *http.Client) (Page, error) {
 	p := Page{URL: raw, Freshness: "fetched_now; origin may serve cached content", Untrusted: true}
 	if err := ValidURL(raw); err != nil {

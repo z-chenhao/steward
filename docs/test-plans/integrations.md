@@ -70,6 +70,8 @@ STEWARD_WEB_ACCESS_LIVE=1 STEWARD_WEB_ACCESS_PAGE_CAPTURE="$PWD/evidence/web-pub
 orca tab create --url https://go.dev/doc/ --json
 ```
 
+`public HTML with explicit HTTPS DNS` 用所有者配置的 `cloudflare_https` 直接读取同一个 Go 文档 URL，核对 HTTPS 原站、正文与托管 Artifact。`TestPublicDNSPinsNamedOriginAfterCheckingBothAddressFamilies` 检查查询类型、别名解析、原始选路、重定向拒绝，以及混合公开和保留地址时不拨号。两个解析模式各自记录结果。
+
 检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，先验证工具返回不可重试的 `WEB_ADDRESS_BLOCKED` 且未生成 Artifact，再跳过该主机的正文校验。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
 
 ### 共同验收与完成标准
