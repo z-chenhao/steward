@@ -2,12 +2,15 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/z-chenhao/assistant/internal/artifact"
+	"github.com/z-chenhao/assistant/internal/evidence"
 	"github.com/z-chenhao/assistant/internal/observer/github"
 )
 
@@ -78,7 +81,22 @@ func TestGitHubConversationCommentRequiresExactRuleAndContinuesOnlyBoundTask(t *
 	if err != nil || len(decisions) != 1 || !decisions[0].Matched || decisions[0].TaskRef != ref || decisions[0].Kind != "issue_comment" || scalar(t, s, `SELECT count(*) FROM github_task_followup`) != 0 {
 		t.Fatal("observation or exact owner exclusion", decisions, err)
 	}
+	observedRef := fmt.Sprintf("github:%d", decisions[0].Sequence)
+	read := func(ref string) (evidence.Page, error) {
+		return r.ReadGitHubLinkedEvidence(ctx, evidence.Request{Ref: ref}, &cfg)
+	}
+	page, err := read(ref)
+	if err != nil || !hasEvidenceLink(page, observedRef) {
+		t.Fatal("owner Task did not link the exact observed comment", page, err)
+	}
+	page, err = read(observedRef)
+	if err != nil || page.Text != "follow up 0" || page.SourceURL != "https://github.com/owner/repo/pull/7#issuecomment-13" || !hasEvidenceLink(page, ref) {
+		t.Fatal("owner could not read the accepted source version and return to its Task", page, err)
+	}
 	bind("automatic")
+	if page, err = read(observedRef); !errors.Is(err, artifact.ErrNotFound) || page.Ref != "" {
+		t.Fatal("observe-mode source retained authority after rule replacement", page, err)
+	}
 	revision.Add(1)
 	invalid.Store(true)
 	if err = peer.Poll(ctx); err == nil {

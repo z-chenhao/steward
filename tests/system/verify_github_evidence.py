@@ -95,6 +95,7 @@ def run(binary):
             while True:
                 page = read(linked, offset=offset)
                 require(page["kind"] == "github_observation" and page["author"] == "fixture-reviewer"
+                        and page.get("source_url") == "https://github.com/owner/repo/pull/7#discussion_r1"
                         and page["offset"] == offset and page["bytes"] <= 4096
                         and page["links"] == [dict(ref=task, relation="associated_task")],
                         "observation page lost its Task, type, or byte boundary")

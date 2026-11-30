@@ -115,9 +115,9 @@ Main 的 current 只选择 checkpoint.input_sequence 之前的已消费用户输
 
 ### GitHub 接续证据
 
-本机所有者可从现有 Task 追溯实际交给 Main 的确切 GitHub 观察版本，并从观察回到原 Task。确切 PR 来自控制启动时已验证的配置。只读查询复用 `github_task_followup`，校验观察、绑定与 Task 的持久 scope、generation、隐私 epoch 和时间边界。当前代中已接纳的较早 Task epoch 可保留，未接纳项需对应当前 Task epoch。观察模式决策、未关联的普通轮询观察、已忽略和旧代记录均不建立链接。当前绑定失效或凭据/仓库身份被明确拒绝时隐藏关联，网络中断仍可读取已保存的证据。
+本机所有者可从现有 Task 追溯实际交给 Main 的确切 GitHub 观察版本，并从观察回到原 Task。确切 PR 来自控制启动时已验证的配置。只读查询复用 `github_task_followup`，校验观察、绑定与 Task 的持久 scope、generation、隐私 epoch 和时间边界。当前代中已接纳的较早 Task epoch 可保留，未接纳项需对应当前 Task epoch。本机所有者还可读取观察模式命中的确切版本。该路径复用不可变 `github_rule_decision` 并重新校验 Task、当前规则代次、来源插件授权与隐私。未命中、未关联的普通轮询、已忽略及旧代记录不可读。当前绑定失效或凭据/仓库身份被明确拒绝时隐藏关联，网络中断仍可读取已保存的证据。
 
-CLI 和 v2 Main 使用内部实验性 `github:SEQUENCE` 精确引用和现有正文及链接预算。Main 额外以已接纳的接续 Run 永久记录限定 Task、PR scope 和绑定代次。普通 Main 读取 Task 时保留该 Task 的普通链接。正反向访问共用同一查询条件，返回前在短 state 只读快照中复核 Run claim、配置与关联。曾考虑允许同会话 Main 按 Task 可见性进入所有 PR。用已接纳 Run 的接续记录定界可以隔离同一会话内无关 Task。该读取组合已有持久事实，经 `evidence-reader` 选择分页，第三方正文和状态仅作证据。
+CLI 和 v2 Main 使用内部实验性 `github:SEQUENCE` 精确引用和现有正文及链接预算。Main 额外以已接纳的接续 Run 永久记录限定 Task、PR scope 和绑定代次。普通 Main 读取 Task 时保留该 Task 的普通链接。正反向访问共用同一查询条件，返回前在短 state 只读快照中复核 Run claim、配置与关联。曾考虑允许同会话 Main 按 Task 可见性进入所有 PR。用已接纳 Run 的接续记录定界可以隔离同一会话内无关 Task。该读取组合已有持久事实，经 `evidence-reader` 选择分页，第三方正文和状态仅作证据。本机响应可附已校验的 `source_url`。GitHub 页面可继续变化，分页正文仍读取原观察版本。
 
 其他外部来源和真实模型导航质量仍待验证。私有摘要原文仍由现有 Artifact grant 管理。
 

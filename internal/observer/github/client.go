@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -74,6 +75,22 @@ func sourceURL(raw string, cfg Config) bool {
 func checkURL(raw, repository string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil && strings.HasPrefix(strings.ToLower(u.Path), "/"+strings.ToLower(repository)+"/")
+}
+
+// SourceURL exposes the address of an observed object inside the authorized PR scope.
+func (o Observation) SourceURL(cfg Config) string {
+	switch o.Kind {
+	case "review", "review_comment", "issue_comment":
+		if sourceURL(o.URL, cfg) {
+			return o.URL
+		}
+	case "check_run":
+		u, err := url.Parse(o.URL)
+		if err == nil && u.RawQuery == "" && u.Path == path.Clean(u.Path) && checkURL(o.URL, cfg.Repository) {
+			return o.URL
+		}
+	}
+	return ""
 }
 
 // identityBodyV1 is the original canonical source identity projection. Changing

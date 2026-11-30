@@ -149,6 +149,7 @@ type Page struct {
 	ReaderRevision            string    `json:"reader_revision,omitempty"`
 	PageRevision              string    `json:"page_revision,omitempty"`
 	Title                     string    `json:"title,omitempty"`
+	SourceURL                 string    `json:"source_url,omitempty"`
 	Author                    string    `json:"author,omitempty"`
 	OccurredAt                time.Time `json:"occurred_at"`
 	Text                      string    `json:"text,omitempty"`

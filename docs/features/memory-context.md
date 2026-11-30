@@ -62,9 +62,9 @@
 
 **需求**：每轮或按需检索可访问的 Memory 和原始 Conversation；从当前消息或任务沿明确引用查找关联工作、产物与原始证据，摘要不足时按需续读。
 
-**当前实现**：默认本地文本相关性检索，自定义 embedding 下融合全文与向量。自动召回按真实输入查询，在候选截取前排除工作集已有原文及其派生记忆，跨来源去重；已经压缩出工作集的旧消息可重新召回，尚未消费的输入继续排除。结果按逻辑输入冻结，正文带原始时间。Main 的 `builtin__evidence_read` 和本机 `evidence read` 支持确切 Conversation、Task 和 Artifact 引用及有界续读。本机所有者可精读当前 Memory，逐版打开可见的替代关系及原始 Conversation 或 Task。GitHub 接续触发的新版 Main 可从该 Task 打开已接纳的确切 PR 观察，并回到原 Task。精确读取无需 embedding。结构化摘要的原文仍通过已有私有 Artifact 授权读取。模型侧 `source_ref` 为普通 ID，类型由 `source_type` 明示；内部来源键保留用于授权、去重与审计。
+**当前实现**：默认本地文本相关性检索，自定义 embedding 下融合全文与向量。自动召回按真实输入查询，在候选截取前排除工作集已有原文及其派生记忆，跨来源去重；已经压缩出工作集的旧消息可重新召回，尚未消费的输入继续排除。结果按逻辑输入冻结，正文带原始时间。Main 的 `builtin__evidence_read` 和本机 `evidence read` 支持确切 Conversation、Task 和 Artifact 引用及有界续读。本机所有者可精读当前 Memory，逐版打开可见的替代关系及原始 Conversation 或 Task。本机所有者可从 Task 打开已接纳的 GitHub 接续证据，也可打开当前观察规则命中的确切 PR 记录，读取保存版本并用 `source_url` 跳转 GitHub。接续 Main 可打开本次接续关联的 PR 证据。精确读取无需 embedding。结构化摘要的原文仍通过已有私有 Artifact 授权读取。模型侧 `source_ref` 为普通 ID，类型由 `source_type` 明示；内部来源键保留用于授权、去重与审计。
 
-**边界与剩余工作**：导航基于已保存的任务请求、交付、附件、Memory 来源和当前 GitHub 接续记录。每跳校验作用域、Forget 和对象可见性。Worker/Child 保持显式子任务边界。Main 和 Worker 通过 memory_manage read 读取密封文档。替代后的 Memory 保留可见来源和修订关系。更广外部来源仍待接通。本地文本召回无需 embedding，跨语言近义检索需自定义 embedding。大规模 ANN 性能和真实模型导航质量另行验证。
+**边界与剩余工作**：导航基于已保存的任务请求、交付、附件、Memory 来源和当前 GitHub 接续记录。每跳校验作用域、Forget 和对象可见性。Worker/Child 保持显式子任务边界。Main 和 Worker 通过 memory_manage read 读取密封文档。替代后的 Memory 保留可见来源和修订关系。外部导航覆盖已绑定的 GitHub PR。其他来源需要可核验的持久引用与作用域授权。本地文本召回无需 embedding，跨语言近义检索需自定义 embedding。大规模 ANN 性能和真实模型导航质量另行验证。
 
 **验收目标**：可见范围、来源、时间、逐轮冻结与故障恢复正确，索引故障不产生不完整成功结果；能从当前消息找到正确关联任务、可访问产物并续读摘要外原文；无权、缺失、过期引用和循环关系有界返回，Forget 后旧引用不能重新引入撤销内容。
 
@@ -102,7 +102,7 @@ JSON
 
 本机 CLI 可将已知的 `memory:REF` 作为 `ref`。当前密封记录用配置的 `memory.encryption_key_ref` 解密。密钥缺失、错误或密文验证失败会返回不可用。仍可见的旧明文按原表示读取。响应的 `supersedes` 和 `superseded_by` 链接指向可见的相邻修订。已替代的修订以 `memory_history` 表示，返回可见的原始 Conversation 或 Task 链接及修订关系。已删除、退役、越权和 Forget 之前的记录与未知引用返回相同的不可访问错误。
 
-本机 CLI 的 `task:REF` 也会列出当前配置的确切 PR 已接纳的接续证据，链接形如 `github:42`。GitHub 接续 Run 使用 v2 `builtin__evidence_read` 读取触发它的 Task，再用返回的 `github:42` 打开观察。打开链接可按相同字节游标读取该版本已保存的第三方正文，评审状态或 CI 结论（如有）在正文首行，反向链接指向原 Task。既有 Main v1 Run 保留原工具范围。普通轮询观察不建立任务证据。重绑、撤权、Task 显式结束或 Forget 后，旧关联失效。已有证据可离线阅读，临时轮询故障不影响其关联。
+本机 CLI 的 `task:REF` 会列出已接纳的 PR 接续证据和当前观察规则命中的记录，链接形如 `github:42`。打开该记录后，`source_url` 可定位 GitHub 上的对象。该地址展示 GitHub 当前内容，保存版本以证据页正文为准。GitHub 接续 Run 使用 v2 `builtin__evidence_read` 读取触发它的 Task，再用返回的 `github:42` 打开观察。打开链接可按相同字节游标读取该版本已保存的第三方正文，评审状态或 CI 结论（如有）在正文首行，反向链接指向原 Task。既有 Main v1 Run 保留原工具范围。普通轮询和观察规则未命中的记录不建立任务证据。重绑、撤权、Task 显式结束或 Forget 后，旧关联失效。已有证据可离线阅读，临时轮询故障不影响其关联。
 
 消息的链接来自明确附件、由该输入创建/追加的任务或对应任务交付；任务可链接原始用户消息、授权附件和 Main 已交付的消息；产物可链接显式绑定它的任务。循环只表现为可选择的反向链接，不自动递归读取。缺失、跨作用域、删除/过期或 Forget 屏障之前的对象返回 `NOT_FOUND`，其引用也不会作为可用链接返回；正文内的普通文本仍是原始证据，不会被解析成授权链接。单次最多读取一页，关系位置超过一百万的继续请求不被接受。
 

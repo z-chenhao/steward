@@ -48,7 +48,7 @@ Recall 系统夹具必须在真实上下文压缩后识别已完成的 Task 更�
 | [internal/llm/fake/context_test.go](../../internal/llm/fake/context_test.go) | 确定性 Delegate fixture 消费摘要保留的已接纳回执与 Host Task update，再次摘要仍保留进度；旧摘要位于新显式输入之前时不抑制新请求，仅验证测试协议而不代表模型语义质量 |
 
 - **F-009 质量边界**：结构化模型提炼已接入；真实模型的语义归一、遗漏和误提取质量需要持续外部评测，不能用 Fake 结果替代模型效果。
-- **F-010 剩余覆盖**：Main 的 Memory 文档走 memory_manage。其他外部来源及实际模型自主导航路径的质量需要后续验证。
+- **F-010 剩余覆盖**：Main 的 Memory 文档走 memory_manage。外部导航已覆盖绑定 GitHub PR 的因果回执和观察规则命中。其他来源需要原始对象、持久归属和撤权证据。
 - **F-011 剩余覆盖**：用外部模型评测验证长对话中的目标、约束、决策和待办保留质量；软件测试只证明上下文选择、冻结、隔离与恢复。
 
 ## 详细测试入口与证明边界
@@ -243,3 +243,5 @@ Recall 的独立查询／排序／摘录策略保留原工具、输入冻结和�
 ### Wiki 修订保留独立事实的原始证据
 
 对照 Linger 的 [Wiki 保留未改条目与来源的用例](https://github.com/simplexai-labs/linger/blob/77abdcb37f779f9c9d2de89fa245efa88d3f6584/apps/node-services/tests/llm-wiki/wiki-page-template.llm-wiki.test.ts#L861-L902)。Steward 使用链接笔记表达独立事实。`TestMemoryDreamWikiCorrectionKeepsCurrentBudgetAndOriginalDateEvidence` 在受管 Curator 下提交预算、日期，再单独纠正预算。Dream 同批更新预算及 Wiki，下一条用户输入经 Main 工具列举和精读，验证唯一当前修订、两条原文引证及其消息身份；Forget 后原引用和 transcript 读取均受限。测试使用受控模型提案检验软件归属与提交语义。`TestMemoryWikiRebindRejectsMissingWrongAndObsoleteSuccessor` 验证普通写入、错误或已过时的后继均不能绕过依赖版本。二者进入已有 `make test-memory`。
+
+`TestGitHubConversationCommentRequiresExactRuleAndContinuesOnlyBoundTask` 通过托管 GitHub 插件轮询已授权的确切 PR。本机证据入口读取命中的观察模式评论、GitHub 地址和反向 Task 链接。换成自动规则后，原观察引用不可读。`verify_github_evidence.py` 经实物 CLI 校验来源地址、保存版本的多页读回和撤权。
