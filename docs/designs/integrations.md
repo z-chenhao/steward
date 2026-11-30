@@ -315,6 +315,10 @@ flowchart TD
 
 **必要复杂度**：具名源顺序与允许目的地防止静默扩大查询披露；结构化 HTTP／模型错误决定是否切换；DNS 连接固定和重定向复验防止 SSRF。 Host 将已知的地址拒绝投影为不可重试的 `WEB_ADDRESS_BLOCKED`，公开回执只包含固定错误码。解析进程的独立 HOME、禁用 fetch、有限输入／输出与进程组回收来自文档安全和取消需求。辅助模型交换复用 frozen Snapshot、负 step、预算与账户 observer；每个 invocation／call key 记录请求哈希，重入不重新发送或套用不同证据。工具 namespace 显式带 description，以满足真实账户 Responses 契约；SIWC hosted search 不发送不支持的 max_tool_calls。
 
+公开下载继续由 Host 负责选用解析方式。所有者可显式选用固定的 Cloudflare HTTPS DNS，解决系统返回保留地址时的公开域名读取问题。仅通过该解析器查询本次主机名的 A／AAAA 记录。返回记录须对应原问题与可达的别名，全部候选地址仍经原拨号校验，源站 TLS 继续使用原域名。两种解析方式都进入工具范围身份，省略设置时沿用原身份。
+
+Run 恢复使用原冻结工具身份和已有回执。即使所有者关闭 Tavily，也仅在具备原冻结声明的 Run 内恢复标准 Extract 声明。首次网络派发时，Host 根据当前范围重新校验；失效返回 `PERMISSION_DENIED`。持久化结果继续按原值重放，在途未知效果继续由原恢复状态机处理。
+
 **证据与媒体契约**：Steward 自有版本化 `Document` 保存来源、原文、claim 和片段；分页为 UTF-8 字节坐标，case-insensitive 查找保留大小写转换后的原文字节映射。fuzzy 只提供按序词组匹配，不推断语义。片段分别记录内容哈希和来源全文哈希；有片段／来源不等于支持或反驳。媒体通过内部 AttachmentOutput 与证据和终态同事务提交，配额或终态失败回滚全部元数据。它是已有媒体消费者需要的机制，不新增公共存储协议。
 
 ### 参考行为与自主实现边界
