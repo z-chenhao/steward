@@ -1,7 +1,8 @@
 package sqlite
 
 // Newer fixture layers must be removed by every older reconstructed schema.
-const removeGraphAbandonmentFixtureSchema = `DROP TABLE rsi_promotion;
+const removeGraphAbandonmentFixtureSchema = `DROP TABLE artifact_revision;
+DROP TABLE rsi_promotion;
 DROP TABLE rsi_graph_expiry;
 DROP TABLE rsi_candidate_expiry;
 DROP TABLE rsi_retention;
