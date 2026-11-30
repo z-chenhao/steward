@@ -26,7 +26,8 @@ export function createChatScroll(content:HTMLElement,changed:()=>void,onRead?:()
  const touchStart=(event:TouchEvent)=>{touchY=event.touches[0]?.clientY};
  const touchMove=(event:TouchEvent)=>{const y=event.touches[0]?.clientY;if(y!==undefined&&touchY!==undefined){if(y>touchY+1)readHistory();else if(y<touchY-1)escaped=false}touchY=y};
  const selection=()=>{if(window.getSelection()?.toString())readHistory()};
- const observer=new ResizeObserver(resize);observer.observe(content);
+ // The fixed composer changes the thread's bottom padding as the draft grows.
+ const observer=new ResizeObserver(resize);observer.observe(content,{box:'border-box'});
  window.addEventListener('scroll',scroll,{passive:true});window.addEventListener('wheel',wheel,{passive:true});
  window.addEventListener('keydown',key);window.addEventListener('touchstart',touchStart,{passive:true});window.addEventListener('touchmove',touchMove,{passive:true});document.addEventListener('selectionchange',selection);
  return {
