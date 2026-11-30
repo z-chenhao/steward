@@ -249,6 +249,25 @@ func (c Catalog) Path(digest string) string {
 	return filepath.Join(c.Root, strings.TrimPrefix(digest, "sha256:"))
 }
 
+// ReadDeclaredView mounts one named view from an already-authorized package.
+// The caller owns the graph and domain fences and supplies any frozen receipt digest.
+func (c Catalog) ReadDeclaredView(pkg Package, name, expectedDigest string, maxBytes int64) ([]byte, error) {
+	var path string
+	for _, resource := range pkg.Manifest.Resources {
+		if resource.Kind == "view" && resource.Name == name {
+			if path != "" {
+				return nil, ErrInvalid
+			}
+			path = resource.Path
+		}
+	}
+	raw, err := c.ReadDeclaredFile(pkg, path, expectedDigest, maxBytes)
+	if err == nil && len(raw) == 0 {
+		return nil, ErrInvalid
+	}
+	return raw, err
+}
+
 // ReadDeclaredFile checks a file from an already-authorized package. An
 // independently frozen digest, when supplied, must match the sealed manifest.
 func (c Catalog) ReadDeclaredFile(pkg Package, path, expectedDigest string, maxBytes int64) ([]byte, error) {

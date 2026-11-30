@@ -90,25 +90,7 @@ func readUIAsset(catalog rsi.Catalog, pkg rsi.Package, resource contract.ViewRes
 	if resource.Name != name || resource.Digest == "" {
 		return nil, rsi.ErrInvalid
 	}
-	path := ""
-	count := 0
-	for _, r := range pkg.Manifest.Resources {
-		if r.Kind == "view" && r.Name == name {
-			path = r.Path
-			count++
-		}
-	}
-	if count != 1 {
-		return nil, rsi.ErrInvalid
-	}
-	raw, err := catalog.ReadDeclaredFile(pkg, path, resource.Digest, 32<<20)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return nil, rsi.ErrInvalid
-	}
-	return raw, nil
+	return catalog.ReadDeclaredView(pkg, name, resource.Digest, 32<<20)
 }
 
 // UIPreviewStyles resolves the private session's exact Run package, including
@@ -131,8 +113,7 @@ func (a *App) UIPreviewStyles(ctx context.Context, runID string) ([]byte, bool, 
 	if err != nil {
 		return nil, true, err
 	}
-	resource := declaredUIStyles(pkg)
-	raw, err := readUIAsset(host.Catalog, pkg, resource, contract.StylesResource)
+	raw, err := host.Catalog.ReadDeclaredView(pkg, contract.StylesResource, "", 32<<20)
 	if err != nil {
 		return nil, true, err
 	}

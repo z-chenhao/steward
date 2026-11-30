@@ -26,7 +26,7 @@ func readStyledView[V any](ctx context.Context, a *App, ref, service string, loo
 	if allowed != nil && !allowed(accepted, pkg) {
 		return zero, nil, rsi.ErrInvalid
 	}
-	styles, err := readUIAsset(host.Catalog, pkg, declaredUIStyles(pkg), contract.StylesResource)
+	styles, err := host.Catalog.ReadDeclaredView(pkg, contract.StylesResource, "", 32<<20)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -86,18 +86,4 @@ func exportFrozenView[Export, View any](ctx context.Context, a *App, ref string,
 		return zero, err
 	}
 	return original, nil
-}
-
-func declaredUIStyles(pkg rsi.Package) contract.ViewResource {
-	resource := contract.ViewResource{Name: contract.StylesResource}
-	for _, role := range pkg.Manifest.Resources {
-		if role.Kind == "view" && role.Name == contract.StylesResource {
-			for _, file := range pkg.Manifest.Files {
-				if file.Path == role.Path {
-					resource.Digest = file.Digest
-				}
-			}
-		}
-	}
-	return resource
 }
