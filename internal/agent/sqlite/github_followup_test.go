@@ -836,11 +836,13 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 		}
 	}
 	const ownerQuestion = "Should the original Task check the Linux build or the macOS build?"
+	const questionCard = "om_question_card"
 	var sends, questions, independentSends atomic.Int64
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		const originalReply = "/open-apis/im/v1/messages/om_original_topic/reply"
 		const independentReply = "/open-apis/im/v1/messages/om_independent/reply"
-		if req.Method != "POST" || (req.URL.Path != originalReply && req.URL.Path != independentReply) || req.Header.Get("Authorization") != "Bearer synthetic-feishu-token" {
+		const answerReply = "/open-apis/im/v1/messages/" + questionCard + "/reply"
+		if req.Method != "POST" || (req.URL.Path != originalReply && req.URL.Path != independentReply && req.URL.Path != answerReply) || req.Header.Get("Authorization") != "Bearer synthetic-feishu-token" {
 			t.Errorf("wrong reply boundary: %s %s", req.Method, req.URL.Path)
 			http.Error(w, "rejected", 400)
 			return
@@ -850,10 +852,13 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 			t.Error("cannot read local Feishu payload", err)
 		}
 		if strings.Contains(string(body), ownerQuestion) {
-			if req.URL.Path != originalReply {
-				t.Error("the Task question went to a different topic")
+			if req.URL.Path != originalReply || !strings.Contains(string(body), `"msg_type":"interactive"`) {
+				t.Error("the Task question was not sent as an interactive card on the original topic")
 			}
 			questions.Add(1)
+			sends.Add(1)
+			fmt.Fprintf(w, `{"code":0,"data":{"message_id":%q}}`, questionCard)
+			return
 		}
 		if req.URL.Path == independentReply {
 			independentSends.Add(1)
@@ -1023,6 +1028,23 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 	if sends.Load() != 5 || len(p.requests) != questionModels {
 		t.Fatal("repeated observation asked the same question again")
 	}
+	feedbackRef := items.Items[0].Ref
+	var cardMessageID string
+	if err := s.db.QueryRow(`SELECT d.message_id FROM delivery_request d JOIN channel_receipt c USING(delivery_id) WHERE d.channel='feishu' AND c.remote_id=?`, questionCard).Scan(&cardMessageID); err != nil {
+		t.Fatal(err)
+	}
+	assertPendingQuestion := func(stage string) {
+		t.Helper()
+		page, err := s.TaskFeedbacks(ctx, ref, "")
+		if err != nil || len(page.Items) != 1 || page.Items[0].Ref != feedbackRef || page.Items[0].Prompt != ownerQuestion {
+			t.Errorf("%s: original question is no longer pending: %v, %v", stage, page.Items, err)
+		}
+		cardRef, _, active, err := s.FeishuTaskFeedbackCard(ctx, cardMessageID)
+		if err != nil || cardRef != feedbackRef || !active {
+			t.Errorf("%s: original Feishu card is no longer active: ref %q, active %t, err %v", stage, cardRef, active, err)
+		}
+	}
+	assertPendingQuestion("before later observations")
 
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if !githubToolReturned(req) {
@@ -1036,6 +1058,7 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 		scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN github_task_followup f USING(run_id) JOIN github_observation o ON o.sequence=f.observation_sequence WHERE o.source_id=12 AND json_extract(i.result_json,'$.error.code')='PERMISSION_DENIED'`) != 1 {
 		t.Fatal("later observation replaced the pending owner question")
 	}
+	assertPendingQuestion("after later request_input")
 
 	p.respond = func(llm.GenerationRequest) (llm.GenerationResult, error) {
 		return llm.GenerationResult{Text: "Answer to a different user message."}, nil
@@ -1048,19 +1071,89 @@ func TestGitHubContinuationRepliesToOriginalFeishuTaskTopic(t *testing.T) {
 		t.Fatal("quiet source policy suppressed an unrelated user's stream or reply")
 	}
 
-	p.respond = func(llm.GenerationRequest) (llm.GenerationResult, error) {
-		return llm.GenerationResult{Text: "No work needed for this check."}, nil
+	const answer = "Use the Linux build."
+	const laterInstruction = "Inspect another failed check within the original Task."
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if isRoot(req) {
+			return llm.GenerationResult{Text: "Worker result for another matching check."}, nil
+		}
+		if isGitHubFollowup(req) {
+			if !githubToolReturned(req) {
+				return calls(task.ManageName, fmt.Sprintf(`{"operation":"append","taskRef":%q,"instruction":%q}`, ref, laterInstruction)), nil
+			}
+			return llm.GenerationResult{Text: "Scoped follow-up result."}, nil
+		}
+		if isFollowup(req) {
+			return llm.GenerationResult{Text: "Scoped follow-up delivered."}, nil
+		}
+		if !strings.Contains(req.Messages[len(req.Messages)-1].Text, answer) {
+			t.Error("Main did not receive the owner's answer")
+		}
+		return llm.GenerationResult{Text: "Owner answer received."}, nil
 	}
-	poll(snapshot{head: nextHead, checks: []check{{13, "failure"}}})
-	activateGitHubVersion(t, host, "", "1.0.2", "github-original-topic-rollback", legacy)
+	epochBefore := scalar(t, s, `SELECT task_epoch FROM task WHERE task_ref=?`, ref)
+	versionBefore := scalar(t, s, `SELECT version FROM task WHERE task_ref=?`, ref)
+	assertBlockedAppend := func(sourceID int, stage string) {
+		t.Helper()
+		assertPendingQuestion(stage)
+		if epoch := scalar(t, s, `SELECT task_epoch FROM task WHERE task_ref=?`, ref); epoch != epochBefore ||
+			scalar(t, s, `SELECT version FROM task WHERE task_ref=?`, ref) != versionBefore ||
+			scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 {
+			t.Errorf("%s: later append changed the waiting Task: epoch %d to %d", stage, epochBefore, epoch)
+		}
+		if denied := scalar(t, s, `SELECT count(*) FROM tool_invocation i JOIN github_task_followup f USING(run_id) JOIN github_observation o ON o.sequence=f.observation_sequence JOIN run r USING(run_id) WHERE o.source_id=? AND r.status='completed' AND json_extract(i.result_json,'$.error.code')='PERMISSION_DENIED'`, sourceID); denied != 1 {
+			t.Errorf("%s: later observation did not finish with an append denial: %d", stage, denied)
+		}
+	}
+	blockedAppend := snapshot{head: nextHead, checks: []check{{13, "failure"}}}
+	poll(blockedAppend)
 	drain()
-	if sends.Load() != 6 || textDeltas.Load() != 1 || scalar(t, s, `SELECT count(*) FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence JOIN run r USING(run_id) WHERE o.source_id=13 AND r.status='completed'`) != 1 {
-		t.Fatal("rolling back the source graph changed the accepted notification recipe")
+	assertBlockedAppend(13, "after later append")
+	if sends.Load() != 6 || textDeltas.Load() != 1 {
+		t.Error("a blocked automatic append published a reply", sends.Load(), textDeltas.Load())
 	}
 	poll(snapshot{head: nextHead, checks: []check{{14, "failure"}}})
+	activateGitHubVersion(t, host, "", "1.0.2", "github-original-topic-rollback", legacy)
 	drain()
-	if sends.Load() != 7 || textDeltas.Load() != 2 {
-		t.Fatal("a newly accepted legacy observation did not use its original reply policy")
+	assertBlockedAppend(14, "after append with the frozen new recipe during rollback")
+	if sends.Load() != 6 || textDeltas.Load() != 1 {
+		t.Error("rolling back the source graph changed the accepted notification recipe", sends.Load(), textDeltas.Load())
+	}
+	legacyAppend := snapshot{head: nextHead, checks: []check{{15, "failure"}}}
+	poll(legacyAppend)
+	drain()
+	assertBlockedAppend(15, "after append with the legacy recipe")
+	if sends.Load() != 7 || textDeltas.Load() <= 1 {
+		t.Error("a newly accepted legacy observation did not use its original reply policy", sends.Load(), textDeltas.Load())
+	}
+
+	input := interaction.InboundEvent{Channel: binding.Channel, Subject: binding.Subject, Destination: binding.Destination,
+		EventID: "evt-question-answer", SourceID: questionCard, Content: conversation.Text(answer)}
+	receipt, err := r.RespondTaskFeedbackInbound(ctx, input, feedbackRef, answer)
+	if err != nil {
+		t.Fatal("owner could not answer on the original Feishu card", err)
+	}
+	if retry, err := r.RespondTaskFeedbackInbound(ctx, input, feedbackRef, answer); err != nil || retry != receipt {
+		t.Fatal("Feishu answer retry did not reuse the accepted receipt", retry, err)
+	}
+	drain()
+	if page, err := s.TaskFeedbacks(ctx, ref, ""); err != nil || len(page.Items) != 0 {
+		t.Fatal("answered question still appears pending", page.Items, err)
+	}
+	if _, _, active, err := s.FeishuTaskFeedbackCard(ctx, cardMessageID); err != nil || active {
+		t.Fatal("answered Feishu card is still active", active, err)
+	}
+	poll(blockedAppend)
+	poll(legacyAppend)
+	drain()
+	if sends.Load() != 8 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 {
+		t.Fatal("answering caused the blocked observation to append", sends.Load(), deliveryRows(t, s))
+	}
+	poll(snapshot{head: nextHead, checks: []check{{16, "failure"}}})
+	drain()
+	if sends.Load() != 10 || scalar(t, s, `SELECT task_epoch FROM task WHERE task_ref=?`, ref) != epochBefore+1 ||
+		scalar(t, s, `SELECT count(*) FROM task_instruction WHERE instruction=?`, laterInstruction) != 1 {
+		t.Fatal("a new observation did not resume the original Task after the owner answered", sends.Load(), deliveryRows(t, s))
 	}
 }
 

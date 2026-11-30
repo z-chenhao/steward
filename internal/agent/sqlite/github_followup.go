@@ -132,8 +132,7 @@ func (r *Runs) checkGitHubTaskAction(ctx context.Context, tx *sql.Tx, runID stri
 	case "request_input":
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+githubTaskActionReport+`,0)
  AND EXISTS(SELECT 1 FROM rsi_run p,json_each(p.managed_services_json) s WHERE p.run_id=f.run_id AND s.value=?)
- AND NOT EXISTS(SELECT 1 FROM task_feedback q WHERE q.task_id=f.task_id AND q.task_epoch=f.task_epoch AND q.privacy_epoch=f.privacy_epoch AND q.status='pending' AND q.expires_at>?)
- FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence WHERE f.run_id=?`, feedbackcontract.Contract, time.Now().UnixMicro(), runID).Scan(&eligible)
+ FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence WHERE f.run_id=?`, feedbackcontract.Contract, runID).Scan(&eligible)
 	default:
 		return false, nil
 	}
@@ -142,7 +141,10 @@ func (r *Runs) checkGitHubTaskAction(ctx context.Context, tx *sql.Tx, runID stri
 	}
 	var valid bool
 	err = tx.QueryRowContext(ctx, `SELECT `+currentGitHubCause+` AND NOT EXISTS(SELECT 1 FROM task_request q WHERE q.source_message_id=f.request_id)
- FROM run r JOIN github_task_followup f ON f.run_id=r.run_id WHERE r.run_id=?`, runID).Scan(&valid)
+ AND NOT EXISTS(
+  SELECT 1 FROM task_feedback q WHERE q.task_id=f.task_id AND q.task_epoch=f.task_epoch AND q.privacy_epoch=f.privacy_epoch AND q.status='pending' AND q.expires_at>?
+ )
+ FROM run r JOIN github_task_followup f ON f.run_id=r.run_id WHERE r.run_id=?`, time.Now().UnixMicro(), runID).Scan(&valid)
 	return valid, err
 }
 
