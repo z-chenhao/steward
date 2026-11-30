@@ -74,6 +74,8 @@ orca tab create --url https://go.dev/doc/ --json
 
 `TestWebAccessConfigurationChangeKeepsFrozenRunRecoverable` 保留旧授权下已排队的 Run，再切换解析配置。检查 Actor 恢复、旧工具返回不可重试的权限拒绝、旧任务仍能完成答复，以及新 Run 成功使用当前授权。真实工作台可在保留旧任务时改用临时 SearXNG，从 Wikipedia 上游搜索一条公开条目，核对供应商、原站链接和产物。
 
+`TestWebAccessRemovedTavilyKeepsFrozenApprovalRecoverable` 从待审批的已持久化 Extract 请求恢复，模拟所有者已移除 Tavily 的重启。批准原请求后，确认调用以权限拒绝完成、提供方收到零次请求、原 Run 完成且新的工具目录不再显示 Extract。
+
 检查实际 `web_fetch` 使用冻结的 Web Access 服务。公网 TLS IP 直接走真实网络。Go 文档同时尝试直连和另行抓取的公开 HTML，核对标题、正文片段、来源和完整 Artifact。用 Orca 页面快照核对真实页面标题与正文标记。若系统 DNS 返回 `198.18.0.0/15`，先验证工具返回不可重试的 `WEB_ADDRESS_BLOCKED` 且未生成 Artifact，再跳过该主机的正文校验。抓取 HTML 用例仅替换网络字节，仍走托管路由、HTML 解码和发布。运行输出只记录 IP 测试响应的长度和来源，避免记录其公网访问者 IP。[Go Documentation](https://go.dev/doc/)
 
 ### 共同验收与完成标准

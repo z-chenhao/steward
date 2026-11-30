@@ -71,6 +71,14 @@ func (r *Runs) webRegistryForRun(ctx context.Context, c agent.RunClaim, base *to
 		}
 		definitions = append(definitions, definition)
 	}
+	// This optional declaration can be absent from the live catalog. Restore
+	// it only for an existing frozen Run so replay can reach the Host fence.
+	if _, ok := base.Resolve(webaccess.TavilyExtractName); !ok {
+		frozen := runWebResource(run, webaccess.TavilyExtractName)
+		if strings.HasPrefix(frozen, "web-access-v3:") {
+			definitions = append(definitions, webaccess.TavilyExtractDefinition(frozen))
+		}
+	}
 	return tool.NewRegistry(definitions)
 }
 func (t *tools) webExtractContext(ctx context.Context, h rsi.Host, revision string, check func(context.Context) error) (context.Context, error) {

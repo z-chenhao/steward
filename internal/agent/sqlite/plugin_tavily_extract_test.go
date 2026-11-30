@@ -210,6 +210,51 @@ func TestWebAccessTavilyExtractApprovalKeepsFrozenGraphAcrossRollback(t *testing
 	}
 }
 
+func TestWebAccessRemovedTavilyKeepsFrozenApprovalRecoverable(t *testing.T) {
+	ctx := t.Context()
+	old := webaccess.Config{SourceOrder: []string{"tavily"}, TavilySecretRef: "fixture-tavily"}
+	calls := tavilyFixtureCalls(tavilyPublicURL)
+	var sends atomic.Int32
+	transport := webRoundTrip(func(*http.Request) (*http.Response, error) {
+		sends.Add(1)
+		return nil, errors.New("unexpected Tavily request")
+	})
+	s, r, provider, runID := preparePolicyRun(t, webaccess.Definitions(old), calls, false, configureTavilyFixture(t, old, transport))
+	claim, executor, exchange := claimPolicyExchange(t, r, provider, runID)
+	if _, err := executor.Execute(ctx, exchange, calls); !errors.Is(err, tool.ErrSuspended) {
+		t.Fatalf("expected Tavily approval before restart: %v", err)
+	}
+	if err := r.Release(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+
+	current := webaccess.Config{SourceOrder: []string{"exa"}}
+	registry, err := tool.NewRegistry(webaccess.Definitions(current))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ConfigureWebAccess(current, nil)
+	r.tavilyTransport = transport
+	r.registry = registry
+	approvePolicy(t, s, r)
+	provider.respond = func(llm.GenerationRequest) (llm.GenerationResult, error) {
+		return llm.GenerationResult{Text: "The previous request has settled."}, nil
+	}
+	a := agent.Actor{Store: r, Provider: provider, Registry: registry}
+	if err := a.Drain(ctx); err != nil {
+		t.Fatal("removed Tavily prevented recovery", err)
+	}
+	if scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE run_id=? AND tool_name=? AND status='failed' AND json_extract(error_json,'$.code')='PERMISSION_DENIED'`, runID, webaccess.TavilyExtractName) != 1 || sends.Load() != 0 {
+		t.Fatal("old approval did not settle without dispatch", sends.Load())
+	}
+	if scalar(t, s, `SELECT count(*) FROM run WHERE run_id=? AND status='completed'`, runID) != 1 {
+		t.Fatal("old Run did not finish")
+	}
+	if _, ok := registry.Resolve(webaccess.TavilyExtractName); ok {
+		t.Fatal("new Runs can still discover Tavily")
+	}
+}
+
 func TestWebAccessTavilyExtractLostClaimNeverDispatchesAgain(t *testing.T) {
 	ctx := context.Background()
 	cfg := webaccess.Config{TavilySecretRef: "fixture-tavily"}
