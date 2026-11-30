@@ -16,18 +16,35 @@ import (
 )
 
 const learnCorrection = "/learn-correction "
+const learnSuccess = "/learn-success "
+const learnRecovery = "/learn-recovery "
 
-type correctionProposal struct {
+type experienceLearning struct {
 	request  skill.ReviewRequest
 	original string
 	count    int
 	policy   experiencePolicy
+	proofs   []string
+	method   string
 }
 
 // A user opts in per marked CLI/Web message. Other channels and normal user
 // prose never pass private text to the experience plugin.
-func (r *Runs) planCorrection(ctx context.Context, parts []conversation.ContentPart, inbound *interaction.InboundEvent) (*correctionProposal, error) {
-	if len(parts) != 1 || parts[0].Type != "text" || !strings.HasPrefix(parts[0].Text, learnCorrection) {
+func (r *Runs) planExperienceLearning(ctx context.Context, parts []conversation.ContentPart, inbound *interaction.InboundEvent) (*experienceLearning, error) {
+	if len(parts) != 1 || parts[0].Type != "text" {
+		return nil, nil
+	}
+	raw := parts[0].Text
+	var reason string
+	var proofCount int
+	switch {
+	case strings.HasPrefix(raw, learnCorrection):
+		raw, reason = strings.TrimPrefix(raw, learnCorrection), "correction"
+	case strings.HasPrefix(raw, learnSuccess):
+		raw, reason, proofCount = strings.TrimPrefix(raw, learnSuccess), "success", 1
+	case strings.HasPrefix(raw, learnRecovery):
+		raw, reason, proofCount = strings.TrimPrefix(raw, learnRecovery), "recovered_failure", 2
+	default:
 		return nil, nil
 	}
 	if inbound != nil {
@@ -38,24 +55,31 @@ func (r *Runs) planCorrection(ctx context.Context, parts []conversation.ContentP
 			return nil, e
 		}
 	}
-	raw := strings.TrimPrefix(parts[0].Text, learnCorrection)
 	if len(raw) > 8192 || memory.HasSecret(raw) {
 		return nil, agent.ErrConflict
 	}
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
-	if len(lines) < 4 || len(lines) > 18 {
+	if len(lines) < 4+proofCount || len(lines) > 18+proofCount {
 		return nil, agent.ErrConflict
 	}
-	name, description := strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+	name, description := strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1+proofCount])
 	if lines[0] != name {
 		return nil, agent.ErrConflict
 	}
-	steps := lines[2:]
-	q := skill.ReviewRequest{Operation: "propose", Name: name, Description: description, Procedure: strings.Join(steps, "\n"), Reason: "correction", SourceRefs: []string{"conversation:authorized"}}
+	proofs := lines[1 : 1+proofCount]
+	for _, proof := range proofs {
+		id, ok := strings.CutPrefix(proof, "invocation:")
+		if !ok || id == "" || len(id) > 128 || strings.ContainsAny(id, ":/\\ \t\r\x00") {
+			return nil, agent.ErrConflict
+		}
+	}
+	method := strings.Join(lines[1+proofCount:], "\n")
+	steps := lines[2+proofCount:]
+	q := skill.ReviewRequest{Operation: "propose", Name: name, Description: description, Procedure: strings.Join(steps, "\n"), Reason: reason, SourceRefs: []string{"conversation:authorized"}}
 	if !q.Valid() {
 		return nil, agent.ErrConflict
 	}
-	policy, e := r.prepareExperiencePolicy(ctx, "correction")
+	policy, e := r.prepareExperiencePolicy(ctx, reason)
 	if e != nil {
 		return nil, e
 	}
@@ -79,10 +103,13 @@ func (r *Runs) planCorrection(ctx context.Context, parts []conversation.ContentP
 		return nil, agent.ErrConflict
 	}
 	q.SourceRefs = nil
-	return &correctionProposal{q, plan.Procedure, plan.IndependentRuns, policy}, nil
+	if reason == "success" && plan.IndependentRuns > 8 {
+		return nil, agent.ErrConflict
+	}
+	return &experienceLearning{q, plan.Procedure, plan.IndependentRuns, policy, proofs, method}, nil
 }
 
-func (r *Runs) materializeCorrection(ctx context.Context, tx *sql.Tx, owner string, p *correctionProposal) error {
+func (r *Runs) materializeExperienceLearning(ctx context.Context, tx *sql.Tx, owner, messageID string, p *experienceLearning) error {
 	if p == nil {
 		return nil
 	}
@@ -95,6 +122,9 @@ func (r *Runs) materializeCorrection(ctx context.Context, tx *sql.Tx, owner stri
 	}
 	if e := experiencePolicyFence(ctx, tx, p.policy); e != nil {
 		return e
+	}
+	if len(p.proofs) != 0 {
+		return r.materializeOutcomeLearning(ctx, tx, owner, messageID, p)
 	}
 	// Keep a rejected method rejected even after another report or plugin
 	// upgrade. A distinct owner-selected key starts a different method.
@@ -138,7 +168,9 @@ func (r *Runs) materializeCorrection(ctx context.Context, tx *sql.Tx, owner stri
 
 // Forget keeps original Conversation evidence while closing access to learned
 // proposals whose explicitly selected source now falls below the privacy floor.
-const forgottenCorrection = `EXISTS(SELECT 1 FROM json_each(skill_candidate.source_refs) refs
+const forgottenLearning = `EXISTS(SELECT 1 FROM json_each(skill_candidate.source_refs) refs
  JOIN conversation_intent ci ON refs.value='conversation:'||ci.message_id
- WHERE substr(json_extract(ci.message_json,'$.content[0].text'),1,length('/learn-correction '))='/learn-correction '
+ WHERE (json_extract(ci.message_json,'$.content[0].text') GLOB '/learn-correction *'
+ OR json_extract(ci.message_json,'$.content[0].text') GLOB '/learn-success *'
+ OR json_extract(ci.message_json,'$.content[0].text') GLOB '/learn-recovery *')
  AND ci.sequence<=coalesce((SELECT history_floor FROM memory_privacy WHERE agent_id=skill_candidate.agent_id),0))`

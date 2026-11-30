@@ -431,6 +431,41 @@ def run(binary, failure_evidence=None):
                                             **lifecycles[0], lifecycles=lifecycles, capacity=capacity,
                                             retained_history_count=len(retained), catalog_profile_id=catalog_profile,
                                             catalog_context_window=131072))
+            def learned_outcomes():
+                return [row for row in h.command('skill', 'manage', text='{"operation":"list"}')['candidates']
+                        if row['name']=='independent-approved-tests']
+
+            def authorize_outcome(key, invocation):
+                return h.send(key, '/learn-success independent-approved-tests\ninvocation:' +
+                              invocation['invocation_id'] +
+                              '\nValidate a CLI change.\nReview the flag implementation.\nRun the independent test suite.')
+
+            require(not learned_outcomes(), 'unconsented tests triggered learning')
+            first_outcome = authorize_outcome('learn-test-1', tests[0])
+            authorize_outcome('learn-test-duplicate', tests[0])
+            require(not learned_outcomes(), 'the same test result counted twice')
+            second_outcome = authorize_outcome('learn-test-2', tests[1])
+            learned_candidate, = learned_outcomes()
+            selection = dict(candidate_ref=learned_candidate['candidate_ref'], version=learned_candidate['version'])
+            learned_detail = h.command('skill', 'manage', text=json.dumps(dict(selection, operation='view')))
+            require(learned_detail['status']=='candidate' and learned_detail['source_refs']==[
+                'conversation:'+first_outcome['message_id'], 'invocation:'+tests[0]['invocation_id'],
+                'conversation:'+second_outcome['message_id'], 'invocation:'+tests[1]['invocation_id']],
+                'automatic learning lost the original consent or approved test')
+            early = h.command('skill', 'manage', text=json.dumps(dict(selection, operation='verify',
+                              verification_ref='invocation:'+tests[0]['invocation_id'])), ok=False)
+            require(early.returncode != 0, 'trigger proof verified itself')
+            h.command('chat', 'work')
+            for i, status in enumerate(('candidate', 'verified')):
+                independent = call(h, 'review-outcome-' + str(i), 'builtin__bash',
+                                   {'command': 'go test -race ./...', 'timeout': 120})
+                checked = h.command('skill', 'manage', text=json.dumps(dict(selection, operation='verify',
+                                    verification_ref='invocation:'+independent['invocation_id'])))
+                require(checked['status']==status, 'independent approved test did not advance Reviewer')
+                selection['version'] = checked['version']
+            h.command('skill', 'manage', text=json.dumps(dict(selection, operation='reject')))
+            report['scenarios'].append(dict(name='opted-in-independent-test-success', sources=learned_detail['source_refs'],
+                                            verified=True, reviewed_status='rejected'))
             work(h)
             manage(h, 'forget-health-category', operation='forget', category='health')
             work(h)
