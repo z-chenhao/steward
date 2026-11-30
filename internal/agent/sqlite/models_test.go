@@ -24,9 +24,49 @@ func modelInput() llm.ProfileInput {
 		Compatibility: llm.Compatibility{ToolResultFormat: "openai"}, Capabilities: llm.Capabilities{TextInput: true}}
 }
 
+var modelFixtureSeed = sync.OnceValues(func() ([]byte, error) {
+	root, err := os.MkdirTemp("", "steward-model-fixture-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(root)
+	path := filepath.Join(root, "state.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA foreign_keys=ON"); err == nil {
+		err = migrate(context.Background(), db, migrations)
+	}
+	if err := errors.Join(err, db.Close()); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 func openModels(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), t.TempDir())
+	// These fixtures exercise the stores after migration. Leave identity and
+	// initial event creation to Open on each independent clone.
+	seed, err := modelFixtureSeed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "state.db")
+	if err := os.WriteFile(path, seed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE connected_apps SET document_json=json_set(document_json,'$.user_id','steward_'||lower(hex(randomblob(16)))) WHERE singleton=1`)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +76,43 @@ func openModels(t *testing.T) *Store {
 		}
 	})
 	return s
+}
+
+func TestModelFixturesKeepIndependentState(t *testing.T) {
+	first, second := openModels(t), openModels(t)
+	identity := func(s *Store) (string, string) {
+		var agentID, connectorID string
+		err := s.db.QueryRow(`SELECT agent_id, json_extract(document_json,'$.user_id')
+			FROM agent_config, connected_apps`).Scan(&agentID, &connectorID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agentID == "" || !strings.HasPrefix(connectorID, "steward_") {
+			t.Fatal("fixture identities were not initialized")
+		}
+		if scalar(t, s, "PRAGMA user_version") != len(migrations) {
+			t.Fatal("fixture database was not fully migrated")
+		}
+		events, err := s.Events().Pending(context.Background(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 1 || events[0].Type() != "ai.steward.agent.initialized.v1" || events[0].Subject() != agentID || countRows(t, s, "run") != 0 {
+			t.Fatal("fixture did not start with only its own bootstrap event and no runs")
+		}
+		return agentID, connectorID
+	}
+	agentID, connectorID := identity(first)
+	otherAgentID, otherConnectorID := identity(second)
+	if agentID == otherAgentID || connectorID == otherConnectorID {
+		t.Fatal("fresh fixtures share an identity")
+	}
+	if _, err := first.Models().AddProfile(context.Background(), modelInput()); err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, second, "model_profile") != 0 {
+		t.Fatal("profile written to one fixture appeared in another")
+	}
 }
 
 func countRows(t *testing.T, s *Store, table string) int {
