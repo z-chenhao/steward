@@ -15,6 +15,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/artifact"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/task"
@@ -31,15 +32,21 @@ func feedbackFixture(t *testing.T) (*Store, *Runs, agent.Actor, *loopProvider, s
 	return s, r, a, p, ref
 }
 
-func feedbackAction(t *testing.T, a agent.Actor, p *loopProvider, key string, request task.ManageRequest) {
-	t.Helper()
+func feedbackActionReply(input string, request task.ManageRequest) func(llm.GenerationRequest) (llm.GenerationResult, error) {
 	raw, _ := json.Marshal(request)
-	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-		if isRoot(req) || isFollowup(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
+	return func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		last := req.Messages[len(req.Messages)-1]
+		text, _, _ := strings.Cut(last.Text, "\n")
+		if isRoot(req) || isFollowup(req) || !contextbuilder.IsInput(last) || text != input {
 			return llm.GenerationResult{Text: "Main delivers the current result."}, nil
 		}
 		return calls(task.ManageName, string(raw)), nil
 	}
+}
+
+func feedbackAction(t *testing.T, a agent.Actor, p *loopProvider, key string, request task.ManageRequest) {
+	t.Helper()
+	p.respond = feedbackActionReply(key, request)
 	parts := conversation.Text(key)
 	for _, ref := range request.ArtifactRefs {
 		parts = append(parts, conversation.ContentPart{Type: "file", ArtifactRef: ref})
