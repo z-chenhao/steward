@@ -82,20 +82,24 @@ func (s *Store) AbandonGraph(ctx context.Context, request rsi.GraphAbandonment) 
 		if err := audit(ctx, tx, "graph.abandoned", request.Revision, detail); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `DELETE FROM rsi_graph WHERE revision=?`, request.Revision)
-		if err != nil {
-			var sq *sqlitedriver.Error
-			if errors.As(err, &sq) && (sq.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER || sq.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY) {
-				return rsi.ErrConflict
-			}
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err == nil && n == 0 {
-			return rsi.ErrNotFound
+		return deletePreparedGraph(ctx, tx, request.Revision)
+	})
+}
+
+func deletePreparedGraph(ctx context.Context, tx *sql.Tx, revision string) error {
+	res, err := tx.ExecContext(ctx, `DELETE FROM rsi_graph WHERE revision=?`, revision)
+	if err != nil {
+		var sq *sqlitedriver.Error
+		if errors.As(err, &sq) && (sq.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER || sq.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY) {
+			return rsi.ErrConflict
 		}
 		return err
-	})
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return rsi.ErrNotFound
+	}
+	return err
 }
 
 func (s *Store) Retire(ctx context.Context, digest string) error {
@@ -155,12 +159,15 @@ func (s *Store) FinishReclaim(ctx context.Context, digest string) error {
 	})
 }
 
-func (s *Store) reclaimRetired(ctx context.Context, catalog rsi.Catalog) error {
+func (s *Store) maintainCatalog(ctx context.Context, catalog rsi.Catalog) error {
 	// A package installation or preparation may hold the filesystem lock.
 	// Prefer a later tick to holding up normal lifecycle-event dispatch.
 	work, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
-	err := s.reclaimBatch(work, catalog)
+	err := s.expirePreparations(work)
+	if err == nil {
+		err = s.reclaimBatch(work, catalog)
+	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return nil
 	}

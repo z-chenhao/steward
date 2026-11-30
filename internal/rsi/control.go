@@ -59,6 +59,10 @@ type GraphAbandonment struct {
 	OperationID string `json:"operation_id"`
 	Revision    string `json:"graph_revision"`
 }
+type RetentionPolicy struct {
+	GraphSeconds     int64 `json:"graph_seconds"`
+	CandidateSeconds int64 `json:"candidate_seconds"`
+}
 type Receipt struct {
 	OperationID string `json:"operation_id"`
 	Previous    string `json:"previous_graph_revision"`
@@ -103,6 +107,7 @@ type Store interface {
 	Quarantine(context.Context, string) error
 	Deactivate(context.Context, string, string) (Receipt, error)
 	AbandonGraph(context.Context, GraphAbandonment) error
+	PutRetention(context.Context, RetentionPolicy) error
 	Retire(context.Context, string) error
 	AuthorizeReclaim(context.Context, string) (bool, error)
 	FinishReclaim(context.Context, string) error

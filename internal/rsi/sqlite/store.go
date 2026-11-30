@@ -105,6 +105,13 @@ func (s *Store) PutGraph(ctx context.Context, g rsi.ResolvedGraph) error {
 		if n == 0 {
 			return nil
 		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rsi_graph_expiry
+			SELECT ?, deadline, deadline FROM (
+				SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)+1000*graph_seconds AS deadline
+				FROM rsi_retention WHERE graph_seconds>0
+			)`, g.Revision); err != nil {
+			return err
+		}
 		return audit(ctx, tx, "graph.prepared", g.Revision, struct{ Bindings int }{len(g.Graph.Bindings)})
 	})
 }
@@ -207,6 +214,13 @@ func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 		if err != sql.ErrNoRows {
 			return err
 		}
+		var expired bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rsi_audit WHERE kind='candidate.expired' AND reference=?)`, c.ID).Scan(&expired); err != nil {
+			return err
+		}
+		if expired {
+			return rsi.ErrConflict
+		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO rsi_candidate SELECT ?,?,revision,? FROM rsi_graph WHERE revision=?`, c.ID, raw(c), c.PolicyID, c.Target)
 		if err != nil {
 			return err
@@ -217,6 +231,11 @@ func (s *Store) Propose(ctx context.Context, c rsi.Candidate) error {
 		}
 		if n == 0 {
 			return rsi.ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rsi_candidate_expiry
+			SELECT ?, CAST(unixepoch('subsec')*1000 AS INTEGER)+1000*candidate_seconds
+			FROM rsi_retention WHERE candidate_seconds>0`, c.ID); err != nil {
+			return err
 		}
 		return audit(ctx, tx, "candidate.proposed", c.ID, struct{ Target string }{c.Target})
 	})
@@ -232,6 +251,9 @@ func (s *Store) Decide(ctx context.Context, e rsi.Evidence) (string, error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		var candidate, policy string
 		if err := tx.QueryRowContext(ctx, `SELECT c.candidate_json,p.policy_json FROM rsi_candidate c JOIN rsi_policy p USING(policy_id) WHERE c.candidate_id=?`, e.CandidateID).Scan(&candidate, &policy); err != nil {
+			if err == sql.ErrNoRows {
+				return rsi.ErrNotFound
+			}
 			return err
 		}
 		var c rsi.Candidate

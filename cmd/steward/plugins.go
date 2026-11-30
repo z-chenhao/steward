@@ -93,6 +93,12 @@ func runPlugin(ctx context.Context, a *app.App, f *flag.FlagSet, in io.Reader, o
 			return err
 		}
 		return emit(input, h.Store.AbandonGraph(ctx, input))
+	case "retention":
+		var policy rsi.RetentionPolicy
+		if err := pluginInput(in, &policy); err != nil {
+			return err
+		}
+		return emit(policy, h.Store.PutRetention(ctx, policy))
 	case "reclaim":
 		return emit(struct {
 			Digest string `json:"digest"`

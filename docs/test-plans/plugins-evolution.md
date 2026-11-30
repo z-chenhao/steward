@@ -38,6 +38,7 @@
 | 插件提案与独立权限门槛 | SDK 只能创建候选，不改变活动组合；未获 Hook／权限授权的候选验证失败；持久 stop 拒绝新提案 | `TestPluginCanProposeButCannotActivate` |
 | 权限预检与独立激活 | 真实 OCR 候选的计算权限缺失时，原生计算调用为零，失败裁定不能激活。明确授予权限后重验，证明 stop、过期 epoch 及确切目标的所有者激活 | `TestPluginVerificationRejectsUnapprovedComputeBeforeDispatch` |
 | 放弃准备图 | 所有者显式放弃未引用的图，冷启仍查询不到原图，同操作重试保留新准备。拒绝直接删除、审计故障、候选和隔离图；共用包仍由其余图保留 | `TestPluginAbandonPreparedGraphThroughControl`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename` |
+| 到期清理 | 到期的未发布候选和可选择裁定退出，原裁定审计保留，候选 ID 不可复用；清理未引用的图及已退役包，原 Run 使用历史图，启用保留期之前准备的图继续保留 | `TestPluginRetentionExpiresUnusedCandidateAndReclaimsOnlyUnreferencedRetiredPackage` |
 | 冻结引用 | 拒绝放弃活动图和已停用的历史 Run、Root／Child 及 Artifact 图。冷启保留原树的方法、Artifact 原图与字节 | `TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity`、`TestDelegationPluginIndependentUpgradeRetainedTreesRollbackAndDisable`、`TestArtifactWorkbenchOwnerSemanticFactSurvivesUpgradeRollbackAndColdRead` |
 | 后台自动回收 | 放弃最后一张图后，插件任务处理退役包。模拟目录改名后进程中断，冷启继续清理，重试只留一份完成审计。同摘要可重新安装 | `TestPluginWorkerReclaimsRetiredPackagesAfterInterruptedRename`、`TestPluginReclaimRetainsReferencedAndUnabandonedGraphsAndVersionIdentity` |
 | 中断回收后重装 | 冷启重装后首次后台任务清理状态收敛，原摘要的包可正常准备图，重试只保留一份收尾和重装审计 | `TestPluginReinstallFinishesInterruptedReclaimBeforeFirstWorkerTick` |
@@ -67,7 +68,7 @@
 | 跨 Run 可持久复用状态、迁移与回退 | 当前仅有 Run 内状态；需真实新旧格式、迁移中断与回退兼容夹具 |
 | 计划／观察器插件 | 双版本游标交接、租约失效、重启及重复 fire 不重复推进 |
 | 生产自动演化与部署策略 | 真实失败触发、费用授权、分批启用、持续效果监测和生产停派／回退 |
-| 进一步回收与隔离 | 自动到期、候选及历史图的退役条件，以及跨数据根汇总配额 |
+| 进一步回收与隔离 | 历史图及其全部引用的退役条件，以及跨数据根汇总配额 |
 | 更强隔离 | Linux 实机负向用例与资源压测；macOS 硬内存限制需新的载体机制 |
 | 演化来源的隐私清理 | 当前 Run 结果／状态／事件正文支持 Forget；未来自动生成的候选源码、资料和验证产物需独立清理契约 |
 | 真实质量收益 | 同任务／环境对照，报告成功率、成本和延迟；不把机制通过当作效果提升 |
