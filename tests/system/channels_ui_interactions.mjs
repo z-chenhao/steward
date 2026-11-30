@@ -184,7 +184,11 @@ export async function uiInteractions(page,context,browser,url,evidence,restart=f
  // Server field checks and native no-JS replay use the same accepted identity.
  const formID=await form.getAttribute('data-form-id');
  const plain=await browser.newContext({javaScriptEnabled:false});try{await plain.addCookies(await context.cookies());const p=await plain.newPage();await p.goto(url);const native=p.locator('.native-input-form[data-form-id="'+formID+'"]');if(!await native.locator('button[type=submit]').isDisabled())throw Error('native form failed to restore accepted answer');const feedback=p.locator('.native-input-form').filter({has:p.getByRole('heading',{name:'Feedback',exact:true})});await feedback.getByLabel('Comment',{exact:true}).fill('Native submission');await feedback.getByLabel('Tags',{exact:true}).selectOption(['x','y']);await feedback.getByRole('button',{name:'Send',exact:true}).click();await p.waitForURL('**/?notice=feedback-saved');if(!await p.locator('.native-input-form').filter({has:p.getByRole('heading',{name:'Feedback',exact:true})}).locator('button[type=submit]').isDisabled())throw Error('native multiselect submission did not restore');await p.screenshot({path:evidence+'/native-form.png',fullPage:true})}finally{await plain.close()}
- const cardsContent=cards.frameLocator('iframe[title="Cards view"]');
+ const cardsFrame=cards.locator('iframe[title="Cards view"]');
+ const cardsContent=cardsFrame.contentFrame();
+ // Reload resumed latest-message following. Scroll back to the retained Cards as a reader.
+ await page.mouse.move(4,200);await page.mouse.wheel(0,-100);
+ await cardsFrame.scrollIntoViewIfNeeded();
  await cardsContent.getByRole('button',{name:'Next card',exact:true}).click();
  for(const width of [1400,390]){await page.setViewportSize({width,height:980});const controls=await cardsContent.getByRole('button',{name:'Next card',exact:true}).boundingBox(),firstCard=await cardsContent.locator('article').first().boundingBox();if(!controls||!firstCard||controls.y+controls.height>firstCard.y+1)throw Error('carousel controls overlap card content')}
  await page.setViewportSize({width:1400,height:980});await page.screenshot({path:evidence+'/desktop-light.png',fullPage:true});await page.evaluate(()=>document.documentElement.classList.add('dark'));await page.screenshot({path:evidence+'/desktop-dark.png',fullPage:true});
