@@ -34,9 +34,7 @@ Host 在分页前排除撤权的托管计划，接纳前重查原图和版本；
 - [internal/agent/sqlite/reporter.go](../../internal/agent/sqlite/reporter.go)
 - [internal/app/automation.go](../../internal/app/automation.go)
 
-## 待实现方案
-
-以下方案尚未实现。接口、持久化结构、迁移与精确时序须在实现前确定；当前执行仍遵循已有运行时契约。验收范围见功能说明及并列测试方案。
+## 主动规则与任务接续
 
 ### F-045 · 主动规则的观察与启用
 
