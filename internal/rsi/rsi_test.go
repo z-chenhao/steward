@@ -81,9 +81,21 @@ func runFixture() {
 	var config struct {
 		Tag string `json:"tag"`
 	}
+	var recipe struct {
+		Suffix string `json:"suffix"`
+	}
 	h := rsiplugin.Handlers{PluginID: manifest.PluginID, Version: manifest.Version, OnPrepare: func(_ context.Context, p rsiplugin.PrepareInput) error {
 		if err := rsiplugin.Decode(p.Config, &config); err != nil {
 			return err
+		}
+		if manifest.PluginID == "steward.trial-fixture" && manifest.Version == "1.0.1" {
+			data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "trial-recipe.json"))
+			if err != nil {
+				return err
+			}
+			if err = rsiplugin.Decode(data, &recipe); err != nil {
+				return err
+			}
 		}
 		if config.Tag == "prepare-fail" {
 			return errors.New("fixture preparation rejected")
@@ -97,7 +109,18 @@ func runFixture() {
 	for _, s := range manifest.Provides {
 		h.Services[s.Contract] = func(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
 			if c.Contract == "steward.trial-draft/1" {
-				return rsiplugin.JSONResult(ctx, map[string]any{"config": map[string]string{"tag": "-candidate"}})
+				var draft struct {
+					Suffix string `json:"suffix"`
+				}
+				if err := rsiplugin.Decode(c.Input, &draft); err != nil {
+					return rsiplugin.Result{}, err
+				}
+				if draft.Suffix == "" {
+					draft.Suffix = "-generated"
+				}
+				return rsiplugin.JSONResult(ctx, map[string]any{
+					"config": map[string]string{"tag": "-candidate"}, "recipe": map[string]string{"suffix": draft.Suffix},
+				})
 			}
 			if c.Contract == "steward.trial-proposal/1" {
 				var in rsiplugin.Proposal
@@ -219,7 +242,7 @@ func runFixture() {
 				change := json.RawMessage(value)
 				return rsiplugin.Result{Output: json.RawMessage(fmt.Sprintf(`{"text":"%d"}`, state.Count)), State: &change}, nil
 			}
-			value, _ := json.Marshal(map[string]string{"text": strings.TrimSpace(in.Text) + config.Tag})
+			value, _ := json.Marshal(map[string]string{"text": strings.TrimSpace(in.Text) + config.Tag + recipe.Suffix})
 			return rsiplugin.Result{Output: value}, nil
 		}
 	}

@@ -17,15 +17,31 @@ import (
 func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 	requireSandbox(t)
 	base := manifest()
+	base.PluginID = "steward.trial-fixture"
 	base.Hooks, base.Tools = nil, nil
 	base.Requests = []string{"evolution.propose"}
 	for _, name := range []string{"steward.trial-draft/1", "steward.trial-proposal/1"} {
 		base.Provides = append(base.Provides, rsiplugin.Service{Contract: name, InputSchema: json.RawMessage(`{"type":"object"}`), OutputSchema: json.RawMessage(`{"type":"object"}`)})
 	}
 	next := manifest()
+	next.PluginID = base.PluginID
 	next.Version = "1.0.1"
 	next.Hooks, next.Tools, next.Runtime.TimeoutMS = nil, nil, 1000
-	baseline, target := trialSource(t, base), trialSource(t, next)
+	baseline, template := trialSource(t, base), trialSource(t, next)
+	recipeDigest := rsiplugin.FileDigest([]byte(`{"suffix":"-generated"}`))
+	templateBytes, err := os.ReadFile(filepath.Join(template.Directory, "steward.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rsiplugin.Decode(templateBytes, &next); err != nil {
+		t.Fatal(err)
+	}
+	next.Files = append(next.Files, rsiplugin.File{Path: "trial-recipe.json", Digest: recipeDigest})
+	targetDigest, err := rsiplugin.Digest("steward.rsi.package/1", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := trial.Build{Template: template, Digest: targetDigest}
 	baseRevision := trialRevision(t, baseline.Digest, "-baseline")
 	targetRevision := trialRevision(t, target.Digest, "-candidate")
 	plan := trial.Plan{
@@ -33,15 +49,15 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 		BaselinePolicy: rsi.Policy{ID: "owner-baseline", AllowedContracts: []string{"steward.echo/1", "steward.trial-draft/1", "steward.trial-proposal/1"}, AllowedRequests: []string{"evolution.propose"},
 			Cases: []rsi.Case{
 				{InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"gate"}`), Expected: json.RawMessage(`{"text":"gate-baseline"}`)},
-				{InstanceID: "test", Contract: "steward.trial-draft/1", Input: json.RawMessage(`{}`), Expected: json.RawMessage(`{"config":{"tag":"-candidate"}}`)},
+				{InstanceID: "test", Contract: "steward.trial-draft/1", Input: json.RawMessage(`{}`), Expected: json.RawMessage(`{"config":{"tag":"-candidate"},"recipe":{"suffix":"-generated"}}`)},
 				{InstanceID: "test", Contract: "steward.trial-proposal/1", Input: json.RawMessage(`{}`), Expected: json.RawMessage(`{"ready":true}`)},
 			}},
 		TargetPolicy: rsi.Policy{ID: "owner-candidate", AllowedContracts: []string{"steward.echo/1"},
-			Cases: []rsi.Case{{InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"gate"}`), Expected: json.RawMessage(`{"text":"gate-candidate"}`)}}},
+			Cases: []rsi.Case{{InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"gate"}`), Expected: json.RawMessage(`{"text":"gate-candidate-generated"}`)}}},
 		Generate: trial.Invocation{Contract: "steward.trial-draft/1", Input: json.RawMessage(`{}`)}, ProposalService: "steward.trial-proposal/1",
-		Observe: trial.Invocation{Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"effect"}`)}, Expected: json.RawMessage(`{"text":"effect-candidate"}`), MaxCases: 7, TimeoutMS: 15000, RollbackMS: 8000,
+		Observe: trial.Invocation{Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"effect"}`)}, Expected: json.RawMessage(`{"text":"effect-candidate-generated"}`), MaxCases: 7, TimeoutMS: 15000, RollbackMS: 8000,
 	}
-	for _, name := range []string{"passes", "mismatch", "unknown", "wrong-graph", "budget", "independent-gate", "generator-cannot-propose"} {
+	for _, name := range []string{"passes", "mismatch", "unknown", "wrong-graph", "wrong-build", "budget", "independent-gate", "generator-cannot-propose"} {
 		t.Run(name, func(t *testing.T) {
 			p := plan
 			var wantErr error
@@ -55,6 +71,9 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 				wantObservation, wantRevision, wantCases, wantEpoch = "unknown", baseRevision, 7, 3
 			case "wrong-graph":
 				p.TargetRevision = trialRevision(t, target.Digest, "-unauthorized")
+				wantErr, wantObservation, wantRevision, wantCases, wantEpoch = rsi.ErrConflict, "", baseRevision, 3, 1
+			case "wrong-build":
+				p.Generate.Input = json.RawMessage(`{"suffix":"-unapproved"}`)
 				wantErr, wantObservation, wantRevision, wantCases, wantEpoch = rsi.ErrConflict, "", baseRevision, 3, 1
 			case "budget":
 				p.MaxCases = 6
@@ -73,7 +92,7 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 				t.Fatalf("observation %q, selection %+v, cases %d, error %v", report.Observation, report.Selected, report.Cases, err)
 			}
 			if wantObservation == "" {
-				if name == "wrong-graph" {
+				if name == "wrong-graph" || name == "wrong-build" {
 					for _, a := range report.Audit {
 						if a.Kind == "graph.prepared" && a.Reference == targetRevision {
 							t.Fatal("unauthorized graph was prepared")
@@ -91,6 +110,9 @@ func TestPluginTrialUsesSDKAndRollsBackOnlyAfterObservedFailure(t *testing.T) {
 			}
 			if !strings.HasPrefix(report.Candidate, "candidate-") {
 				t.Fatalf("missing SDK proposal: %+v", report)
+			}
+			if report.Build == nil || *report.Build != (trial.BuildReceipt{Template: template.Digest, Package: targetDigest, Recipe: recipeDigest}) {
+				t.Fatalf("wrong sealed build: %+v", report.Build)
 			}
 			observations, accepted, completed := 0, 0, 0
 			for _, a := range report.Audit {

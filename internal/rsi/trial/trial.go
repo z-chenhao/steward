@@ -29,7 +29,7 @@ type Plan struct {
 	Baseline        Source          `json:"baseline"`
 	BaselineConfig  json.RawMessage `json:"baseline_config"`
 	BaselinePolicy  rsi.Policy      `json:"baseline_policy"`
-	Target          Source          `json:"target"`
+	Target          Build           `json:"target"`
 	TargetRevision  string          `json:"authorized_target_revision"`
 	TargetPolicy    rsi.Policy      `json:"target_policy"`
 	Generate        Invocation      `json:"generate"`
@@ -42,14 +42,15 @@ type Plan struct {
 }
 
 type Report struct {
-	PlanDigest  string       `json:"plan_digest,omitempty"`
-	Candidate   string       `json:"candidate_id,omitempty"`
-	Observation string       `json:"observation,omitempty"`
-	Selected    rsi.Status   `json:"selection"`
-	Cases       int          `json:"verification_cases"`
-	ElapsedMS   int64        `json:"elapsed_ms"`
-	Rollback    *rsi.Receipt `json:"rollback,omitempty"`
-	Audit       []rsi.Audit  `json:"audit,omitempty"`
+	PlanDigest  string        `json:"plan_digest,omitempty"`
+	Build       *BuildReceipt `json:"build,omitempty"`
+	Candidate   string        `json:"candidate_id,omitempty"`
+	Observation string        `json:"observation,omitempty"`
+	Selected    rsi.Status    `json:"selection"`
+	Cases       int           `json:"verification_cases"`
+	ElapsedMS   int64         `json:"elapsed_ms"`
+	Rollback    *rsi.Receipt  `json:"rollback,omitempty"`
+	Audit       []rsi.Audit   `json:"audit,omitempty"`
 }
 
 // Run opens a fresh store before installing either package. It has no route
@@ -60,7 +61,7 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 		p.TimeoutMS < 1 || p.TimeoutMS > 120_000 ||
 		p.RollbackMS < 1 || p.RollbackMS > 30_000 ||
 		rsi.ValidatePolicy(p.BaselinePolicy) != nil || rsi.ValidatePolicy(p.TargetPolicy) != nil ||
-		!json.Valid(p.Expected) || p.Baseline.Digest == "" || p.Target.Digest == "" || p.TargetRevision == "" {
+		!json.Valid(p.Expected) || p.Baseline.Digest == "" || p.Target.Digest == "" || p.Target.Template.Digest == "" || p.TargetRevision == "" {
 		return report, rsi.ErrInvalid
 	}
 	report.PlanDigest, err = rsiplugin.Digest("steward.rsi.trial/1", p)
@@ -119,6 +120,7 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 	}
 	var draft struct {
 		Config json.RawMessage `json:"config"`
+		Recipe json.RawMessage `json:"recipe"`
 	}
 	if rsiplugin.DecodeResult(generated, &draft) != nil || !json.Valid(draft.Config) {
 		return report, rsi.ErrInvalid
@@ -126,7 +128,12 @@ func Run(ctx context.Context, p Plan) (report Report, err error) {
 	if p.TargetRevision == baseline.Revision {
 		return report, rsi.ErrConflict
 	}
-	target, err := prepare(deadline, h, p.Target, p.Instance, draft.Config, p.TargetRevision)
+	source, built, err := buildCandidate(deadline, h.Catalog, p.Target, draft.Recipe)
+	if err != nil {
+		return report, err
+	}
+	report.Build = &built
+	target, err := prepare(deadline, h, source, p.Instance, draft.Config, p.TargetRevision)
 	if err != nil {
 		return report, err
 	}
