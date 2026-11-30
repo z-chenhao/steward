@@ -15,17 +15,14 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm/memory"
 	"github.com/z-chenhao/assistant/internal/plugin/webworkbench/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/internal/rsi/builtin"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 func workbenchOwnerCase(t *testing.T) rsi.Case {
 	t.Helper()
-	raw, err := os.ReadFile("../rsi/builtin/web-workbench-owner-v1.0.7.json")
+	c, err := builtin.WebWorkbenchCase("1.0.8")
 	if err != nil {
-		t.Fatal(err)
-	}
-	var c rsi.Case
-	if err = json.Unmarshal(raw, &c); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -41,7 +38,7 @@ func independentWorkbenchPackage(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := strings.Replace(string(raw), `Version: "1.0.7"`, `Version: "1.1.0"`, 1)
+	code := strings.Replace(string(raw), `Version: "1.0.8"`, `Version: "1.1.0"`, 1)
 	code = strings.Replace(code, `"encoding/json"`, `"encoding/json"`+"\n\"strings\"", 1)
 	code = strings.Replace(code, `asset(copyText)`, `asset(strings.Replace(copyText, `+"`\"en\": \"Execution records\"`"+`, `+"`\"en\": \"Execution records v2\"`"+`, 1))`, 1)
 	code = strings.Replace(code, `return contract.Presentation{View:`, `policy.PollMS=1200

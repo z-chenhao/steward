@@ -169,6 +169,14 @@ event_key 的 V1 身份投影继续绑定原16 KiB规范化正文及完整源正
 
 清理边界：原扫描主体与重复的来源读取已被共享固定 driver 和具名 `client_legacy.go` 取代；该解释器仅供实际 pre-opt-in 选择、在途 native 票据及直接嵌入。`github_preview_legacy.go` 仅供 native 来源及 pre-opt-in 绑定视图；相应消费者／引用消失后删除，受管失败不会调用它们。固定身份投影属于持续使用的来源版本格式，不是第二份默认业务实现。契约保持仓库私有实验级，不开放通用 Source、工作流、规则 DSL、任意 URL、凭据或 Task 操作；自动候选构建、部署及 F-072 仍未接通。
 
+#### PR 合并的独立来源
+
+当前消费者是在 Task 配置或 CLI 绑定确切 PR 的本机所有者。Host 继续使用 [GitHub Get a pull request](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request) 的只读路径。接纳前校验原仓库与 PR、`merged`、`merged_at` 和 PR 状态。`github-pr-followup` 1.0.4 在原扫描请求中选择一页零或一条的合并事实。插件只看到资格位和页元数据。原请求无需额外网络访问。该调用仍是仓库内的可替换策略，版本和权限随原票据固定。
+
+schema 92 保存规则开始时间。Host 接纳时在同一事务复核绑定代次及原截止时间，只接受严格晚于该时间的合并。一次合并的身份固定为 PR 来源 ID。重复扫描保留首次接纳的事实与原图。新增事件沿原观察决策和 Main 恢复派发。原插件包可读旧观察和旧 Run。旧包缺少合并方法时，已选合并规则的轮询报告不可用。新功能沿受管路径接纳。
+
+选择复用原 PR 只读快照及单次事件身份。独立 PR 监听端点和第二条恢复队列会重复现有授权、去重与答复关联。
+
 ### 明确 Task 关联与 Main 接续
 
 本机所有者可 CAS 绑定确切 watch scope、已有 Task 和当前 Task epoch；关联冻结 privacy epoch、授权 generation 及当前观察序号作为接收起点。`github_task_binding` 是此单一 GitHub 适配器的私有授权/消费位置，不是通用 Source/工作流协议。只处理绑定之后的新观察，不以话题相似、自由文本 TaskRef 或 PR 内容自行关联。
