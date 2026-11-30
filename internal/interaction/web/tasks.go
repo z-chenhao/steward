@@ -28,11 +28,11 @@ type shownArtifact struct {
 	TaskPreview string
 }
 
-func shownTaskArtifact(d artifact.Descriptor, taskRef string, p *page) shownArtifact {
+func (s *Server) shownTaskArtifact(ref string, d artifact.Descriptor, taskRef string, p *page) shownArtifact {
 	kind := artifactPreviewType(d)
-	f := shownArtifact{Ref: d.Ref, Name: d.Name, Previewable: kind != ""}
-	if kind == "text/plain; charset=utf-8" && p.Workbench != nil && p.Workbench.Presentation.Policy.ArtifactPreview {
-		f.TaskPreview = artifactRevisionURL(taskRef, d.Ref, p.Workbench.ReaderRevision)
+	f := shownArtifact{Ref: ref, Name: d.Name, Previewable: kind != ""}
+	if _, capable := s.Core.(taskArtifactRevisions); capable && kind == "text/plain; charset=utf-8" && p.Workbench != nil && p.Workbench.Presentation.Policy.ArtifactPreview {
+		f.TaskPreview = artifactRevisionURL(taskRef, ref, p.Workbench.ReaderRevision)
 	}
 	return f
 }
@@ -49,7 +49,7 @@ func (s *Server) taskMessageFiles(ctx context.Context, parts []conversation.Cont
 		}
 		seen[part.ArtifactRef] = true
 		if d, err := s.Core.DescribeArtifact(ctx, part.ArtifactRef); err == nil {
-			if f := shownTaskArtifact(d, taskRef, p); f.TaskPreview != "" && d.DeletedAt == nil {
+			if f := s.shownTaskArtifact(part.ArtifactRef, d, taskRef, p); f.TaskPreview != "" && d.DeletedAt == nil {
 				files = append(files, f)
 			}
 		}
@@ -188,7 +188,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 					seen[ref] = true
 					descriptor, err := s.Core.DescribeArtifact(ctx, ref)
 					if err == nil {
-						v.Artifacts = append(v.Artifacts, shownTaskArtifact(descriptor, detail.TaskRef, p))
+						v.Artifacts = append(v.Artifacts, s.shownTaskArtifact(ref, descriptor, detail.TaskRef, p))
 						featured[ref] = true
 					}
 				}
@@ -265,7 +265,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 	for _, ref := range d.Artifacts {
 		descriptor, e := s.Core.DescribeArtifact(ctx, ref)
 		if e == nil {
-			v.Artifacts = append(v.Artifacts, shownTaskArtifact(descriptor, d.TaskRef, p))
+			v.Artifacts = append(v.Artifacts, s.shownTaskArtifact(ref, descriptor, d.TaskRef, p))
 		}
 	}
 	if len(d.ApprovalIDs) > 0 {
