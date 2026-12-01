@@ -238,7 +238,9 @@ GitHub controls when each job starts.
   16 logical CPUs are available. Smaller runners execute the scenarios serially.
   Each scenario writes to an isolated directory before the gate assembles the report.
   The ordinary local gate still runs both groups.
-  The artifact lane owns the SQLite artifact query recovery races.
+  Three Artifact SQLite race shards keep serial execution and the original
+  package deadline within each shard. The Artifact lifecycle job runs the
+  native race checks and the CLI gate.
   Intelligent UI runs up to two independent scenarios at a time and writes
   each scenario's reports and screenshots to its own evidence directory.
 

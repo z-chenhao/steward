@@ -277,9 +277,14 @@ class CIChecksTests(unittest.TestCase):
 
     def test_artifact_requires_actual_owner_lifecycle_and_no_native_fallback(self):
         from runner import REGISTRY
-        self.assertIn('artifact-plugins', {r['lane'] for r in ci.plan('system')['include']})
+        lanes = {r['lane'] for r in ci.plan('system')['include']}
+        self.assertIn('artifact-plugins', lanes)
+        shards = sorted(lane for lane in lanes if lane.startswith('artifact-race-'))
+        self.assertEqual([ci.command(lane) for lane in shards],
+                         [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3'
+                          for index in range(1, 4)])
         command = ci.command('artifact-plugins')
-        self.assertIn('make test-artifact-plugins', command)
+        self.assertEqual(command.splitlines()[0], 'make test-artifact-plugins-core')
         self.assertEqual(command.count('--gate artifact-plugins'), 1)
         self.assertEqual(REGISTRY['artifact-plugins'], 'verify_artifact_plugins.py')
         recipe = subprocess.check_output(['make', '-n', 'test-artifact-plugins'],

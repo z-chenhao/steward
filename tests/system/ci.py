@@ -36,6 +36,7 @@ SYSTEM = {
     'main-tasks': ('main', 'tasks', 'children'),
 }
 PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
+ARTIFACT_RACE_LANES = {f'artifact-race-{index}': f'{index}/3' for index in range(1, 4)}
 CHANNEL_WEB_SHARDS = 4
 CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHARDS}'
                  for index in range(1, CHANNEL_WEB_SHARDS + 1)}
@@ -47,6 +48,7 @@ RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/compute
 SQLITE_RACE_CACHE_LANES = {
     'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
     'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
+    *ARTIFACT_RACE_LANES,
 }
 
 
@@ -58,6 +60,7 @@ def plan(kind):
             'memory-context',
             'memory-race',
             'artifact-plugins',
+            *ARTIFACT_RACE_LANES,
             'capabilities-race',
             'web-plugins',
             'web-access-race',
@@ -113,7 +116,9 @@ def command(lane):
     if lane == 'github-plugins':
         return 'make test-github-plugins\npython3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins'
     if lane == 'artifact-plugins':
-        return 'make test-artifact-plugins\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
+        return 'make test-artifact-plugins-core\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
+    if lane in ARTIFACT_RACE_LANES:
+        return f'python3 tests/system/race.py --part artifact-sqlite --shard {ARTIFACT_RACE_LANES[lane]}'
     if lane == 'coding-development':
         return ('make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment\n'
                 'make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
