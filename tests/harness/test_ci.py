@@ -210,7 +210,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('connected-apps', lanes)
         app_lanes = sorted(lane for lane in lanes if lane.startswith('connected-apps-app-'))
         self.assertEqual([ci.command(lane) for lane in app_lanes],
-                         [f'python3 tests/system/race.py --part apps --shard {index}/4' for index in range(1, 5)])
+                         [f'python3 tests/system/race.py --part apps --shard {index}/2' for index in range(1, 3)])
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-connected-apps-core', 'test-connected-apps-app'], cwd=root, text=True),
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-connected-apps'], cwd=root, text=True),
