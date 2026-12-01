@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
@@ -146,13 +148,33 @@ func TestFeedbackPluginRejectsStaleAndKeepsApprovalsSeparate(t *testing.T) {
 	testFeedbackRejectsStaleAndKeepsApprovalsSeparate(t, true)
 }
 func testFeedbackRejectsStaleAndKeepsApprovalsSeparate(t *testing.T, managed bool) {
+	source, originalRuns, originalActor, originalProvider, ref := feedbackFixture(t)
+	if managed {
+		installFeedbackPlugin(t, source, originalRuns)
+	}
+	pending := requestFeedback(t, source, originalActor, originalProvider, ref)
+	if pending.Status != "pending" || pending.Kind != "input" || pending.SourceMessageID == "" {
+		t.Fatal("original feedback was not pending", pending)
+	}
+	seed := snapshotLoopDatabases(t, source)
+	if managed {
+		if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(rsi.NewCatalog(source.DataRoot()).Root)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, mode := range []string{"superseded", "pause", "cancel", "epoch", "forget", "expired", "wrong_task"} {
 		t.Run(mode, func(t *testing.T) {
-			s, r, a, p, ref := feedbackFixture(t)
+			s, history := restoreLoopStores(t, seed)
+			registry := taskFixtureRegistry(t)
+			r := s.Runs(history, registry)
 			if managed {
-				installFeedbackPlugin(t, s, r)
+				catalog := rsi.NewCatalog(s.DataRoot())
+				catalog.Launcher = runtimeFeatureHost(t)
+				r.ConfigurePlugins(catalog)
 			}
-			f := requestFeedback(t, s, a, p, ref)
+			p := &loopProvider{store: s}
+			a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
+			f := pending
 			switch mode {
 			case "superseded":
 				requestFeedback(t, s, a, p, ref)
