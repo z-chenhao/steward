@@ -27,7 +27,8 @@ RECIPE_COUNTS = {'core': 4, 'domains': 3}
 REQUIRED_RACE_PATTERNS = {
     'app': (APP_PATTERN,),
     'sqlite': (MEMORY_PATTERN, *(SQLITE_PATTERNS[part] for part in
-                                ('apps-sqlite', 'artifact-sqlite', 'capabilities-sqlite'))),
+                                ('apps-sqlite', 'artifact-sqlite', 'capabilities-sqlite',
+                                 'github-sqlite', 'mcp-sqlite'))),
 }
 
 
