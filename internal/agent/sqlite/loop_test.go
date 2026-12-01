@@ -103,13 +103,17 @@ func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.
 		if !contextbuilder.IsInput(last) {
 			return llm.GenerationResult{}, llm.InvalidProviderResponse
 		}
-		args, _ := json.Marshal(struct {
-			Text string `json:"text"`
-		}{last.Text})
-		return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "same-id", Name: "builtin__artifact_search", Arguments: string(args)}}}, nil
+		return echoLoopInput(last.Text), nil
 	}}
 	a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 	return s, r, h, a, p
+}
+
+func echoLoopInput(text string) llm.GenerationResult {
+	args, _ := json.Marshal(struct {
+		Text string `json:"text"`
+	}{text})
+	return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "same-id", Name: "builtin__artifact_search", Arguments: string(args)}}}
 }
 
 // Match the production actor's lease renewal for tests driving a Run directly.
@@ -201,10 +205,30 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 	}
 	a.Registry, r.registry = registry, registry
 	respond := p.respond
+	inputRequests := make(map[string]int, inputCount)
+	lastInputRef := ""
 	p.respond = func(request llm.GenerationRequest) (llm.GenerationResult, error) {
 		last := request.Messages[len(request.Messages)-1]
 		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
 			release()
+		}
+		if len(request.Tools) > 0 {
+			// Deferred tool evidence can follow the current user input.
+			for i := len(request.Messages) - 1; i >= 0; i-- {
+				msg := request.Messages[i]
+				if !contextbuilder.IsInput(msg) {
+					continue
+				}
+				if msg.Source == nil || msg.Source.Ref == "" {
+					return llm.GenerationResult{}, llm.InvalidProviderResponse
+				}
+				if msg.Source.Ref != lastInputRef {
+					lastInputRef = msg.Source.Ref
+					inputRequests[msg.Text]++
+					return echoLoopInput(msg.Text), nil
+				}
+				break
+			}
 		}
 		return respond(request)
 	}
@@ -268,7 +292,6 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	seenGenerations := make(map[string]bool, len(p.requests))
-	inputRequests := make(map[string]int, inputCount)
 	pendingRequests, receivedDeferred := 0, false
 	for _, request := range p.requests {
 		if seenGenerations[request.GenerationID] {
@@ -276,9 +299,6 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 		}
 		seenGenerations[request.GenerationID] = true
 		last := request.Messages[len(request.Messages)-1]
-		if len(request.Tools) != 0 && contextbuilder.IsInput(last) {
-			inputRequests[last.Text]++
-		}
 		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
 			pendingRequests++
 		}
