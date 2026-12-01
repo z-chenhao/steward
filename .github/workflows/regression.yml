@@ -127,6 +127,7 @@ jobs:
         run: |
           args=(--part "$RACE_PART")
           if [ -n "$RACE_SHARD" ]; then args+=(--shard "$RACE_SHARD"); fi
+          if [ "$RACE_PART" = other-packages ]; then args+=(--exclude-part rsi); fi
           exec python3 tests/system/process_step.py --name "race-$RACE_ID" --phase test -- python3 tests/system/race.py "${args[@]}"
       - name: Retain results, including failures
         if: always()
@@ -169,6 +170,7 @@ jobs:
         run: |
           args=(--part "$RACE_PART" --shard "$RACE_SHARD")
           if [ "$RACE_PART" = sqlite ]; then args+=(--exclude-part sqlite-history); fi
+          if [ "$RACE_PART" = sqlite-history ]; then args+=(--include-rsi); fi
           exec python3 tests/system/process_step.py --name "race-$RACE_PART-${RACE_SHARD//\//-}" --phase test -- python3 tests/system/race.py "${args[@]}"
       - name: Retain results, including failures
         if: always()

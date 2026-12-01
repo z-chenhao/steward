@@ -66,7 +66,7 @@ def show_failure(path, code):
         print(path.read_text(errors='replace')[-8000:], file=sys.stderr, flush=True)
 
 
-def groups(packages, part=None):
+def groups(packages, part=None, *, exclude_rsi=False, include_rsi=False):
     if (not packages or len(set(packages)) != len(packages) or
             not {BRIDGE, RECORDER, SQLITE} <= set(packages) or
             any(not isinstance(p, str) or not p.startswith('github.com/z-chenhao/assistant/') or
@@ -76,6 +76,10 @@ def groups(packages, part=None):
         if APP not in packages:
             raise ValueError('missing App package inventory')
         return [('app', [APP])]
+    if part == 'sqlite-history' and include_rsi:
+        if RSI not in packages:
+            raise ValueError('missing RSI package inventory')
+        return [('remainder', [SQLITE]), ('rsi', [RSI])]
     if part in ('sqlite', 'sqlite-history', 'memory') or part in SQLITE_PATTERNS:
         return [('remainder', [SQLITE])]
     # The recorder intentionally drops diagnostics after 100 ms. Its 60 ms
@@ -84,7 +88,7 @@ def groups(packages, part=None):
     isolated = [('bridge', [BRIDGE]), ('recorder', [RECORDER])]
     if part != 'other-packages' and APP in packages:
         isolated.append(('app', [APP]))
-    if RSI in packages:
+    if RSI in packages and not exclude_rsi:
         isolated.append(('rsi', [RSI]))
     if part in ('packages', 'other-packages'):
         others = [p for p in packages if p not in (BRIDGE, RECORDER, SQLITE, APP, RSI)]
@@ -377,10 +381,12 @@ def run_batched_package(package, folder, stopped, pattern='.', shard=None):
                 wall_seconds=time.monotonic() - started)
 
 
-def main(part=None, shard=None, exclude_part=None):
-    excluded_by_part = {'capabilities-sqlite': 'memory', 'sqlite': 'sqlite-history'}
+def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
+    excluded_by_part = {'capabilities-sqlite': 'memory', 'sqlite': 'sqlite-history', 'other-packages': 'rsi'}
+    if include_rsi and part != 'sqlite-history':
+        raise ValueError('--include-rsi requires a historical SQLite shard')
     if exclude_part is not None and excluded_by_part.get(part) != exclude_part:
-        raise ValueError('--exclude-part requires its owning SQLite part')
+        raise ValueError('--exclude-part requires its owning race part')
     parsed_shard = parse_shard(shard)
     if part == 'sqlite-history' and parsed_shard is None:
         raise ValueError('--part sqlite-history requires --shard')
@@ -388,7 +394,7 @@ def main(part=None, shard=None, exclude_part=None):
         raise ValueError('sharding is only supported for App and SQLite race parts')
     source = source_state()
     packages = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
-    plan = groups(packages, part)
+    plan = groups(packages, part, exclude_rsi=exclude_part == 'rsi', include_rsi=include_rsi)
     selected_packages = [p for _, selected in plan for p in selected]
     if parsed_shard is not None:
         folder = Path(f'evidence/race-{part}-shard-{parsed_shard[0]}-of-{parsed_shard[1]}')
@@ -415,7 +421,7 @@ def main(part=None, shard=None, exclude_part=None):
         for name, selected in plan:
             if not selected:
                 continue
-            if part == 'sqlite-history':
+            if part == 'sqlite-history' and name == 'remainder':
                 row = run_migration_history(folder, stopped, parsed_shard)
             elif name == 'remainder':
                 row = run_remainder(selected, folder, stopped, memory=part == 'memory',
@@ -456,7 +462,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for App and SQLite race parts')
-    parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history'],
+    parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history', 'rsi'],
                         help='Omit roots covered by a separate required race part')
+    parser.add_argument('--include-rsi', action='store_true',
+                        help='Run the corresponding RSI shard after historical upgrades')
     parsed = parser.parse_args()
-    raise SystemExit(main(parsed.part, parsed.shard, parsed.exclude_part))
+    raise SystemExit(main(parsed.part, parsed.shard, parsed.exclude_part, include_rsi=parsed.include_rsi))

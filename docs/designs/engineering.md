@@ -338,7 +338,9 @@ one Go CPU per test process.
 Each historical upgrade shard has a 15-minute process with the full test CPU
 budget. It builds the historical seed in version order, then upgrades the
 selected copies in parallel. The migration catalog determines the expected
-upgrade cases, and each assigned case must report one pass.
+upgrade cases, and each assigned case must report one pass. The runner then
+checks its assigned RSI roots under the existing instrumented package deadline.
+The three historical jobs together cover every RSI root.
 Each Ubuntu job retains results on success and failure and has a 60-minute
 outer limit. The 15-minute macOS job checks native CLI/startup, the credential
 adapter and offline VM contracts. Actual Guest integration requires explicit

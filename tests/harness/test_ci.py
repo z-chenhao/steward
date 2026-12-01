@@ -400,7 +400,9 @@ class CIChecksTests(unittest.TestCase):
 
     def test_extended_sqlite_jobs_require_every_root_and_migration(self):
         root = Path(__file__).resolve().parents[2]
-        workflow = (root / '.github/workflows/regression.yml').read_text().split('  race-sqlite:\n', 1)[1]
+        packages, _, workflow = (root / '.github/workflows/regression.yml').read_text().partition('  race-sqlite:\n')
+        self.assertIn('if [ "$RACE_PART" = other-packages ]; then args+=(--exclude-part rsi); fi', packages)
+        self.assertIn('if [ "$RACE_PART" = sqlite-history ]; then args+=(--include-rsi); fi', workflow)
         for part, total in (('sqlite', 8), ('sqlite-history', 3)):
             shards = re.findall(r"\{part: " + part + r", shard: '([1-9][0-9]*/[1-9][0-9]*)'\}", workflow)
             self.assertEqual(shards, [f'{index}/{total}' for index in range(1, total + 1)])

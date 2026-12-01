@@ -159,6 +159,11 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             self.assertEqual(Counter(p for _, group in partial for p in group), Counter(packages))
             self.assertEqual(race.groups(ordered, 'app'), [('app', [race.APP])])
             self.assertIn(('rsi', [race.RSI]), race.groups(ordered, 'other-packages'))
+            history = race.groups(ordered, 'sqlite-history', include_rsi=True)
+            others = race.groups(ordered, 'other-packages', exclude_rsi=True)
+            self.assertEqual(history, [('remainder', [race.SQLITE]), ('rsi', [race.RSI])])
+            self.assertCountEqual([p for _, group in history + others for p in group],
+                                  [p for p in packages if p != race.APP])
             for name, group in complete[2:]:
                 self.assertFalse({race.BRIDGE, race.RECORDER} & set(group))
         for missing in (race.BRIDGE, race.RECORDER, race.SQLITE):
