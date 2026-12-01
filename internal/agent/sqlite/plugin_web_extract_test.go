@@ -359,25 +359,28 @@ func TestWebPluginExtractActualHTMLPDFUpgradeRetainedResourcesRollbackAndDisable
 }
 
 func TestWebPluginExtractGuardianRejectsActualModuleAndForgedScopeOrProof(t *testing.T) {
+	ctx := context.Background()
+	cfg := extractConfig(t)
+	s, r, _, _ := childFixture(t, webaccess.Definitions(cfg)...)
+	r.ConfigureWebAccess(cfg, nil)
+	h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
+	status, err := h.Store.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, _ := os.ReadFile(cfg.ExtractScript)
+	resource, err := h.CaptureWebParser(ctx, cfg.ExtractCommand, module)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, version := range []string{"1.2.0", "1.3.0", "1.4.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			cfg := extractConfig(t)
-			s, r, _, _ := childFixture(t, webaccess.Definitions(cfg)...)
-			r.ConfigureWebAccess(cfg, nil)
-			h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
-			status, err := h.Store.Status(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			module, _ := os.ReadFile(cfg.ExtractScript)
-			resource, err := h.CaptureWebParser(ctx, cfg.ExtractCommand, module)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, _, err = selectExtract(t, h, cfg, resource.Digest(), status.Revision, version)
+			_, _, err := selectExtract(t, h, cfg, resource.Digest(), status.Revision, version)
 			if !errors.Is(err, rsi.ErrVerification) {
 				t.Fatal("invalid actual decoder passed Guardian", err)
+			}
+			if current, err := h.Store.Status(ctx); err != nil || current.Revision != status.Revision {
+				t.Fatal("rejected decoder changed the selected graph", current, err)
 			}
 		})
 	}
