@@ -222,7 +222,7 @@ def extended_product_command(lane):
         build = 'bash -eu -c ' + shlex.quote(preparation)
     selection = ' '.join('--gate ' + gate for gate in EXTENDED_PRODUCT_GATES[lane])
     runner = 'exec python3 tests/system/runner.py'
-    if lane in ('channels-web-2', 'full-3'):
+    if lane in ('channels-web-1', 'channels-web-2', 'channels-web-4', 'full-3'):
         runner = 'exec env GOMAXPROCS=2 python3 tests/system/runner.py'
         selection += ' --gate-jobs 2'
     return (f'{build}\n{runner} {selection} --split-product-gates '

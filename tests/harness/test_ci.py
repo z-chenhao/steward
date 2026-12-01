@@ -449,7 +449,7 @@ class CIChecksTests(unittest.TestCase):
             else:
                 self.assertEqual(shlex.split(prepare), ['make', 'build'])
             argv = shlex.split(drive)
-            if lane in ('channels-web-2', 'full-3'):
+            if lane in ('channels-web-1', 'channels-web-2', 'channels-web-4', 'full-3'):
                 self.assertEqual(argv[:5], ['exec', 'env', 'GOMAXPROCS=2', *command])
                 self.assertEqual(argv[argv.index('--gate-jobs') + 1], '2')
             else:
