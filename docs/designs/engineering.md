@@ -291,6 +291,9 @@ code lanes are accepted only for the explicit successful documentation path.
 The process owner forwards cancellation, allows fixture cleanup and kills
 remaining owned groups. Logs and results include checked commit, lane and run
 attempt. Tests never need an online model account.
+The coding-development artifact keeps the source inventory, input digests,
+build reports, and diagnostics. The downloaded toolchain cache stays on the
+runner.
 
 The partition deliberately avoids per-file test selection, shared executable
 artifacts and a custom parallel process scheduler. Repeated runner setup is the
