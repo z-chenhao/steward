@@ -109,6 +109,24 @@ func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.
 	return s, r, h, a, p
 }
 
+func snapshotLoopDatabases(t *testing.T, store *Store) string {
+	t.Helper()
+	ctx := t.Context()
+	seed := t.TempDir()
+	if _, err := store.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "state.db")); err != nil {
+		t.Fatal(err)
+	}
+	history, err := sql.Open("sqlite", filepath.Join(filepath.Dir(store.path), "conversation.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = history.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "conversation.db"))
+	if err = errors.Join(err, history.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return seed
+}
+
 func echoLoopInput(text string) llm.GenerationResult {
 	args, _ := json.Marshal(struct {
 		Text string `json:"text"`

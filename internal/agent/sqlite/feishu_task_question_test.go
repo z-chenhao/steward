@@ -80,21 +80,10 @@ func prepareFeishuCardSeed(t *testing.T, review bool) feishuCardSeed {
 		}
 	}
 
-	seed := t.TempDir()
-	root := filepath.Dir(s.path)
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "state.db")); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "conversation.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "conversation.db"))
-	if err = errors.Join(err, db.Close()); err != nil {
-		t.Fatal(err)
-	}
+	seed := snapshotLoopDatabases(t, s)
 	if review {
-		if err := os.CopyFS(filepath.Join(seed, "artifacts"), os.DirFS(filepath.Join(root, "artifacts"))); err != nil {
+		artifacts := filepath.Join(filepath.Dir(s.path), "artifacts")
+		if err := os.CopyFS(filepath.Join(seed, "artifacts"), os.DirFS(artifacts)); err != nil {
 			t.Fatal(err)
 		}
 	}
