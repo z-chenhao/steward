@@ -620,6 +620,12 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('--part browser --timeout 120', browser)
         self.assertNotIn('--with-deps', browser)
 
+    def test_required_browser_and_infrastructure_share_existing_runner_budget(self):
+        lanes = {lane['lane']: lane for lane in ci.plan('software')['include']}
+        self.assertEqual(lanes['browser-infra']['browser'], 'true')
+        self.assertEqual(shlex.split(ci.command('browser-infra')),
+                         ['GOMAXPROCS=2', 'make', '-j2', 'test-browser-web', 'test-infra'])
+
     def test_lint_shares_frontend_setup_without_losing_checks(self):
         software = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(software['lint']['frontend'], 'true')
