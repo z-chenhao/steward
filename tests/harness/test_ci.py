@@ -84,6 +84,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands],
                               ('app', 'sqlite', 'web', 'other'))
         self.assertTrue(all(args[:2] == ['python3', 'tests/system/go_domains.py'] for args in domain_commands))
+        self.assertEqual([args[args.index('--package') + 1] for args in domain_commands if '--exclude-app-race' in args], ['app'])
         self.assertEqual(len(partitions), 7)
         for tokens in partitions:
             self.assertIn('-timeout=15m', tokens)

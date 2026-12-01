@@ -212,7 +212,8 @@ GitHub controls when each job starts.
   to balance its four workers.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
   Connected Apps uses one account race job and four App race shards. The
-  `browser-infra` and `browser-apps` jobs partition `make test-browser`. The App
+  App domain job delegates the overlapping roots to those required race shards.
+  The `browser-infra` and `browser-apps` jobs partition `make test-browser`. The App
   browser job runs two independent recipes at a time with their existing Go
   test deadlines. The lint
   lane also runs the frontend output and JavaScript runtime checks using the same setup.
