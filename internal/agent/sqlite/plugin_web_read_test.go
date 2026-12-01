@@ -323,6 +323,8 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		ref = putArtifact(t, s, artifactOwner(t, s), `{"version":1,"pages":[{"text":"`+strings.Repeat("x", 10000)+`"}]}`)
 		calls[0].Arguments = fmt.Sprintf(`{"responseId":%q}`, ref)
 	})
+	stopRenew := keepRunClaim(r, claim)
+	defer stopRenew()
 	grantWebReadFixture(t, s, claim, ref)
 	initial, err := h.Store.Status(ctx)
 	if err != nil {
@@ -336,6 +338,7 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		t.Fatal(err)
 	}
 	selectWebVersion(t, h, initial.Revision, "1.7.0", 5, 0)
+	stopRenew()
 	if err = r.Release(ctx, claim); err != nil {
 		t.Fatal(err)
 	}
@@ -347,6 +350,7 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		t.Fatal(err)
 	}
 	defer r.Release(ctx, next)
+	defer keepRunClaim(r, next)()
 	recovered := tool.Executor{Registry: executor.Registry, Store: r.ToolStore(next), Concurrency: 1}
 	results, err := recovered.Execute(ctx, exchange, calls)
 	if err != nil || len(results) != 1 || results[0].Error != nil {
