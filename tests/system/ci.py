@@ -35,7 +35,8 @@ SOFTWARE = {
     'browser-apps': ('make -j2 test-browser-apps-owner-http test-browser-apps-pages '
                      'test-browser-apps-directory-controls test-browser-apps-memory-inspector'),
     'tool-discovery': 'make test-tool-discovery',
-    'connected-apps': "make test-connected-apps-core APPS_SQLITE_RACE_ARGS='--exclude-part memory'",
+    'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
+                       "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'"),
     'browser-infra': 'make test-browser-web test-infra',
     'provider': 'npm test --prefix provider-bridge',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'

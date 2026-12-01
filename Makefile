@@ -111,8 +111,14 @@ test-memory:
 
 test-connected-apps: test-connected-apps-core test-connected-apps-app
 
+.PHONY: test-connected-apps-race test-connected-apps-sqlite
 test-connected-apps-core:
-	go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/... ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
+	$(MAKE) --no-print-directory -j1 test-connected-apps-race test-connected-apps-sqlite
+
+test-connected-apps-race:
+	$(if $(APPS_RACE_CPUS),GOMAXPROCS=$(APPS_RACE_CPUS) )go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/... ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
+
+test-connected-apps-sqlite:
 	python3 tests/system/race.py --part apps-sqlite $(APPS_SQLITE_RACE_ARGS)
 
 test-connected-apps-app:

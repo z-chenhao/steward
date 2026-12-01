@@ -204,7 +204,9 @@ class CIChecksTests(unittest.TestCase):
     def test_connected_apps_and_browser_regressions_are_required_software_lanes(self):
         root = Path(__file__).resolve().parents[2]
         lanes = {row['lane']: row for row in ci.plan('software')['include']}
-        self.assertEqual(ci.command('connected-apps'), "make test-connected-apps-core APPS_SQLITE_RACE_ARGS='--exclude-part memory'")
+        self.assertEqual(ci.command('connected-apps'),
+                         'make -j2 test-connected-apps-race test-connected-apps-sqlite '
+                         "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'")
         self.assertIn('connected-apps', lanes)
         app_lanes = sorted(lane for lane in lanes if lane.startswith('connected-apps-app-'))
         self.assertEqual([ci.command(lane) for lane in app_lanes],

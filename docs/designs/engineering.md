@@ -248,6 +248,9 @@ GitHub controls when each job starts.
   shares its build with the local provider and account product gates.
   The Feishu and local provider fixtures run serially to preserve their
   existing CLI command deadlines.
+  The Connected Apps core race lane runs the package checks on one Go CPU
+  while its three SQLite workers run on the other CPUs. Both use the same
+  test selectors and deadlines as the serial local target.
   Four lifecycle jobs each share one build
   across their Connected Apps and managed Intelligent UI checks. Connected Apps
   runs its CLI and meeting checks separately. Intelligent UI keeps its complete
