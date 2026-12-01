@@ -312,6 +312,7 @@ channel transport, the Connected Apps CLI and meeting checks, and the visual
 Intelligent UI flow. The separate Web, Connected Apps lifecycle, and managed
 Intelligent UI jobs use the required workflow's case inventory. The local
 `make test-full` command runs the complete gates.
+Extended Delivery runs two independent crash cases at a time.
 Other Ubuntu jobs cover the full Go race inventory across six App shards
 (`race.py --part app --shard K/6`), the other packages (`race.py --part other-packages`),
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`),

@@ -63,6 +63,7 @@ REGISTRY = {name: 'verify_' + name.replace('-', '_') + '.py' for name in GATE_NA
 REGISTRY['foundation'] = 'verify.py'
 EXTENDED_GATE_ARGS = {'channels': ('--group', 'transport'),
                       'connected-apps-plugins': ('--bootstrap-only',),
+                      'delivery': ('--scenario-jobs', '2'),
                       'intelligent-ui': ('--visual-only',)}
 
 JOURNEYS = {
