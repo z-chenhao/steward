@@ -14,7 +14,8 @@ import verify_channels
 import verify_connected_apps_plugins
 import verify_intelligent_ui
 from runner import CORE, EXTENDED_GATE_ARGS, parse_shard
-from go_domains import REQUIRED_RACE_PATTERNS, delegated_roots, matches as go_recipe_matches, recipes as go_recipes
+from go_domains import REQUIRED_RACE_PATTERNS, delegated_roots
+from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
 
 class CIChecksTests(unittest.TestCase):
@@ -335,7 +336,7 @@ class CIChecksTests(unittest.TestCase):
         recipe = subprocess.check_output(['make', '-n', 'test-tool-discovery'],
             cwd=Path(__file__).resolve().parents[2], text=True)
         args = shlex.split(recipe)
-        for flag in ('-race', '-count=1', '-timeout=15m'):
+        for flag in ('-race', '-count=1', '-timeout=15m', './internal/agent/sqlite'):
             self.assertIn(flag, args)
         pattern = args[args.index('-run') + 1]
         for name in ('TestToolDiscoveryOriginal288FrozenRankings',
@@ -684,9 +685,15 @@ class CIChecksTests(unittest.TestCase):
         other_races = {name for name in sqlite_roots
                        if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS['sqlite'])}
         web_coverage = {name for name in sqlite_roots if selected(name, web_races)}
+        discovery = shlex.split(ci.command('tool-discovery'))
+        discovery_recipe = shlex.split(subprocess.check_output(
+            [discovery[0], '--no-print-directory', '-n', *discovery[1:]], cwd=root, text=True))
+        discovery_coverage = {name for name in sqlite_roots if selected(name, [discovery_recipe])}
         self.assertIn('TestWebPluginExtractActualHTMLPDFUpgradeRetainedResourcesRollbackAndDisable',
                       web_coverage - other_races)
-        self.assertEqual(delegated_roots('sqlite', sqlite_roots), other_races | web_coverage)
+        self.assertIn('TestToolDiscoveryActualChildrenAndGrandchildrenKeepRootVersion',
+                      discovery_coverage - other_races)
+        self.assertEqual(delegated_roots('sqlite', sqlite_roots), other_races | web_coverage | discovery_coverage)
         for folder in ('cmd', 'internal', 'pkg'):
             for source in (root / folder).rglob('*_test.go'):
                 for name in re.findall(r'^func (TestWebPlugin\w+)\(', source.read_text(), re.MULTILINE):
