@@ -271,6 +271,9 @@ GitHub controls when each job starts.
   Its other four recipes run in pairs with two Go CPUs per recipe.
   The Web extraction job runs two independent Go race recipes at a time before
   its stock CLI gate.
+  The Main, Task and Child CI job runs up to two gates on its single build.
+  Each gate owns its processes, data and evidence. The runner stops the remaining
+  work if a gate fails and retains the results from any gates that started.
   Intelligent UI runs up to two independent scenarios at a time and writes
   each scenario's reports and screenshots to its own evidence directory.
 

@@ -23,11 +23,11 @@ class SystemRunnerTests(unittest.TestCase):
         self.binary.touch()
         self.output = self.root / 'evidence'
 
-    def drive(self, gates=('fixture',), drift=False, journey=None):
+    def drive(self, gates=('fixture',), drift=False, journey=None, jobs=1):
         registry = {'fixture': 'fixture.py', 'second': 'second.py'}
         before = {'source': 'one'}
         after = {'source': 'changed'} if drift else before
-        argv = ['--binary', str(self.binary), '--evidence', str(self.output)]
+        argv = ['--binary', str(self.binary), '--evidence', str(self.output), '--gate-jobs', str(jobs)]
         if journey is None:
             for gate in gates:
                 argv += ['--gate', gate]
@@ -76,6 +76,33 @@ class SystemRunnerTests(unittest.TestCase):
         self.assertEqual(result['results'][0]['returncode'], 7)
         self.assertFalse(result['passed'])
         self.assertFalse(marker.exists())
+
+    def test_parallel_failure_reaps_the_running_peer_and_retains_both_results(self):
+        ready = self.root / 'peer-ready'
+        cleaned = self.root / 'peer-cleaned'
+        self.script.write_text(
+            'from pathlib import Path\nimport time\n'
+            f'ready = Path({str(ready)!r})\n'
+            'deadline = time.monotonic() + 5\n'
+            'while not ready.exists() and time.monotonic() < deadline:\n'
+            '    time.sleep(.01)\n'
+            'raise SystemExit(7 if ready.exists() else 8)\n'
+        )
+        self.script.with_name('second.py').write_text(
+            'from pathlib import Path\nimport time\n'
+            'try:\n'
+            f'    Path({str(ready)!r}).touch()\n'
+            '    time.sleep(60)\n'
+            'finally:\n'
+            f'    Path({str(cleaned)!r}).touch()\n'
+        )
+        self.assertEqual(self.drive(('fixture', 'second'), jobs=2), 1)
+        result = json.loads((self.output / 'summary.json').read_text())
+        self.assertFalse(result['passed'])
+        self.assertEqual([(row['gate'], row['returncode']) for row in result['results']],
+                         [('fixture', 7), ('second', 130)])
+        self.assertTrue(all(row['owned_group_drained'] for row in result['results']))
+        self.assertTrue(cleaned.exists())
 
     def test_zero_exit_without_a_report_cannot_pass(self):
         self.script.write_text('pass\n')

@@ -116,6 +116,8 @@ def product_checks(lane, gates):
     selection = ' '.join('--gate ' + gate for gate in gates)
     if lane in ('startup-ui', 'tools-provider'):
         selection += ' --split-product-gates'
+    if lane == 'main-tasks':
+        selection += ' --gate-jobs 2'
     return f'python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
 
 
