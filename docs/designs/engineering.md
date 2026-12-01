@@ -372,7 +372,7 @@ The first, second, and fourth Web channel jobs and `full-3` run up to two
 product gates at a time after their initial checks.
 Extended Capabilities, Delivery, and Tools run two independent cases at a
 time. The required Tools job uses the same case concurrency.
-Other Ubuntu jobs cover the full Go race inventory across six App shards
+Other Ubuntu jobs cover the full Go race inventory across three App shards
 (`race.py --part app --shard K/6`), the other packages (`race.py --part other-packages`),
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`),
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).

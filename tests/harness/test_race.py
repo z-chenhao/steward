@@ -572,13 +572,13 @@ class AppsRaceInventoryTests(unittest.TestCase):
                 output.write_text('\n'.join(map(json.dumps, events(selected, race.APP))))
             return 0
 
-        for count in (4, 6):
+        for count in (2, 3, 4, 6):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as directory, \
                  patch.object(race, 'run_command', side_effect=execute), \
                  patch.object(race, 'cpu_budget', return_value=4), \
                  patch.object(race, 'timing_hints', return_value=costs):
                 combined = Counter()
-                pattern = race.APP_PATTERN if count == 4 else '.'
+                pattern = race.APP_PATTERN if count in (2, 4) else '.'
                 expected = [name for name in names if re.search(pattern, name)]
                 for index in range(1, count + 1):
                     result = race.run_batched_package(race.APP, Path(directory), threading.Event(),

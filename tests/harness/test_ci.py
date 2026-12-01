@@ -218,7 +218,7 @@ class CIChecksTests(unittest.TestCase):
         workflow = (root / '.github/workflows/regression.yml').read_text()
         race_packages = workflow.split('  race-packages:\n', 1)[1].split('  race-sqlite:\n', 1)[0]
         self.assertEqual(re.findall(r"part: app, shard: '([^']+)'", race_packages),
-                         [f'{index}/6' for index in range(1, 7)])
+                         [f'{index}/3' for index in range(1, 4)])
         self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
         self.assertEqual(shlex.split(ci.command('browser-infra')),
                          ['GOMAXPROCS=2', 'make', '-j3', 'test-browser-web', 'test-infra', 'WEB_BROWSER_GO_CPUS=1'])
