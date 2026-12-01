@@ -24,9 +24,8 @@ runs:
       with:
         go-version-file: go.mod
         cache-dependency-path: |
-          go.sum
-          .github/actions/ci-inputs/action.yml
-          ${{ inputs.sqlite-race-cache == 'true' && 'go.mod' || '' }}
+          go.mod
+          ${{ inputs.sqlite-race-cache == 'true' && 'go.sum' || '' }}
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: .node-version

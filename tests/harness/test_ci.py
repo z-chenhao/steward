@@ -606,7 +606,6 @@ class CIChecksTests(unittest.TestCase):
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         self.assertIn("if: inputs.go == 'true'", action)
         self.assertIn("if: inputs.sandbox == 'true'", action)
-        self.assertIn('.github/actions/ci-inputs/action.yml', action)
 
     def test_ubuntu_browser_dependencies_share_the_package_refresh(self):
         action = (Path(__file__).resolve().parents[2] / '.github/actions/ci-inputs/action.yml').read_text()
@@ -637,7 +636,10 @@ class CIChecksTests(unittest.TestCase):
         self.assertTrue({'mcp-race', 'memory-race', 'connected-apps', 'coding-development'} <= selected)
         self.assertFalse({'go', 'lint', 'provider', 'channels-web-1'} & selected)
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
-        self.assertIn("inputs.sqlite-race-cache == 'true' && 'go.mod'", action)
+        cache_paths = action.split('        cache-dependency-path: |\n', 1)[1].split('    - uses:', 1)[0]
+        self.assertEqual([line.strip() for line in cache_paths.splitlines()], [
+            'go.mod', "${{ inputs.sqlite-race-cache == 'true' && 'go.sum' || '' }}",
+        ])
         required = (root / '.github/workflows/ci.yml').read_text()
         self.assertEqual(required.count('sqlite-race-cache: ${{ matrix.sqlite_race_cache }}'), 2)
         extended = (root / '.github/workflows/regression.yml').read_text().split('  race-sqlite:\n', 1)[1]
