@@ -8,6 +8,7 @@ import base64
 import struct
 import zlib
 from contextlib import closing
+from functools import partial
 from http.server import ThreadingHTTPServer
 import json
 import os
@@ -21,6 +22,7 @@ import time
 from verify import STATE_SCHEMA_VERSION, require
 from provider_endpoint import Endpoint
 from codemode_peer import runtime_yaml, MAIN_DIRECT, WORKER_DIRECT
+from fixture_pool import current, run as run_process, run_cases
 
 def verify(binary, script):
     require(shutil.which("node") is not None, "Node is missing")
@@ -43,8 +45,8 @@ def verify(binary, script):
                 config.write_text(config.read_text()+runtime_yaml())
 
             def command(*args, ok=True, text=None):
-                p = subprocess.run([str(binary), "-config", str(config), *args], cwd=root, env=env,
-                                   input=text, text=True, capture_output=True, timeout=20)
+                p = run_process([str(binary), "-config", str(config), *args], cwd=root, env=env,
+                                input=text, text=True, capture_output=True, timeout=20)
                 require((p.returncode == 0) == ok, f"CLI {args[0:2]} unexpected result: {p.stderr}")
                 require("SYNTHETIC_LOCAL_KEY_NEVER_PERSIST" not in p.stdout + p.stderr, "credential in CLI output")
                 return json.loads(p.stdout) if ok else p.stderr
@@ -84,8 +86,8 @@ def verify(binary, script):
             # Real PNG -> scoped source -> offline Tesseract -> Tool result ->
             # text-only Pi HTTP. Kill after OCR commit, while the model waits.
             picture = Path(__file__).resolve().parents[2] / "internal/media/ocr/testdata/text.png"
-            saved = subprocess.run([str(binary), "-config", str(config), "artifact", "save", "scan.png", "image/png"],
-                                   input=picture.read_bytes(), capture_output=True, env=env, cwd=root, timeout=20)
+            saved = run_process([str(binary), "-config", str(config), "artifact", "save", "scan.png", "image/png"],
+                                input=picture.read_bytes(), capture_output=True, env=env, cwd=root, timeout=20)
             require(saved.returncode == 0, "OCR source upload failed")
             server.ocr_ref = json.loads(saved.stdout)["artifact_ref"]
             server.received_ocr, server.release_ocr = threading.Event(), threading.Event()
@@ -93,8 +95,10 @@ def verify(binary, script):
             command("chat", "send-parts", "local-ocr", text=json.dumps([
                 {"type": "text", "text": "OCR_INPUT: read the words in this scan."},
                 {"type": "image", "artifact_ref": server.ocr_ref}]))
-            child = subprocess.Popen([str(binary), "-config", str(config), "chat", "work"],
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=root)
+            owner = current()
+            start = owner.start if owner is not None else subprocess.Popen
+            child = start([str(binary), "-config", str(config), "chat", "work"],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=root)
             try:
                 require(server.received_ocr.wait(15), "OCR text never reached actual text-only provider")
                 child.kill(); child.communicate(timeout=10)
@@ -120,6 +124,8 @@ def verify(binary, script):
                 server.release_ocr.set()
                 if child.poll() is None: child.kill()
                 child.communicate(timeout=10)
+                if owner is not None:
+                    owner.retire(child)
 
             server.mode = "memory-disabled"
             command("chat", "send", "disabled-memory", text="Remember that I prefer tea and search for tea.")
@@ -386,6 +392,7 @@ if __name__ == "__main__":
     parser.add_argument('--live-model')
     parser.add_argument('--context-tokens', type=int, default=262144)
     parser.add_argument('--output-tokens', type=int, default=32768)
+    parser.add_argument('--scenario-jobs', type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     Path(args.evidence).unlink(missing_ok=True)
     if args.live_endpoint:
@@ -393,9 +400,13 @@ if __name__ == "__main__":
         result = verify_live_probe(Path(args.binary).resolve(), Path('provider-bridge/bridge.mjs').resolve(),
                                    args.live_endpoint, args.live_model, args.context_tokens, args.output_tokens)
     else:
-        result = verify(Path(args.binary).resolve(), Path('provider-bridge/bridge.mjs').resolve())
-        result['screenshot_projection'] = verify_screenshot_projection(Path(args.binary).resolve(), Path('provider-bridge/bridge.mjs').resolve())
-        result['user_images'] = verify_user_images(Path(args.binary).resolve(), Path('provider-bridge/bridge.mjs').resolve(),Path(args.evidence))
+        binary = Path(args.binary).resolve()
+        script = Path('provider-bridge/bridge.mjs').resolve()
+        checks = [partial(verify, binary, script), partial(verify_screenshot_projection, binary, script),
+                  partial(verify_user_images, binary, script, Path(args.evidence))]
+        result, screenshots, user_images = run_cases(checks, lambda check: check(), args.scenario_jobs)
+        result['screenshot_projection'] = screenshots
+        result['user_images'] = user_images
     Path(args.evidence).parent.mkdir(parents=True, exist_ok=True)
     Path(args.evidence).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"checks": len(result.get("checks", [])), "usage_rows": len(result["usage"]), "cleanup": result["cleanup"]}))
