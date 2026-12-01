@@ -38,7 +38,7 @@ COLD_STARTUP_TIMEOUT = 60
 
 
 class ChannelHarness(MainHarness):
-    def __init__(self, binary, root, platform, fixture='main'):
+    def __init__(self, binary, root, platform, fixture='main', *, selected_data=None):
         self.production_events = False
         self.platform = platform
         super().__init__(binary, root, fixture)
@@ -52,10 +52,13 @@ class ChannelHarness(MainHarness):
             self.config.write_text(self.config.read_text() + runtime_yaml())
         self.env.update(STEWARD_WEB_TEST_TOKEN=TOKEN, STEWARD_FEISHU_VERIFY='sandbox-verify-token',
                         STEWARD_FEISHU_ENCRYPT='sandbox-encrypt-key', STEWARD_FEISHU_ACCESS='sandbox-access-token')
-        # Opening a fresh runtime can verify and activate the shipped plugins.
-        self.bind = self.command('channel', 'manage', timeout=COLD_STARTUP_TIMEOUT,
-                                 text=json.dumps(dict(op='bind', channel='feishu', subject='sandbox-tenant:sandbox-app:owner',
-                                                      destination='bound-chat', enabled=True, version=0)))
+        if selected_data is None:
+            # Opening a fresh runtime can verify and activate the shipped plugins.
+            self.command('channel', 'manage', timeout=COLD_STARTUP_TIMEOUT,
+                         text=json.dumps(dict(op='bind', channel='feishu', subject='sandbox-tenant:sandbox-app:owner',
+                                              destination='bound-chat', enabled=True, version=0)))
+        else:
+            shutil.copytree(selected_data, root / 'data')
         self.process = None
 
     def enable_default_plugins(self):
@@ -326,13 +329,11 @@ def attention_workspace(binary, evidence, report):
         finally: h.cleanup()
 
 
-def feishu_topic_delivery(binary, report, managed=False):
+def feishu_topic_delivery(binary, report, *, selected_data=None):
     """Signed source -> real Actor -> frozen reply -> actual HTTP peer."""
     from urllib.parse import urlsplit
     with tempfile.TemporaryDirectory(prefix='steward-feishu-topics-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
         try:
             h.config.write_text(h.config.read_text() + '  workspace_url: https://owner-workspace.example.test\n')
             require(h.command('channel', 'status').get('workspace_link_scope') == 'configured_https',
@@ -403,12 +404,10 @@ def feishu_topic_delivery(binary, report, managed=False):
             h.cleanup()
 
 
-def feishu_task_questions(binary, report, managed=False):
+def feishu_task_questions(binary, report, *, selected_data=None):
     """Signed Card 2.0 input, real reply receipt, and the existing Main path."""
     with tempfile.TemporaryDirectory(prefix='steward-feishu-questions-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
         state = h.root / 'data/state.db'
 
         def rows(query, args=()):
@@ -580,13 +579,11 @@ def feishu_task_questions(binary, report, managed=False):
             h.cleanup()
 
 
-def feishu_artifact_reviews(binary, report, managed=False, mobile=False):
+def feishu_artifact_reviews(binary, report, *, mobile=False, selected_data=None):
     """Authenticated Workspace link and the exact review revision round trip."""
     from urllib.parse import urlsplit
     with tempfile.TemporaryDirectory(prefix='steward-feishu-reviews-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
 
         def rows(query, args=()):
             with closing(sqlite3.connect(h.root / 'data/state.db')) as db, db:

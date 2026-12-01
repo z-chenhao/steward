@@ -1085,7 +1085,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('feishu-plugins', CORE)
         self.assertEqual(REGISTRY['feishu-plugins'], 'verify_feishu_plugins.py')
         gate=(Path(__file__).resolve().parents[2]/'tests/system/verify_feishu_plugins.py').read_text()
-        self.assertIn('scenario(binary,business,managed=True)',gate)
+        self.assertIn('seed.enable_default_plugins()', gate)
+        self.assertIn("scenario(binary, business, selected_data=seed_root / 'data')", gate)
         for scenario in ('feishu_topic_delivery','feishu_task_questions','feishu_artifact_reviews'):
             self.assertIn(scenario,gate)
         self.assertIn('ModelSettings.*', ci.RACE)

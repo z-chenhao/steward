@@ -140,8 +140,16 @@ def run(binary,evidence):
             report=dict(checks=['actual fresh default graph and reviewed Owner cases','actual disabled/unchecked/ready/rejected trusted facts','independent executable guidance and exact rollback','stop/first cold read never restore native guidance','credential control remains available without presentation','zero message/upload effects and unchanged model configuration'],baseline=baseline,upgraded_graph=target,package_digest=installed['digest'],binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),scope='F-020 status and card/feedback presentation; trusted transport and authority retained')
             report['delivery_lifecycle']=delivery_lifecycle(binary,package,root/'delivery')
             business=dict(checks=[],scenarios={})
+            seed_root = root / 'business-seed'
+            seed_root.mkdir()
+            with Sandbox() as seed_platform:
+                seed = ChannelHarness(binary, seed_root, seed_platform, 'tasks')
+                try:
+                    seed.enable_default_plugins()
+                finally:
+                    seed.cleanup()
             for scenario in (feishu_topic_delivery,feishu_task_questions,feishu_artifact_reviews):
-                scenario(binary,business,managed=True)
+                scenario(binary, business, selected_data=seed_root / 'data')
             report['managed_business']=business
             evidence.write_text(json.dumps(report,indent=2)+'\n');return report
         finally:
