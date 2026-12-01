@@ -13,7 +13,7 @@ from verify_intelligent_ui import MANAGED_SHARDS
 
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
-APPS_RACE_SHARDS = 2
+APPS_RACE_SHARDS = 3
 MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)

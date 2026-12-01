@@ -212,7 +212,7 @@ GitHub controls when each job starts.
   four at a time after isolated Bridge, recorder, and local environment deadline
   checks. The App lane uses observed Linux durations to balance its four workers.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
-  Connected Apps uses one account race job and two App race shards. Each App
+  Connected Apps uses one account race job and three App race shards. Each App
   shard gives timing-sensitive roots the full CPU budget before running the
   remaining batches concurrently. The App domain job delegates its overlapping
   roots to those required race shards.
