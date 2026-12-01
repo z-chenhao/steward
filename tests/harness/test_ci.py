@@ -356,8 +356,7 @@ class CIChecksTests(unittest.TestCase):
         gates = [next_arg for args in commands for arg, next_arg in zip(args, args[1:])
                  if arg == '--gate' and next_arg in CORE]
         self.assertCountEqual(gates + ['channels'], CORE)
-        self.assertIn('--split-product-gates', ci.command('connected-apps-plugins'))
-        self.assertEqual(EXTENDED_GATE_ARGS['local-provider'], ('--scenario-jobs', '2'))
+        self.assertNotIn('local-provider', EXTENDED_GATE_ARGS)
         for kind in ('software', 'system'):
             for lane in ci.plan(kind)['include']:
                 self.assertTrue(ci.command(lane['lane']))
@@ -1031,8 +1030,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('./internal/tui', ci.RACE)
         self.assertIn('FeishuStatus.*', ci.RACE)
         self.assertIn('--gate feishu-plugins', ci.command('channels-web-1'))
-        self.assertIn('--split-product-gates', ci.command('channels-web-1'))
-        self.assertEqual(EXTENDED_GATE_ARGS['feishu-plugins'], ('--scenario-jobs', '2'))
+        self.assertNotIn('feishu-plugins', EXTENDED_GATE_ARGS)
         self.assertIn('feishu-plugins', CORE)
         self.assertEqual(REGISTRY['feishu-plugins'], 'verify_feishu_plugins.py')
         gate=(Path(__file__).resolve().parents[2]/'tests/system/verify_feishu_plugins.py').read_text()

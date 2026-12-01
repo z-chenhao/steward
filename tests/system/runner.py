@@ -65,9 +65,7 @@ EXTENDED_GATE_ARGS = {'capabilities': ('--scenario-jobs', '2'),
                       'channels': ('--group', 'transport'),
                       'connected-apps-plugins': ('--bootstrap-only',),
                       'delivery': ('--scenario-jobs', '2'),
-                      'feishu-plugins': ('--scenario-jobs', '2'),
                       'intelligent-ui': ('--visual-only',),
-                      'local-provider': ('--scenario-jobs', '2'),
                       'tools': ('--scenario-jobs', '2')}
 
 JOURNEYS = {

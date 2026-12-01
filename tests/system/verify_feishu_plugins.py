@@ -3,7 +3,6 @@
 import argparse
 from owner_inventory import check_default_owner
 from contextlib import closing
-from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -78,8 +77,10 @@ def delivery_lifecycle(binary,package,root):
         finally:
             h.cleanup()
 
-def status_lifecycle(binary, root):
-    with Sandbox() as platform:
+def run(binary,evidence):
+    evidence.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='feishu-status-') as tmp,Sandbox() as platform:
+        root=Path(tmp)
         disabled_root=root/'disabled';disabled_root.mkdir()
         disabled=MainHarness(binary,disabled_root,fixture='')
         require(disabled.command('channel','status')==dict(channel='feishu',mode='disabled',state='not_configured',action='Configure feishu and bind the exact owner and chat through channel manage.'),'actual disabled guidance changed')
@@ -137,41 +138,15 @@ def status_lifecycle(binary, root):
             require(after['config_version']==before['config_version'] and after.get('active_model_profile_id')==before.get('active_model_profile_id'),'guidance mutated model authority')
             require(not platform.send_attempts and not platform.messages and not platform.uploads,'status/check sent messages or uploaded files')
             report=dict(checks=['actual fresh default graph and reviewed Owner cases','actual disabled/unchecked/ready/rejected trusted facts','independent executable guidance and exact rollback','stop/first cold read never restore native guidance','credential control remains available without presentation','zero message/upload effects and unchanged model configuration'],baseline=baseline,upgraded_graph=target,package_digest=installed['digest'],binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),scope='F-020 status and card/feedback presentation; trusted transport and authority retained')
-            return report, package
+            report['delivery_lifecycle']=delivery_lifecycle(binary,package,root/'delivery')
+            business=dict(checks=[],scenarios={})
+            for scenario in (feishu_topic_delivery,feishu_task_questions,feishu_artifact_reviews):
+                scenario(binary,business,managed=True)
+            report['managed_business']=business
+            evidence.write_text(json.dumps(report,indent=2)+'\n');return report
         finally:
             h.cleanup();disabled.cleanup()
 
-
-def run(binary, evidence, scenario_jobs=1):
-    evidence.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='feishu-status-') as tmp:
-        root = Path(tmp)
-        (report, package), = run_cases([root], lambda path: status_lifecycle(binary, path), 1)
-
-        def business_check(scenario):
-            business=dict(checks=[],scenarios={})
-            scenario(binary,business,managed=True)
-            return business
-
-        scenarios = (feishu_topic_delivery, feishu_task_questions, feishu_artifact_reviews)
-        checks = [partial(delivery_lifecycle, binary, package, root/'delivery'),
-                  *(partial(business_check, scenario) for scenario in scenarios)]
-        report['delivery_lifecycle'], *results = run_cases(checks, lambda check: check(), scenario_jobs)
-        business = dict(checks=[], scenarios={})
-        for result in results:
-            require(not business['scenarios'].keys() & result['scenarios'].keys(),
-                    'duplicate Feishu business scenario')
-            business['scenarios'].update(result['scenarios'])
-            business['checks'].extend(result['checks'])
-        report['managed_business'] = business
-        evidence.write_text(json.dumps(report, indent=2)+'\n')
-        return report
-
-
 if __name__=='__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--evidence', type=Path, required=True)
-    parser.add_argument('--scenario-jobs', type=int, choices=(1, 2), default=1)
-    args = parser.parse_args()
-    print(json.dumps(run(args.binary.resolve(), args.evidence.resolve(), args.scenario_jobs)))
+    parser=argparse.ArgumentParser();parser.add_argument('--binary',type=Path,required=True);parser.add_argument('--evidence',type=Path,required=True);args=parser.parse_args()
+    print(json.dumps(run_cases([0],lambda _:run(args.binary.resolve(),args.evidence.resolve()),1)[0]))
