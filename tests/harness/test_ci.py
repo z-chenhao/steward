@@ -356,6 +356,8 @@ class CIChecksTests(unittest.TestCase):
         gates = [next_arg for args in commands for arg, next_arg in zip(args, args[1:])
                  if arg == '--gate' and next_arg in CORE]
         self.assertCountEqual(gates + ['channels'], CORE)
+        self.assertIn('--split-product-gates', ci.command('connected-apps-plugins'))
+        self.assertEqual(EXTENDED_GATE_ARGS['local-provider'], ('--scenario-jobs', '2'))
         for kind in ('software', 'system'):
             for lane in ci.plan(kind)['include']:
                 self.assertTrue(ci.command(lane['lane']))

@@ -242,7 +242,9 @@ GitHub controls when each job starts.
   the Feishu product gate. The Feishu delivery and business fixtures run two at
   a time after status verification, with separately owned runtime state.
   Connected Apps bootstrap shares its build with
-  the local provider and account product gates. Four lifecycle jobs each share one build
+  the local provider and account product gates. The local provider's CLI,
+  screenshot, and input fixtures use two workers with separate state and endpoints.
+  Four lifecycle jobs each share one build
   across their Connected Apps and managed Intelligent UI checks. Connected Apps
   runs its CLI and meeting checks separately. Intelligent UI keeps its complete
   visual flow in the startup job. The memory shards own the SQLite
