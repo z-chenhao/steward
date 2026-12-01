@@ -46,11 +46,12 @@ TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
 SHARD_ONE_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
                     'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
                     'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
-# Preserve the fixture deadlines for paged MCP and stop/append convergence.
-# These tests get the full CPU budget in their assigned shards.
+# Give checks with tight fixture deadlines the full CPU budget in their shards.
 SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog',
                  'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog',
-                 'TestTaskControlAppendWaitsOutsideTransactionForPauseBoundary']
+                 'TestTaskControlAppendWaitsOutsideTransactionForPauseBoundary',
+                 'TestTasksRunConcurrentlyAndMainRetainsReservedSlot',
+                 'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument']
 # The full migration history needs its own deadline and native Go parallelism.
 SQLITE_MIGRATION_HISTORY = 'TestTaskMigrationFromEveryPriorVersion'
 # Independently compiled plugin and retained-version cases have enlarged this
