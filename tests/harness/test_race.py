@@ -141,8 +141,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         self.assertEqual(shards, local_memory)
         self.assertEqual(deduplicated + shards, capabilities | local_memory)
 
-    def test_only_capabilities_can_delegate_to_the_memory_race_part(self):
-        for part, excluded in ((None, 'memory'), ('apps-sqlite', 'memory'),
+    def test_memory_delegation_requires_a_targeted_sqlite_race(self):
+        for part, excluded in ((None, 'memory'), ('apps', 'memory'), ('sqlite', 'memory'),
                                ('memory', 'memory'), ('capabilities-sqlite', 'github-sqlite')):
             with self.subTest(part=part, excluded=excluded), self.assertRaises(ValueError):
                 race.main(part, exclude_part=excluded)
