@@ -176,6 +176,7 @@ func TestLoopHostLeavesRoomForBridgeGenerationAndCleanup(t *testing.T) {
 }
 
 func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
+	const inputCount = 32
 	s, r, h, a, p := loopFixture(t)
 	// Hold the first tool until the model sees its real pending receipt. The
 	// remaining calls can finish either before or after their synchronous window.
@@ -216,9 +217,9 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 	a2 := a
 	a2.Store = other.Runs(h, a.Registry)
 	var wg sync.WaitGroup
-	receipts := make(chan agent.Receipt, 32)
-	errs := make(chan error, 32)
-	for i := 0; i < 32; i++ {
+	receipts := make(chan agent.Receipt, inputCount)
+	errs := make(chan error, inputCount)
+	for i := range inputCount {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -266,31 +267,56 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(messages) != 64 {
-		t.Fatal("semantic message count", len(messages))
-	}
-	for i, m := range messages {
-		if m.Sequence != int64(i+1) {
-			t.Fatal("sequence gap")
-		}
-		if i < 32 && m.Role != "user" {
-			t.Fatal("trace leaked into conversation")
-		}
-	}
-	businessRequests, receivedDeferred := 0, false
+	seenGenerations := make(map[string]bool, len(p.requests))
+	inputRequests := make(map[string]int, inputCount)
+	pendingRequests, receivedDeferred := 0, false
 	for _, request := range p.requests {
-		if len(request.Tools) != 0 {
-			businessRequests++
+		if seenGenerations[request.GenerationID] {
+			t.Fatal("provider replayed a frozen generation", request.GenerationID)
+		}
+		seenGenerations[request.GenerationID] = true
+		last := request.Messages[len(request.Messages)-1]
+		if len(request.Tools) != 0 && contextbuilder.IsInput(last) {
+			inputRequests[last.Text]++
+		}
+		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
+			pendingRequests++
 		}
 		for _, message := range request.Messages {
 			receivedDeferred = receivedDeferred || message.Source != nil && message.Source.Kind == "tool_results"
 		}
 	}
-	if !receivedDeferred {
-		t.Fatal("model did not receive the held tool's deferred result")
+	if pendingRequests == 0 || !receivedDeferred {
+		t.Fatal("model did not receive the held tool's pending receipt and deferred result")
 	}
-	if businessRequests != 64 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE status='succeeded'`) != 32 || scalar(t, s, `SELECT count(*) FROM delivery_request`) != 32 {
-		t.Fatal("wrong provider/tool/delivery counts")
+	if len(inputRequests) != inputCount {
+		t.Fatalf("provider saw %d distinct inputs, want %d", len(inputRequests), inputCount)
+	}
+	for i := range inputCount {
+		if input := fmt.Sprintf("message %d", i); inputRequests[input] != 1 {
+			t.Fatalf("provider saw %q %d times", input, inputRequests[input])
+		}
+	}
+	invocations := scalar(t, s, `SELECT count(*) FROM tool_invocation`)
+	uniqueResults := scalar(t, s, `SELECT count(DISTINCT arguments_json) FROM tool_invocation WHERE status='succeeded' AND attempt_count=1`)
+	if invocations != inputCount || uniqueResults != inputCount {
+		t.Fatalf("got %d invocations and %d distinct single-attempt results, want %d each", invocations, uniqueResults, inputCount)
+	}
+	// A pending receipt can receive its own acknowledgement before the final
+	// result arrives. Every committed reply still needs exactly one delivery.
+	deliveries := scalar(t, s, `SELECT count(*) FROM delivery_request`)
+	matched := scalar(t, s, `SELECT count(*) FROM main_reply JOIN delivery_request USING(message_id, delivery_id)`)
+	if deliveries < inputCount || deliveries > inputCount+pendingRequests || matched != deliveries || len(messages) != inputCount+deliveries {
+		t.Fatalf("conversation=%d deliveries=%d matched=%d pending acknowledgements=%d", len(messages), deliveries, matched, pendingRequests)
+	}
+	for i, m := range messages {
+		role := "user"
+		if i >= inputCount {
+			role = "assistant"
+		}
+		if m.Sequence != int64(i+1) || m.Role != role {
+			t.Fatalf("conversation message %d: sequence=%d role=%s, want %s", i, m.Sequence, m.Role, role)
+		}
 	}
 	if scalar(t, s, `SELECT count(*) FROM run WHERE status='completed'`) != 1 {
 		t.Fatal("run not complete")
