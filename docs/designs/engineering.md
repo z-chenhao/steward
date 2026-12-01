@@ -223,9 +223,10 @@ GitHub controls when each job starts.
   test deadlines. The managed Interface browser lifecycle has a separate
   five-minute Go invocation from the owner HTTP editorial, settings, and logo
   checks. The lint job reuses its frontend and browser setup.
-  The provider lane skips Go cache setup and Linux sandbox packages.
-  Its deadline checks run the production bridge and HTTP transport on Go's
-  test clock, keeping the original timeout values and cancellation assertions.
+  The `tools-provider` lane builds Steward once for the provider-bridge tests
+  and its product gates. The deadline checks run the production bridge and
+  HTTP transport on Go's test clock with the original timeout values and
+  cancellation assertions.
   Jobs that compile the SQLite race package use a separate Go build cache.
   That cache is populated by a job that runs the instrumented SQLite package.
   Coding uses it for the host test binaries. Its disposable container still
@@ -240,9 +241,10 @@ GitHub controls when each job starts.
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
   `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
   and `coding-development`. The MCP, Computer, and tool-discovery product gates
-  use the same build in `plugin-contracts`. The channel lanes run transport
-  and four disjoint Web shards. Each Web job keeps the verified browser
-  concurrency for its CPU budget. The first Web shard shares its build with
+  use the same build in `plugin-contracts`. Four jobs cover disjoint Web
+  channel shards. The third shares its Steward build with channel transport.
+  On a four-CPU runner, the two groups run concurrently with two Go CPUs
+  each and write separate reports. The first Web shard shares its build with
   the Feishu product gate. The fourth Web shard shares its build with the
   Memory maintenance and recall product gates. Connected Apps bootstrap
   shares its build with the local provider and account product gates.
@@ -258,14 +260,14 @@ GitHub controls when each job starts.
   race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
-  Channels partitions its Web and transport scenarios across two runners.
   The Web group runs up to four independent scenarios at a time when at least
   16 logical CPUs are available. Smaller runners execute the scenarios serially.
   Each scenario writes to an isolated directory before the gate assembles the report.
   The ordinary local gate still runs both groups.
-  Three Artifact SQLite race shards keep serial execution and the original
-  package deadline within each shard. Each job then runs a disjoint part of the
-  Capabilities SQLite race inventory with its existing CPU and deadline rules.
+  Each of the three Artifact SQLite race jobs gives timing-sensitive tests
+  the full CPU budget first. Other Artifact batches run two at a time on a
+  four-CPU runner. Each job then runs its Capabilities shard, with one worker
+  per CPU after the isolated tests. Both suites keep their package deadlines.
   The Artifact lifecycle job runs the native race checks and the CLI gate.
   The GitHub plugin job builds the distribution and gives the background
   watcher race check the full runner CPU budget. The remaining bundle and
@@ -301,10 +303,14 @@ The end-to-end target is under five minutes for each PR, main, and extended
 workflow. Measure the time from workflow creation to its final successful job
 on GitHub, including queue and setup time.
 
-Hosted Ubuntu setup keeps the runner mirror order and adds an official Ubuntu
-mirror on a separate network. APT index and install steps have 150-second and
-180-second process limits. Locked npm and browser setup has 120-second stage
-limits with owned-child cleanup. A dependency download failure fails the lane.
+Hosted Ubuntu setup keeps the runner's APT index mirror order and gives the
+MIT Ubuntu archive priority for package downloads. APT index and install steps
+have 150-second and 180-second process limits. Locked npm and browser setup has
+a 120-second limit per stage with owned-child cleanup. A dependency download
+failure fails the lane.
+The three jobs that pair Artifact and Capabilities SQLite races and the ordinary
+extended SQLite jobs install the sandbox packages without Tesseract. The
+historical SQLite jobs and product jobs install Tesseract for native OCR coverage.
 
 The dedicated `connected-apps` software lane runs `make test-connected-apps`: focused race checks for the Composio adapter, account lifecycle, migration, approval/replay and registry boundaries. `browser-infra` also runs the maintained Apps lifecycle and shared-help browser gate, retaining its screenshots with other lane evidence. Neither lane needs a live Composio key.
 
@@ -358,6 +364,8 @@ runtime. Eight of those jobs also run the required workflow's Web channel,
 Connected Apps lifecycle, and managed Intelligent UI checks. Each job builds
 Steward once and uses that executable for its assigned checks. The local
 `make test-full` command runs the complete gates.
+The first, second, and fourth Web channel jobs and `full-3` run up to two
+product gates at a time after their initial checks.
 Extended Capabilities, Delivery, and Tools run two independent cases at a
 time. The required Tools job uses the same case concurrency.
 Other Ubuntu jobs cover the full Go race inventory across six App shards
@@ -366,6 +374,7 @@ eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-hi
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
 The ordinary SQLite shards use median test durations from recent complete
 GitHub runs to distribute the discovered tests across shards and batches.
+The runner gives one CPU to each batch after the isolated tests.
 App and RSI balance batches across up to two workers using hosted race timings. The
 driver discovers every test from Go and retains the 15-minute deadline for each
 batch. The short Bridge and recorder checks retain isolated execution in the
