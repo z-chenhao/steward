@@ -313,8 +313,10 @@ Other Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
-App and RSI run in batches with the same 15-minute deadline for each batch. The short
-Bridge and recorder checks retain isolated execution in the packages job.
+App and RSI balance batches across two workers using hosted race timings. The
+driver discovers every test from Go and retains the 15-minute deadline for each
+batch. The short Bridge and recorder checks retain isolated execution in the
+packages job.
 Each historical upgrade shard has a 15-minute process with the full test CPU
 budget. It builds the historical seed in version order, then upgrades the
 selected copies in parallel. The migration catalog determines the expected

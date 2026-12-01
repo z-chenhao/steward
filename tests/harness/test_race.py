@@ -520,7 +520,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
                     result = race.run_batched_package(race.APP, Path(directory), threading.Event(), race.APP_PATTERN)
                 self.assertEqual(result['returncode'] == 0, fault is None)
                 self.assertEqual(result['expected_tests'], names)
-                self.assertEqual(len(result['workers']), 3)
+                self.assertEqual(len(result['workers']), 4)
                 self.assertLessEqual(result['cpu_budget'], 2)
                 for command in commands:
                     for flag in ('-race', '-count=1', '-timeout=15m'):

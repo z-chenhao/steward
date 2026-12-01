@@ -122,21 +122,24 @@ def test_names(text, package=SQLITE):
     return names
 
 
-def timing_hints():
-    return json.loads(Path(__file__).with_name('race_timings.json').read_text())['seconds']
+def timing_hints(package=SQLITE):
+    data = json.loads(Path(__file__).with_name('race_timings.json').read_text())
+    if package == SQLITE:
+        return data['seconds']
+    return data['package_seconds'][package.rsplit('/', 1)[-1]]
 
 
 def partitions(names, workers, seconds=None, maximum_size=None):
     if not names or len(names) != len(set(names)) or workers < 1:
-        raise ValueError('invalid SQLite partition inventory')
+        raise ValueError('invalid test partition inventory')
     if maximum_size is not None and (maximum_size < 1 or workers * maximum_size < len(names)):
-        raise ValueError('invalid SQLite maximum batch size')
+        raise ValueError('invalid test maximum batch size')
     count = min(workers, len(names))
     if seconds is None:
         return [names[i::workers] for i in range(count)]
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or
            not math.isfinite(value) or value <= 0 for value in seconds.values()):
-        raise ValueError('invalid SQLite timing hint')
+        raise ValueError('invalid test timing hint')
     known = [seconds[name] for name in names if name in seconds]
     fallback = sum(known) / len(known) if known else 1
     # Hints affect placement only. Discovery admits every new Test/Example/Fuzz
@@ -345,10 +348,11 @@ def run_batched_package(package, folder, stopped, pattern='.'):
         show_failure(diagnostics, code)
         return dict(row, returncode=code, wall_seconds=time.monotonic() - started)
     names = test_names(listing.read_text(), package)
-    batches = [names[start:start + PACKAGE_BATCH_SIZE] for start in range(0, len(names), PACKAGE_BATCH_SIZE)]
+    budget = min(2, cpu_budget())
+    batch_count = min(len(names), budget * math.ceil(len(names) / (PACKAGE_BATCH_SIZE * budget)))
+    batches = partitions(names, batch_count, timing_hints(package), maximum_size=PACKAGE_BATCH_SIZE)
     jobs = [(f'{name}-{i + 1}', RACE + ['-p=1', '-json', '-run', '^(' + '|'.join(batch) + ')$', package], batch, 1)
             for i, batch in enumerate(batches)]
-    budget = min(2, cpu_budget())
     drive = partial(drive_batch, folder=folder, stopped=stopped, package=package)
     with ThreadPoolExecutor(max_workers=budget) as pool:
         workers = list(pool.map(drive, jobs))
