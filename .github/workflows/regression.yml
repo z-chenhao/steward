@@ -142,6 +142,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-inputs
+        with:
+          sqlite-race-cache: 'true'
       - name: Race detector sqlite shard
         env:
           RACE_PART: ${{ matrix.part }}

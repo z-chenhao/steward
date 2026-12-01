@@ -214,6 +214,8 @@ GitHub controls when each job starts.
   `browser-apps` partitioning `make test-browser`. The lint lane also runs
   the frontend output and JavaScript runtime checks using the same setup.
   The provider lane skips Go cache setup and Linux sandbox packages.
+  Jobs that compile the SQLite race package use a separate Go build cache.
+  That cache is populated by a job that runs the instrumented SQLite package.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
   SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`

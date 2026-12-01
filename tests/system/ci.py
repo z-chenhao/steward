@@ -45,6 +45,10 @@ MANAGED_UI_LANES = {f'intelligent-ui-managed-{index}': f'--managed-shard {index}
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
+SQLITE_RACE_CACHE_LANES = {
+    'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
+    'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
+}
 
 
 def plan(kind):
@@ -73,6 +77,7 @@ def plan(kind):
     return dict(include=[dict(
         lane=name,
         go=str(name != 'provider').lower(),
+        sqlite_race_cache=str(name in SQLITE_RACE_CACHE_LANES).lower(),
         sandbox=str(name != 'provider').lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')

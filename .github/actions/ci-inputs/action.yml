@@ -4,6 +4,9 @@ inputs:
   go:
     description: Install Go toolchain and module/build cache
     default: 'true'
+  sqlite-race-cache:
+    description: Use the Go cache populated by SQLite race jobs
+    default: 'false'
   sandbox:
     description: Install Linux bubblewrap/util-linux/OCR sandbox dependencies
     default: 'true'
@@ -23,6 +26,7 @@ runs:
         cache-dependency-path: |
           go.sum
           .github/actions/ci-inputs/action.yml
+          ${{ inputs.sqlite-race-cache == 'true' && 'go.mod' || '' }}
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: .node-version

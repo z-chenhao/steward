@@ -66,6 +66,7 @@ jobs:
       - uses: ./.github/actions/ci-inputs
         with:
           go: ${{ matrix.go }}
+          sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
           sandbox: ${{ matrix.sandbox }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
@@ -97,6 +98,7 @@ jobs:
       - uses: ./.github/actions/ci-inputs
         with:
           go: ${{ matrix.go }}
+          sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
           sandbox: ${{ matrix.sandbox }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}

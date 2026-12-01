@@ -542,6 +542,20 @@ class CIChecksTests(unittest.TestCase):
             'npm test --prefix runtime/javascript',
         ])
 
+    def test_sqlite_race_builds_have_a_separate_go_cache(self):
+        root = Path(__file__).resolve().parents[2]
+        lanes = [lane for kind in ('software', 'system') for lane in ci.plan(kind)['include']]
+        selected = {lane['lane'] for lane in lanes if lane['sqlite_race_cache'] == 'true'}
+        self.assertEqual(selected, ci.SQLITE_RACE_CACHE_LANES)
+        self.assertTrue({'mcp-race', 'memory-race', 'connected-apps'} <= selected)
+        self.assertFalse({'go', 'lint', 'provider', 'channels-web-1'} & selected)
+        action = (root / '.github/actions/ci-inputs/action.yml').read_text()
+        self.assertIn("inputs.sqlite-race-cache == 'true' && 'go.mod'", action)
+        required = (root / '.github/workflows/ci.yml').read_text()
+        self.assertEqual(required.count('sqlite-race-cache: ${{ matrix.sqlite_race_cache }}'), 2)
+        extended = (root / '.github/workflows/regression.yml').read_text().split('  race-sqlite:\n', 1)[1]
+        self.assertIn("sqlite-race-cache: 'true'", extended)
+
     def test_managed_memory_inspector_browser_is_required(self):
         root = Path(__file__).resolve().parents[2]
         recipe = subprocess.check_output(['make', '-n', 'test-browser'], cwd=root, text=True)
