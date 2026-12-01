@@ -16,14 +16,13 @@ import time
 
 from ci import command as ci_command
 from race import (
-    APP, APP_PATTERN, MEMORY_PATTERN, SERIAL_SQLITE, SQLITE, SQLITE_MIGRATION_HISTORY,
-    SQLITE_PATTERNS, cpu_budget, partitions, timing_hints,
+    APP, APP_PATTERN, BRIDGE, MEMORY_PATTERN, RECORDER, SERIAL_SQLITE, SQLITE,
+    SQLITE_MIGRATION_HISTORY, SQLITE_PATTERNS, cpu_budget, partitions, timing_hints,
 )
 from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
-GO = ['go', 'test', '-p', '1', '-timeout=15m']
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
 REQUIRED_RACE_PATTERNS = {
     'app': (APP_PATTERN,),
@@ -33,12 +32,16 @@ REQUIRED_RACE_PATTERNS = {
 }
 
 
+def go_test(workers=1):
+    return ['go', 'test', '-p', str(workers), '-timeout=15m']
+
+
 def recipes(suite='domains'):
     output = subprocess.check_output(['make', '--no-print-directory', '-n', f'test-go-{suite}'], cwd=ROOT, text=True)
     commands = [shlex.split(line) for line in output.splitlines() if line.startswith('go test ')]
     for command in commands:
         selector = command[6:-1]
-        if (command[:6] != [*GO, './...'] or command[-1] != '-count=1'
+        if (command[:6] != [*go_test(), './...'] or command[-1] != '-count=1'
                 or selector[::2] not in (['-run'], ['-skip'], ['-run', '-skip'])
                 or len(selector) % 2
                 or any(not re.fullmatch(r'\^Test(?:\([A-Za-z|]+\)|[A-Za-z]+)', pattern)
@@ -208,7 +211,8 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
             packages = [PACKAGES[part]]
         if not packages or len(set(packages)) != len(packages):
             raise ValueError('empty or duplicate Go domain package inventory')
-        flags = [*GO, '-count=1', '-json']
+        reporting = ['-count=1', '-json']
+        flags = [*go_test(), *reporting]
 
         def run(name, command, cpus=None):
             path = folder / (name + '.jsonl')
@@ -241,14 +245,25 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
 
         if part == 'other':
             races = web_bootstrap_race() if exclude_required_races else {}
+            budget = cpu_budget()
+            workers = min(workers, budget)
+            package_flags = [*go_test(workers), *reporting]
+            worker_cpus = 1 if workers > 1 else None
             rows = []
             for i, (selector, selected) in enumerate(zip(commands, selections), start=1):
                 if races:
                     selected, selector, delegated = delegate_web_bootstrap(selected, selector, races)
                     required_race_roots.extend(delegated)
                 active = {package: roots for package, roots in selected.items() if roots}
+                if workers > 1:
+                    # These packages check short real-time deadlines.
+                    for package in (BRIDGE, RECORDER):
+                        if package in active:
+                            isolated = {package: active.pop(package)}
+                            name = f'other-{i}-{package.rsplit("/", 1)[-1]}'
+                            rows.append(audit(name, [*flags, *selector, package], isolated, budget))
                 if active:
-                    rows.append(audit(f'other-{i}', [*flags, *selector, *active], active))
+                    rows.append(audit(f'other-{i}', [*package_flags, *selector, *active], active, worker_cpus))
         else:
             package, = packages
             names = [name for selected in selections for name in selected[package]]
@@ -291,8 +306,8 @@ if __name__ == '__main__':
     parser.add_argument('--exclude-required-races', action='store_true', help='Run overlapping roots in their required race jobs')
     parser.add_argument('--evidence', type=Path)
     args = parser.parse_args()
-    if args.workers < 1 or (args.package == 'other' and args.workers != 1):
-        parser.error('a positive worker count is required and remaining packages run serially')
+    if args.workers < 1:
+        parser.error('a positive worker count is required')
     part = args.package
     if args.suite == 'core' and part not in ('sqlite', 'other'):
         parser.error('the core suite separates SQLite from the remaining packages')

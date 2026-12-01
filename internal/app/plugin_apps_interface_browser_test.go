@@ -83,8 +83,13 @@ func runAppsInterfaceBrowsers(t *testing.T, versions []string, script, evidenceV
 	ctx := context.Background()
 	carrier := filepath.Join(t.TempDir(), "steward")
 	buildTestBinary(t, "../../cmd/steward", carrier)
+	workers := make(chan struct{}, 2)
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			workers <- struct{}{}
+			defer func() { <-workers }()
+
 			root := t.TempDir()
 			cfg, err := config.Load("", func(key string) (string, bool) { return root, key == "STEWARD_DATA_ROOT" })
 			if err != nil {
