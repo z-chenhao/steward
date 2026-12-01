@@ -414,8 +414,10 @@ def main(part=None, shard=None, exclude_part=None):
             elif name in ('app', 'rsi'):
                 row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.')
             else:
-                command, metrics = RACE + (['-p=1'] if name == 'other-packages' else []) + selected, {}
-                env = dict(os.environ, GOMAXPROCS='1') if name == 'other-packages' else os.environ.copy()
+                command, metrics, env = RACE + selected, {}, os.environ.copy()
+                if name == 'other-packages':
+                    command.insert(len(RACE), f'-p={max(1, cpu_budget() - 1)}')
+                    env['GOMAXPROCS'] = '1'
                 started = time.monotonic()
                 code = run_command(command, env, folder / (name + '.log'), stopped, metrics)
                 row = dict(name=name, packages=selected, command=command, returncode=code,
