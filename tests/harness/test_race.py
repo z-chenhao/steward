@@ -58,7 +58,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
     def test_memory_selection_admits_new_roots_and_rejects_lost_or_repeated_evidence(self):
         names = [*race.SERIAL_SQLITE, 'TestUnrelated', 'TestFreshMemoryRegression',
                  'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs']
-        expected = {'TestFreshMemoryRegression', 'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs'}
+        isolated = 'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection'
+        expected = {'TestFreshMemoryRegression', 'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs', isolated}
         for fault in (None, 'missing', 'duplicate'):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 commands = []
@@ -68,8 +69,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     if '-list' in command:
                         output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
                     else:
-                        self.assertEqual(env['GOMAXPROCS'], '1')
                         selected = command[command.index('-run') + 1][2:-2].split('|')
+                        self.assertEqual(env['GOMAXPROCS'], '4' if selected == [isolated] else '1')
                         if 'TestFreshMemoryRegression' in selected:
                             if fault == 'missing':
                                 selected.remove('TestFreshMemoryRegression')
@@ -81,8 +82,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                      patch.object(race, 'cpu_budget', return_value=4):
                     result = race.run_remainder([race.SQLITE], Path(directory), threading.Event(), memory=True)
                 self.assertEqual(set(result['expected_tests']), expected)
-                self.assertLessEqual(len(result['workers']), 3)
-                self.assertFalse(result['isolated_tests'])
+                self.assertLessEqual(len(result['workers']), 4)
+                self.assertEqual(result['isolated_tests'], [isolated])
                 self.assertEqual(result['returncode'] == 0, fault is None)
                 self.assertEqual(result['selection_complete'], fault is None)
                 for command in commands:
@@ -90,11 +91,13 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                         self.assertIn(flag, command)
 
     def test_capabilities_can_delegate_every_overlapping_root_to_the_memory_shards(self):
-        capabilities_only = {'TestMainQueuesSecondRequest', 'TestCodingEnvironmentRecovers'}
-        memory_only = {'TestFreshMemoryRegression', 'TestObjectIDs'}
+        capabilities_only = {'TestMainQueuesSecondRequest', 'TestCodingEnvironmentRecovers',
+                             'TestMainQueuesSecondRequestUntilFirstTaskHandoffReply'}
+        memory_only = {'TestFreshMemoryRegression', 'TestObjectIDs',
+                       'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection'}
         shared = {'TestRecallFrozenPerTurnAndFenced', 'TestCodingCheckLateForgetRejectsPlan',
                   'TestUIFormViewSnapshotReceiptRecoveryRetainsOriginalGraphAndForgetFence'}
-        names = [*race.SERIAL_SQLITE, 'TestUnrelated', *sorted(capabilities_only | memory_only | shared)]
+        names = sorted(set(race.SERIAL_SQLITE) | {'TestUnrelated'} | capabilities_only | memory_only | shared)
 
         def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
@@ -103,8 +106,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             if '-list' in command:
                 output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
             else:
-                self.assertEqual(env['GOMAXPROCS'], '1')
                 selected = command[command.index('-run') + 1][2:-2].split('|')
+                self.assertEqual(env['GOMAXPROCS'], '4' if set(selected) <= set(race.SERIAL_SQLITE) else '1')
                 output.write_text('\n'.join(map(json.dumps, events(selected))))
             return 0
 
@@ -610,7 +613,8 @@ class AppsRaceInventoryTests(unittest.TestCase):
                 output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
             else:
                 selected = command[command.index('-run') + 1][2:-2].split('|')
-                batches.append(selected)
+                if env['GOMAXPROCS'] == '1':
+                    batches.append(selected)
                 output.write_text('\n'.join(map(json.dumps, events(selected))))
             return 0
 
