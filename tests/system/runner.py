@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic application regressions; no model evaluation or release grading."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import errno
 import hashlib
@@ -109,6 +110,17 @@ def runner_hardware():
     return info
 
 
+def cpu_budget(*, ceiling=4):
+    limits = [ceiling, os.cpu_count() or 1]
+    if hasattr(os, 'sched_getaffinity'):
+        limits.append(len(os.sched_getaffinity(0)))
+    if os.environ.get('GOMAXPROCS'):
+        limits.append(int(os.environ['GOMAXPROCS']))
+    if min(limits) < 1:
+        raise ValueError('invalid CPU budget')
+    return min(limits)
+
+
 def group_alive(pgid):
     """Ignore exited zombies; they own no running work or listening sockets."""
     try:
@@ -193,12 +205,21 @@ def parse_shard(spec):
     return index, total
 
 
+def parse_gate_group(spec):
+    count, delimiter, names = spec.partition(':')
+    if not delimiter or count not in ('1', '2', '3', '4') or not names:
+        raise argparse.ArgumentTypeError('expected CPUS:GATE[,GATE...]')
+    return int(count), names.split(',')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=('core', 'full'), default='core')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--gate', action='append')
     selection.add_argument('--journey', choices=JOURNEYS, help='run the gates for a documented user journey')
+    selection.add_argument('--parallel-group', action='append', type=parse_gate_group,
+                           help='Run CPUS:GATE[,GATE...] in one independent fixture group')
     parser.add_argument('--shard', help='Optional K/N shard (1-indexed) for the full suite')
     parser.add_argument('--split-product-gates', action='store_true',
                         help='Use the cases assigned to the product matrix')
@@ -207,14 +228,16 @@ def main(argv=None):
     parser.add_argument('--binary', type=Path, default=Path('bin/steward'))
     parser.add_argument('--evidence', type=Path, default=Path('evidence/e2e'))
     args = parser.parse_args(argv)
-    if args.split_product_gates and not (args.gate or (args.suite == 'full' and args.shard)):
+    if args.split_product_gates and not (args.gate or args.parallel_group or (args.suite == 'full' and args.shard)):
         parser.error('--split-product-gates requires explicit gates or a full-suite shard')
     if args.journey:
         names = JOURNEYS[args.journey]
+    elif args.parallel_group:
+        names = [name for _, group in args.parallel_group for name in group]
     else:
         names = args.gate or (CORE if args.suite == 'core' else tuple(REGISTRY))
     if args.shard is not None:
-        if args.suite != 'full' or args.gate or args.journey:
+        if args.suite != 'full' or args.gate or args.journey or args.parallel_group:
             parser.error('--shard requires the full suite without explicit gates or a journey')
         try:
             index, total = parse_shard(args.shard)
@@ -234,18 +257,29 @@ def main(argv=None):
     if evidence.exists() and any(evidence.iterdir()):
         parser.error('choose a fresh evidence directory to retain prior results')
     evidence.mkdir(parents=True, exist_ok=True)
-    (evidence / 'logs').mkdir(exist_ok=True)
     before = source_state()
     binary_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
     stopped = threading.Event()
     handlers = {sig: signal.signal(sig, lambda *_: stopped.set()) for sig in (signal.SIGINT, signal.SIGTERM)}
-    rows = []
     started = time.monotonic()
-    try:
-        for name in names:
+    groups = args.parallel_group or [(None, names)]
+    if args.parallel_group and sum(cpus for cpus, _ in groups) > cpu_budget():
+        groups = [(None, names)]
+
+    def run_group(group):
+        cpus, gates = group
+        directory = evidence if len(groups) == 1 else evidence / gates[0]
+        (directory / 'logs').mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        if cpus is not None:
+            env['GOMAXPROCS'] = str(cpus)
+        rows = []
+        for name in gates:
             for attempt in range(1, args.repeat + 1):
-                output = evidence / 'logs' / f'{name}-{attempt}.log'
-                report = evidence / f'{name}-{attempt}.json'
+                if stopped.is_set():
+                    break
+                output = directory / 'logs' / f'{name}-{attempt}.log'
+                report = directory / f'{name}-{attempt}.json'
                 command = [sys.executable, str(ROOT / 'tests/system/entrypoint.py'),
                            str(ROOT / 'tests/system' / REGISTRY[name]),
                            '--binary', str(binary), '--evidence', str(report)]
@@ -254,7 +288,7 @@ def main(argv=None):
                 metrics = {}
                 tick = time.monotonic()
                 try:
-                    code = run_command(command, os.environ.copy(), output, stopped, metrics)
+                    code = run_command(command, env, output, stopped, metrics)
                 except OSError as error:
                     output.write_text(str(error) + '\n')
                     code = 127
@@ -269,6 +303,14 @@ def main(argv=None):
                     stopped.set()
                     break
             if stopped.is_set(): break
+        return rows
+
+    try:
+        if len(groups) == 1:
+            rows = run_group(groups[0])
+        else:
+            with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+                rows = [row for results in pool.map(run_group, groups) for row in results]
     finally:
         for sig, handler in handlers.items(): signal.signal(sig, handler)
     stable = before == source_state() and binary_hash == hashlib.sha256(binary.read_bytes()).hexdigest()
