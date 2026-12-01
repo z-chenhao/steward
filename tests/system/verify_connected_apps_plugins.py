@@ -74,7 +74,7 @@ def verify_default_cli(binary, report):
 def verify_meeting(evidence, environment, report):
     # App accepts the external protocol peer through its existing test-only
     # Client field. It uses the exact standard bundle just proven by the CLI.
-    meeting_env = dict(environment, STEWARD_MEETING_BROWSER_EVIDENCE=str(evidence.parent / 'meeting-preparation'))
+    meeting_env = dict(environment, STEWARD_MEETING_BROWSER_EVIDENCE=str(evidence.resolve().parent / 'meeting-preparation'))
     meeting = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^TestMeetingPreparationProductionWebAndRevocation$',
                          '-count=1', '-timeout=10m'], cwd=ROOT, env=meeting_env, capture_output=True, text=True, timeout=660)
     meeting_events = [json.loads(line) for line in meeting.stdout.splitlines() if line.strip()]
