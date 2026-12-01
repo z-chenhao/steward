@@ -563,7 +563,6 @@ class AppsRaceInventoryTests(unittest.TestCase):
             race.main('packages', '1/2')
         names = [*race.SERIAL_SQLITE, *[f'TestMemoryItem{i:02}' for i in range(17)]]
         costs = {name: float(i + 1) for i, name in enumerate(names)}
-        catalog = 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'
         for total in (2, 3):
             with self.subTest(total=total):
                 combined = []
@@ -584,12 +583,10 @@ class AppsRaceInventoryTests(unittest.TestCase):
                         self.assertEqual(res['returncode'], 0)
                         self.assertTrue(res['selection_complete'])
                         self.assertEqual(res['shard'], f'{idx}/{total}')
-                        if idx == {2: 2, 3: 1}[total]:
-                            self.assertIn(catalog, res['isolated_tests'])
-                            self.assertIn(catalog, res['workers'][0]['expected_tests'])
-                        else:
-                            self.assertNotIn(catalog, res['expected_tests'])
-                        if catalog in res['isolated_tests']:
+                        isolated = set(res['expected_tests']).intersection(race.SERIAL_SQLITE)
+                        self.assertCountEqual(res['isolated_tests'], isolated)
+                        if isolated:
+                            self.assertCountEqual(res['workers'][0]['expected_tests'], isolated)
                             self.assertEqual(res['workers'][0]['gomaxprocs'], 4)
                         combined.extend(res['expected_tests'])
                 self.assertEqual(Counter(combined), Counter(names))
