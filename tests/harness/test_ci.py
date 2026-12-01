@@ -655,9 +655,13 @@ class CIChecksTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertTrue({'web-access-race', 'web-plugins'} <= lanes)
-        core = shlex.split(ci.command('web-access-race'))
+        core = ci.command('web-access-race').splitlines()
+        self.assertEqual(len(core), 2, 'give Web Search and Read a separate full-budget stage')
+        search_read, other_web_core = map(shlex.split, core)
         extract = shlex.split(ci.command('web-plugins').splitlines()[1])
-        self.assertEqual(core[:2], ['make', 'test-web-access-core'])
+        self.assertEqual(search_read[:2], ['make', 'test-web-core-search-read'])
+        self.assertEqual(other_web_core[:-1], ['GOMAXPROCS=2', 'make', '-j2', 'test-web-core-contracts',
+                                             'test-web-core-fetch', 'test-web-core-research', 'test-web-core-html'])
         self.assertEqual(extract[:3], ['make', '-j2', 'test-web-access-extract'])
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access-core', 'test-web-access-extract'], cwd=root, text=True),
@@ -668,7 +672,7 @@ class CIChecksTests(unittest.TestCase):
         commands = [shlex.split(line) for line in dry_run.splitlines()]
         ci_commands = [
             shlex.split(line)
-            for command in (core, extract)
+            for command in (search_read, other_web_core[1:], extract)
             for line in subprocess.check_output(
                 ['make', '--no-print-directory', '-n', *command[1:]], cwd=root, text=True).splitlines()
         ]

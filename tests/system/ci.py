@@ -138,7 +138,9 @@ def command(lane):
     if lane in SYSTEM or lane == 'plugin-contracts':
         return 'make build\n' + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
     if lane == 'web-access-race':
-        return f'make test-web-access-core {WEB_MEMORY_RACE_FLAG}'
+        return (f'make test-web-core-search-read {WEB_MEMORY_RACE_FLAG}\n'
+                'GOMAXPROCS=2 make -j2 test-web-core-contracts test-web-core-fetch '
+                f'test-web-core-research test-web-core-html {WEB_MEMORY_RACE_FLAG}')
     if lane == 'web-plugins':
         return (f'make build\nmake -j2 test-web-access-extract {WEB_MEMORY_RACE_FLAG}\n'
                 'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')

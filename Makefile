@@ -69,13 +69,26 @@ test-web-access: test-web-access-core test-web-access-extract
 
 # Required CI runs the shared SQLite cases in the existing Memory race shards.
 WEB_MEMORY_RACE_FILTER = $(if $(WEB_MEMORY_RACE_SKIP),-skip '$(WEB_MEMORY_RACE_SKIP)')
+WEB_CORE_PACKAGES := ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite
 
+.PHONY: test-web-core-contracts test-web-core-search-read test-web-core-research test-web-core-fetch test-web-core-html
 test-web-access-core:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)$(if $(WEB_MEMORY_RACE_SKIP),|$(WEB_MEMORY_RACE_SKIP))' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Search|Read)' $(WEB_MEMORY_RACE_FILTER) -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginResearch' $(WEB_MEMORY_RACE_FILTER) -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' $(WEB_MEMORY_RACE_FILTER) -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginHTML' $(WEB_MEMORY_RACE_FILTER) -count=1
+	$(MAKE) --no-print-directory -j1 test-web-core-contracts test-web-core-search-read test-web-core-research test-web-core-fetch test-web-core-html
+
+test-web-core-contracts:
+	go test -race $(WEB_CORE_PACKAGES) -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)$(if $(WEB_MEMORY_RACE_SKIP),|$(WEB_MEMORY_RACE_SKIP))' -count=1
+
+test-web-core-search-read:
+	go test -race $(WEB_CORE_PACKAGES) -run 'WebPlugin(Search|Read)' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-research:
+	go test -race $(WEB_CORE_PACKAGES) -run 'WebPluginResearch' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-fetch:
+	go test -race $(WEB_CORE_PACKAGES) -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-html:
+	go test -race $(WEB_CORE_PACKAGES) -run 'WebPluginHTML' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 .PHONY: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
 test-web-access-extract: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
@@ -87,7 +100,7 @@ test-web-extract-bootstrap:
 	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' -count=1
 
 test-web-extract-image:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' $(WEB_MEMORY_RACE_FILTER) -count=1
+	go test -race $(WEB_CORE_PACKAGES) -run 'WebPluginImage' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 # Privacy, provenance and lifecycle regressions run in the required CI lane.
 test-memory:
