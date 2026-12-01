@@ -220,7 +220,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(re.findall(r"part: app, shard: '([^']+)'", race_packages),
                          [f'{index}/6' for index in range(1, 7)])
         self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
-        self.assertIn('make test-browser-web', ci.command('browser-infra'))
+        self.assertEqual(shlex.split(ci.command('browser-infra')),
+                         ['GOMAXPROCS=2', 'make', '-j2', 'test-browser-web', 'test-infra'])
         self.assertEqual(lanes['browser-infra']['browser'], 'true')
         self.assertEqual(lanes['browser-infra']['frontend'], 'true')
         selected = ['test-browser-web']
@@ -619,12 +620,6 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim', sandbox)
         self.assertIn('--part browser --timeout 120', browser)
         self.assertNotIn('--with-deps', browser)
-
-    def test_required_browser_and_infrastructure_share_existing_runner_budget(self):
-        lanes = {lane['lane']: lane for lane in ci.plan('software')['include']}
-        self.assertEqual(lanes['browser-infra']['browser'], 'true')
-        self.assertEqual(shlex.split(ci.command('browser-infra')),
-                         ['GOMAXPROCS=2', 'make', '-j2', 'test-browser-web', 'test-infra'])
 
     def test_lint_shares_frontend_setup_without_losing_checks(self):
         software = {row['lane']: row for row in ci.plan('software')['include']}
