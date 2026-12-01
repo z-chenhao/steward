@@ -4,6 +4,7 @@ from itertools import product
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 import sys
@@ -22,6 +23,38 @@ def events(names, package=race.SQLITE):
 
 
 class SQLiteRaceInventoryTests(unittest.TestCase):
+    def test_migration_shards_require_every_upgrade_to_pass_once(self):
+        root = race.SQLITE_MIGRATION_HISTORY
+        catalog = Path(race.__file__).resolve().parents[2] / 'internal/agent/sqlite/migrations'
+        total_versions = len(list(catalog.glob('*.sql')))
+        all_cases = Counter()
+        for fault in (None, 'missing', 'duplicate', 'skip'):
+            def execute(command, env, output, stopped, metrics):
+                self.assertEqual(command[:5], race.RACE)
+                self.assertEqual(env['GOMAXPROCS'], '4')
+                selector = command[command.index('-run') + 1]
+                versions = [v for v in range(total_versions) if re.fullmatch(selector.split('/')[1], str(v))]
+                rows = events([f'{root}/{v}' for v in versions], race.SQLITE)[:-1]
+                if fault == 'missing':
+                    rows.pop()
+                elif fault == 'duplicate':
+                    rows.append(rows[0])
+                elif fault == 'skip':
+                    rows[0]['Action'] = 'skip'
+                output.write_text('\n'.join(map(json.dumps, [*rows, *events([root])])))
+                metrics.update(owned_group_drained=True, cpu_seconds=.01)
+                return 0
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(race, 'run_command', side_effect=execute), \
+                 patch.object(race, 'cpu_budget', return_value=4), \
+                 patch.object(race.sys, 'stderr'):
+                for index in (1, 2, 3):
+                    result = race.run_migration_history(Path(directory), threading.Event(), (index, 3))
+                    self.assertEqual(result['returncode'], 0 if fault is None else 125)
+                    if fault is None:
+                        all_cases.update(result['migration_versions'])
+        self.assertEqual(all_cases, Counter(map(str, range(total_versions))))
+
     def test_memory_selection_admits_new_roots_and_rejects_lost_or_repeated_evidence(self):
         names = [*race.SERIAL_SQLITE, 'TestUnrelated', 'TestFreshMemoryRegression',
                  'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs']
@@ -375,7 +408,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             unrelated = folder / 'retained-note.txt'
             unrelated.write_text('keep')
 
-            def execute(selected, output, stopped, memory=False, pattern=None, shard=None, exclude_memory=False):
+            def execute(selected, output, stopped, memory=False, pattern=None, shard=None, exclude_part=None):
                 self.assertTrue(memory)
                 self.assertEqual(output, folder)
                 self.assertTrue(all(not path.exists() for path in stale))

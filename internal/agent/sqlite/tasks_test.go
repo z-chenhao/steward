@@ -369,16 +369,16 @@ func TestTaskMigrationFromEveryPriorVersion(t *testing.T) {
 	ctx := context.Background()
 	seed := filepath.Join(t.TempDir(), "state.db")
 	for prior := 0; prior < len(migrations); prior++ {
+		// Advance the seed in version order even when -run selects only
+		// some upgrade cases.
+		db, err := sql.Open("sqlite", seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = errors.Join(migrate(ctx, db, migrations[:prior]), db.Close()); err != nil {
+			t.Fatal(err)
+		}
 		t.Run(fmt.Sprint(prior), func(t *testing.T) {
-			// Advance the historical schema once. Open upgrades an independent
-			// copy, leaving the seed available for the next historical version.
-			db, err := sql.Open("sqlite", seed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = errors.Join(migrate(ctx, db, migrations[:prior]), db.Close()); err != nil {
-				t.Fatal(err)
-			}
 			snapshot, err := os.ReadFile(seed)
 			if err != nil {
 				t.Fatal(err)

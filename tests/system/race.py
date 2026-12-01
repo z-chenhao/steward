@@ -72,7 +72,7 @@ def groups(packages, part=None):
         if APP not in packages:
             raise ValueError('missing App package inventory')
         return [('app', [APP])]
-    if part in ('sqlite', 'memory') or part in SQLITE_PATTERNS:
+    if part in ('sqlite', 'sqlite-history', 'memory') or part in SQLITE_PATTERNS:
         return [('remainder', [SQLITE])]
     # The recorder intentionally drops diagnostics after 100 ms. Its 60 ms
     # lock-release contract needs CPU time, just like Bridge's RPC deadlines;
@@ -208,7 +208,35 @@ def shard_names(names, shard, seconds=None):
     return buckets[index - 1]
 
 
-def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_memory=False):
+def run_migration_history(folder, stopped, shard):
+    catalog = Path(__file__).resolve().parents[2] / 'internal/agent/sqlite/migrations'
+    filenames = sorted(path.name for path in catalog.glob('*.sql'))
+    if not filenames or any(not name.startswith(f'{i:03d}_') for i, name in enumerate(filenames, start=1)):
+        raise ValueError('incomplete historical migration catalog')
+    index, total = shard
+    versions = [str(version) for version in range(index - 1, len(filenames), total)]
+    if not versions:
+        raise ValueError('empty historical migration shard')
+    root = SQLITE_MIGRATION_HISTORY
+    name = 'sqlite-migrations'
+    selector = f'^{root}$/^(' + '|'.join(versions) + ')$'
+    command = [*RACE, '-json', '-run', selector, SQLITE]
+    row = drive_batch((name, command, [root], cpu_budget()), folder, stopped, SQLITE)
+    if row['returncode'] == 0:
+        events = (json.loads(line) for line in (folder / (name + '.log')).read_text().splitlines())
+        cases = Counter((event['Test'], event['Action']) for event in events
+                        if event.get('Action') in ('pass', 'skip', 'fail') and event.get('Package') == SQLITE
+                        and event.get('Test', '').startswith(root + '/'))
+        expected = Counter((f'{root}/{version}', 'pass') for version in versions)
+        if cases != expected:
+            row.update(returncode=125, evidence_error='missing, duplicate or unexpected migration cases')
+            print(row['evidence_error'], file=sys.stderr)
+        row['migration_versions'] = versions
+        row['migration_outcomes'] = sorted(cases.elements())
+    return dict(row, packages=[SQLITE])
+
+
+def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_part=None):
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
     serial_batches = pattern == ARTIFACT_SQLITE_PATTERN
@@ -231,8 +259,13 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         names = [name for name in names if re.search(MEMORY_PATTERN if memory else pattern, name)]
         if not names:
             raise ValueError('missing selected SQLite race inventory')
-    if exclude_memory:
-        excluded = [name for name in names if re.search(MEMORY_PATTERN, name)]
+    if exclude_part:
+        if exclude_part == 'memory':
+            excluded = [name for name in names if re.search(MEMORY_PATTERN, name)]
+        else:
+            if SQLITE_MIGRATION_HISTORY not in names:
+                raise ValueError('historical SQLite migration root missing')
+            excluded = [SQLITE_MIGRATION_HISTORY]
         names = [name for name in names if name not in excluded]
         row['excluded_tests'] = excluded
     seconds = timing_hints()
@@ -324,10 +357,13 @@ def run_batched_package(package, folder, stopped, pattern='.'):
 
 
 def main(part=None, shard=None, exclude_part=None):
-    if exclude_part is not None and (part, exclude_part) != ('capabilities-sqlite', 'memory'):
-        raise ValueError('--exclude-part memory requires --part capabilities-sqlite')
+    excluded_by_part = {'capabilities-sqlite': 'memory', 'sqlite': 'sqlite-history'}
+    if exclude_part is not None and excluded_by_part.get(part) != exclude_part:
+        raise ValueError('--exclude-part requires its owning SQLite part')
     parsed_shard = parse_shard(shard)
-    if parsed_shard is not None and part not in ('sqlite', 'memory', *SQLITE_PATTERNS):
+    if part == 'sqlite-history' and parsed_shard is None:
+        raise ValueError('--part sqlite-history requires --shard')
+    if parsed_shard is not None and part not in ('sqlite', 'sqlite-history', 'memory', *SQLITE_PATTERNS):
         raise ValueError('sharding is only supported for SQLite race parts')
     source = source_state()
     packages = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
@@ -358,10 +394,12 @@ def main(part=None, shard=None, exclude_part=None):
         for name, selected in plan:
             if not selected:
                 continue
-            if name == 'remainder':
+            if part == 'sqlite-history':
+                row = run_migration_history(folder, stopped, parsed_shard)
+            elif name == 'remainder':
                 row = run_remainder(selected, folder, stopped, memory=part == 'memory',
                                     pattern=SQLITE_PATTERNS.get(part), shard=parsed_shard,
-                                    exclude_memory=exclude_part == 'memory')
+                                    exclude_part=exclude_part)
             elif name in ('app', 'rsi'):
                 row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.')
             else:
@@ -392,9 +430,9 @@ def main(part=None, shard=None, exclude_part=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'memory', 'apps', *SQLITE_PATTERNS])
+    parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for SQLite race parts')
-    parser.add_argument('--exclude-part', choices=['memory'],
-                        help='For capabilities-sqlite, omit roots covered by the memory race part')
+    parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history'],
+                        help='Omit roots covered by a separate required race part')
     parsed = parser.parse_args()
     raise SystemExit(main(parsed.part, parsed.shard, parsed.exclude_part))

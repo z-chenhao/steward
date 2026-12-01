@@ -299,12 +299,14 @@ manual dispatch. Three parallel Ubuntu jobs cover the full product suite
 (`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`). Other
 Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
-three SQLite shards (`race.py --part sqlite --shard 1/3`, `2/3`, and `3/3`).
+eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)
+and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
 App and RSI run in batches with the same 15-minute deadline for each batch. The short
 Bridge and recorder checks retain isolated execution in the packages job.
-The SQLite migration history runs in its own 15-minute process with the full
-test CPU budget. Each historical database is copied before its upgrade runs in
-parallel, and the test stays in its assigned shard.
+Each historical upgrade shard has a 15-minute process with the full test CPU
+budget. It builds the historical seed in version order, then upgrades the
+selected copies in parallel. The migration catalog determines the expected
+upgrade cases, and each assigned case must report one pass.
 Each Ubuntu job retains results on success and failure and has a 60-minute
 outer limit. The 15-minute macOS job checks native CLI/startup, the credential
 adapter and offline VM contracts. Actual Guest integration requires explicit

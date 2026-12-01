@@ -79,13 +79,24 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   race-sqlite:
-    name: Race detector / sqlite ${{ matrix.shard }}
+    name: Race detector / ${{ matrix.part }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/3', '2/3', '3/3']
+        include:
+          - {part: sqlite, shard: '1/8'}
+          - {part: sqlite, shard: '2/8'}
+          - {part: sqlite, shard: '3/8'}
+          - {part: sqlite, shard: '4/8'}
+          - {part: sqlite, shard: '5/8'}
+          - {part: sqlite, shard: '6/8'}
+          - {part: sqlite, shard: '7/8'}
+          - {part: sqlite, shard: '8/8'}
+          - {part: sqlite-history, shard: '1/3'}
+          - {part: sqlite-history, shard: '2/3'}
+          - {part: sqlite-history, shard: '3/3'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,8 +104,12 @@ jobs:
       - uses: ./.github/actions/ci-inputs
       - name: Race detector sqlite shard
         env:
+          RACE_PART: ${{ matrix.part }}
           RACE_SHARD: ${{ matrix.shard }}
-        run: exec python3 tests/system/process_step.py --name "race-sqlite-${RACE_SHARD//\//-}" --phase test -- python3 tests/system/race.py --part sqlite --shard "$RACE_SHARD"
+        run: |
+          args=(--part "$RACE_PART" --shard "$RACE_SHARD")
+          if [ "$RACE_PART" = sqlite ]; then args+=(--exclude-part sqlite-history); fi
+          exec python3 tests/system/process_step.py --name "race-$RACE_PART-${RACE_SHARD//\//-}" --phase test -- python3 tests/system/race.py "${args[@]}"
       - name: Retain results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
