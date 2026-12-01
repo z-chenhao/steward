@@ -210,10 +210,10 @@ GitHub controls when each job starts.
   The core checks give SQLite an independent lane. The domain checks give
   App and SQLite their own lanes. The App lane uses observed Linux durations
   to balance its four workers.
-  The lanes also cover `make test-tool-discovery` and `make test-connected-apps` (split across
-  `connected-apps` and `connected-apps-app`), plus `browser-infra` and
-  `browser-apps` partitioning `make test-browser`. The lint lane also runs
-  the frontend output and JavaScript runtime checks using the same setup.
+  The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
+  Connected Apps uses one account race job and four App race shards. The
+  `browser-infra` and `browser-apps` jobs partition `make test-browser`. The lint
+  lane also runs the frontend output and JavaScript runtime checks using the same setup.
   The provider lane skips Go cache setup and Linux sandbox packages.
   Jobs that compile the SQLite race package use a separate Go build cache.
   That cache is populated by a job that runs the instrumented SQLite package.
@@ -312,9 +312,9 @@ channel transport, the Connected Apps CLI and meeting checks, and the visual
 Intelligent UI flow. The separate Web, Connected Apps lifecycle, and managed
 Intelligent UI jobs use the required workflow's case inventory. The local
 `make test-full` command runs the complete gates.
-Other Ubuntu jobs cover the full Go race inventory across the App package
-(`race.py --part app`), the other packages (`race.py --part other-packages`), and the
-eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)
+Other Ubuntu jobs cover the full Go race inventory across six App shards
+(`race.py --part app --shard K/6`), the other packages (`race.py --part other-packages`),
+eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`),
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
 App and RSI balance batches across up to two workers using hosted race timings. The
 driver discovers every test from Go and retains the 15-minute deadline for each

@@ -335,7 +335,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
 
 
 
-def run_batched_package(package, folder, stopped, pattern='.'):
+def run_batched_package(package, folder, stopped, pattern='.', shard=None):
     started = time.monotonic()
     name = package.rsplit('/', 1)[-1]
     discovery = RACE + ['-list', pattern, package]
@@ -348,9 +348,16 @@ def run_batched_package(package, folder, stopped, pattern='.'):
         show_failure(diagnostics, code)
         return dict(row, returncode=code, wall_seconds=time.monotonic() - started)
     names = test_names(listing.read_text(), package)
+    seconds = timing_hints(package)
+    if shard is not None:
+        index, total = shard
+        if total > len(names):
+            raise ValueError('more race shards than discovered package roots')
+        row.update(shard=f'{index}/{total}', discovered_test_count=len(names))
+        names = partitions(names, total, seconds)[index - 1]
     budget = min(2, cpu_budget())
     batch_count = min(len(names), budget * math.ceil(len(names) / (PACKAGE_BATCH_SIZE * budget)))
-    batches = partitions(names, batch_count, timing_hints(package), maximum_size=PACKAGE_BATCH_SIZE)
+    batches = partitions(names, batch_count, seconds, maximum_size=PACKAGE_BATCH_SIZE)
     jobs = [(f'{name}-{i + 1}', RACE + ['-p=1', '-json', '-run', '^(' + '|'.join(batch) + ')$', package], batch, 1)
             for i, batch in enumerate(batches)]
     drive = partial(drive_batch, folder=folder, stopped=stopped, package=package)
@@ -374,8 +381,8 @@ def main(part=None, shard=None, exclude_part=None):
     parsed_shard = parse_shard(shard)
     if part == 'sqlite-history' and parsed_shard is None:
         raise ValueError('--part sqlite-history requires --shard')
-    if parsed_shard is not None and part not in ('sqlite', 'sqlite-history', 'memory', *SQLITE_PATTERNS):
-        raise ValueError('sharding is only supported for SQLite race parts')
+    if parsed_shard is not None and part not in ('app', 'apps', 'sqlite', 'sqlite-history', 'memory', *SQLITE_PATTERNS):
+        raise ValueError('sharding is only supported for App and SQLite race parts')
     source = source_state()
     packages = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
     plan = groups(packages, part)
@@ -412,7 +419,8 @@ def main(part=None, shard=None, exclude_part=None):
                                     pattern=SQLITE_PATTERNS.get(part), shard=parsed_shard,
                                     exclude_part=exclude_part)
             elif name in ('app', 'rsi'):
-                row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.')
+                row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.',
+                                          shard=parsed_shard)
             else:
                 command, metrics, env = RACE + selected, {}, os.environ.copy()
                 if name == 'other-packages':
@@ -444,7 +452,7 @@ def main(part=None, shard=None, exclude_part=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', *SQLITE_PATTERNS])
-    parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for SQLite race parts')
+    parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for App and SQLite race parts')
     parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history'],
                         help='Omit roots covered by a separate required race part')
     parsed = parser.parse_args()

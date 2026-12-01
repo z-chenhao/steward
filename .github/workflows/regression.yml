@@ -90,13 +90,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   race-packages:
-    name: Race detector / ${{ matrix.part }}
+    name: Race detector / ${{ matrix.id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [app, other-packages]
+        include:
+          - {id: app-1, part: app, shard: '1/6'}
+          - {id: app-2, part: app, shard: '2/6'}
+          - {id: app-3, part: app, shard: '3/6'}
+          - {id: app-4, part: app, shard: '4/6'}
+          - {id: app-5, part: app, shard: '5/6'}
+          - {id: app-6, part: app, shard: '6/6'}
+          - {id: other-packages, part: other-packages, shard: ''}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,13 +111,18 @@ jobs:
       - uses: ./.github/actions/ci-inputs
       - name: Race detector packages
         env:
+          RACE_ID: ${{ matrix.id }}
           RACE_PART: ${{ matrix.part }}
-        run: exec python3 tests/system/process_step.py --name "race-$RACE_PART" --phase test -- python3 tests/system/race.py --part "$RACE_PART"
+          RACE_SHARD: ${{ matrix.shard }}
+        run: |
+          args=(--part "$RACE_PART")
+          if [ -n "$RACE_SHARD" ]; then args+=(--shard "$RACE_SHARD"); fi
+          exec python3 tests/system/process_step.py --name "race-$RACE_ID" --phase test -- python3 tests/system/race.py "${args[@]}"
       - name: Retain results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: extended-race-${{ matrix.part }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: extended-race-${{ matrix.id }}-${{ github.sha }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: warn
           retention-days: 14

@@ -12,6 +12,7 @@ from verify_intelligent_ui import MANAGED_SHARDS
 
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
+APPS_RACE_SHARDS = 4
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3',
     'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4',
@@ -19,7 +20,8 @@ SOFTWARE = {
                    'python3 tests/system/go_domains.py --package web'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3',
     'go': 'python3 tests/system/go_domains.py --suite core --package other',
-    'connected-apps-app': 'make test-connected-apps-app',
+    **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
+       for index in range(1, APPS_RACE_SHARDS + 1)},
     'browser-apps': 'make test-browser-apps',
     'tool-discovery': 'make test-tool-discovery',
     'connected-apps': 'make test-connected-apps-core',

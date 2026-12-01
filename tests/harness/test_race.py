@@ -526,6 +526,33 @@ class AppsRaceInventoryTests(unittest.TestCase):
                     for flag in ('-race', '-count=1', '-timeout=15m'):
                         self.assertIn(flag, command)
 
+    def test_app_shards_execute_the_entire_discovered_inventory_once(self):
+        names = [f'TestAppsFeature{i}' for i in range(27)]
+        costs = {name: i + 1 for i, name in enumerate(names[:-1])}
+
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
+            metrics.update(owned_group_drained=True, cpu_seconds=.01)
+            if '-list' in command:
+                output.write_text('\n'.join(names) + '\nok\t' + race.APP + '\t0.01s\n')
+            else:
+                selected = command[command.index('-run') + 1][2:-2].split('|')
+                output.write_text('\n'.join(map(json.dumps, events(selected, race.APP))))
+            return 0
+
+        for count in (4, 6):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(race, 'run_command', side_effect=execute), \
+                 patch.object(race, 'cpu_budget', return_value=4), \
+                 patch.object(race, 'timing_hints', return_value=costs):
+                combined = Counter()
+                for index in range(1, count + 1):
+                    result = race.run_batched_package(race.APP, Path(directory), threading.Event(),
+                                                      race.APP_PATTERN, shard=(index, count))
+                    self.assertEqual(result['returncode'], 0)
+                    self.assertEqual(result['discovered_test_count'], len(names))
+                    combined.update(result['expected_tests'])
+                self.assertEqual(combined, Counter(names))
+
     def test_sharding_partitions_all_roots_exactly_once_and_rejects_invalid_specs(self):
         for bad in ('', '0/2', '3/2', '1/0', 'a/b', '1/2/3'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -534,9 +561,6 @@ class AppsRaceInventoryTests(unittest.TestCase):
         self.assertEqual(race.parse_shard('2/2'), (2, 2))
         with self.assertRaises(ValueError):
             race.main('packages', '1/2')
-        with self.assertRaises(ValueError):
-            race.main('apps', '1/2')
-
         names = [*race.SERIAL_SQLITE, *[f'TestMemoryItem{i:02}' for i in range(17)]]
         costs = {name: float(i + 1) for i, name in enumerate(names)}
         catalog = 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'

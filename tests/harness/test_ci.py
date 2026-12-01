@@ -195,12 +195,19 @@ class CIChecksTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         lanes = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(ci.command('connected-apps'), 'make test-connected-apps-core')
-        self.assertEqual(ci.command('connected-apps-app'), 'make test-connected-apps-app')
-        self.assertTrue({'connected-apps', 'connected-apps-app'} <= set(lanes))
+        self.assertIn('connected-apps', lanes)
+        app_lanes = sorted(lane for lane in lanes if lane.startswith('connected-apps-app-'))
+        self.assertEqual([ci.command(lane) for lane in app_lanes],
+                         [f'python3 tests/system/race.py --part apps --shard {index}/4' for index in range(1, 5)])
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-connected-apps-core', 'test-connected-apps-app'], cwd=root, text=True),
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-connected-apps'], cwd=root, text=True),
         )
+        workflow = (root / '.github/workflows/regression.yml').read_text()
+        race_packages = workflow.split('  race-packages:\n', 1)[1].split('  race-sqlite:\n', 1)[0]
+        self.assertEqual(re.findall(r"part: app, shard: '([^']+)'", race_packages),
+                         [f'{index}/6' for index in range(1, 7)])
+        self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
         self.assertIn('make test-browser-web', ci.command('browser-infra'))
         self.assertEqual(ci.command('browser-apps'), 'make test-browser-apps')
         self.assertEqual(lanes['browser-infra']['browser'], 'true')
