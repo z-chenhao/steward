@@ -27,10 +27,12 @@ func assertCompleteRejected(t *testing.T, s *Store, r *Runs, a agent.Actor, key 
 }
 
 func TestTaskCompleteRacesAppend(t *testing.T) {
+	source, runs, actor := controlPolicyFixture(t, nil, "ongoing")
+	controlMain(t, runs, actor, "create", "create")
+	mustDrain(t, actor)
+	seed := snapshotLoopDatabases(t, source)
 	for range 10 {
-		s, r, a := controlPolicyFixture(t, nil, "ongoing")
-		controlMain(t, r, a, "create", "create")
-		mustDrain(t, a)
+		s, r, a := restoreControlPolicyFixture(t, seed, "ongoing")
 		controlMain(t, r, a, "race", "complete-race")
 		if scalar(t, s, `SELECT count(*) FROM task WHERE status='active' AND task_epoch=2 AND completion_policy='ongoing'`) != 1 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 || scalar(t, s, `SELECT count(*) FROM run WHERE kind='worker' AND status IN ('queued','running','waiting')`) != 1 {
 			t.Fatal("complete/append race lost work or left an invalid state")
@@ -92,11 +94,13 @@ func TestTaskCompleteIdlePoliciesDedupAndAppend(t *testing.T) {
 }
 
 func TestTaskCompleteRejectsNonActiveAndLiveTrees(t *testing.T) {
+	source, runs, actor := controlPolicyFixture(t, nil, "ongoing")
+	controlMain(t, runs, actor, "create", "create")
+	seed := snapshotLoopDatabases(t, source)
 	for _, state := range []string{"paused", "cancelled", "queued", "running", "waiting", "child_queued", "child_waiting"} {
 		t.Run(state, func(t *testing.T) {
-			s, r, a := controlPolicyFixture(t, nil, "ongoing")
+			s, r, a := restoreControlPolicyFixture(t, seed, "ongoing")
 			ctx := context.Background()
-			controlMain(t, r, a, "create", "create")
 			if state == "paused" || state == "cancelled" {
 				op := "pause"
 				if state == "cancelled" {
