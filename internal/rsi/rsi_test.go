@@ -358,8 +358,13 @@ func manifest() rsiplugin.Manifest {
 }
 func install(t *testing.T, f *fixture, m rsiplugin.Manifest) rsi.Package {
 	t.Helper()
+	return installExecutable(t, f, m, fixtureExecutable)
+}
+
+func installExecutable(t *testing.T, f *fixture, m rsiplugin.Manifest, executable string) rsi.Package {
+	t.Helper()
 	source := t.TempDir()
-	data, err := os.ReadFile(fixtureExecutable)
+	data, err := os.ReadFile(executable)
 	if err != nil {
 		t.Fatal(err)
 	}
