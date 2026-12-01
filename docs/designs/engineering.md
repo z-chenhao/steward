@@ -370,9 +370,9 @@ driver discovers every test from Go and retains the 15-minute deadline for each
 batch. The short Bridge and recorder checks retain isolated execution in the
 packages job. The remaining packages use up to three Go package workers, with
 one Go CPU per test process.
-The SQLite shard gives the native Tool Discovery fixture with 9 MiB of frozen
-metadata the full runner CPU budget. It exercises the original ten-second tool
-deadline.
+SQLite gives the 9 MiB Tool Discovery fixture, the Main handoff, and the managed
+Evidence read under a held WAL writer the full runner CPU budget in their
+assigned shards. They keep their original deadlines.
 Each historical upgrade shard has a 15-minute process with the full test CPU
 budget. It builds the historical seed in version order, then upgrades the
 selected copies in parallel. The migration catalog determines the expected

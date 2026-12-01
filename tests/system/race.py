@@ -50,7 +50,9 @@ SHARD_ONE_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLease
 SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog',
                  'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog',
                  'TestTaskControlAppendWaitsOutsideTransactionForPauseBoundary',
+                 'TestMainQueuesSecondRequestUntilFirstTaskHandoffReply',
                  'TestTasksRunConcurrentlyAndMainRetainsReservedSlot',
+                 'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection',
                  'TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit',
                  'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument']
 # The full migration history needs its own deadline and native Go parallelism.
