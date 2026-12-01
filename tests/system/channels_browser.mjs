@@ -1213,12 +1213,16 @@ try{
   // Generated markup can appear while the Host still covers its frame with
   // the loading overlay. Wait for saved-state hydration before real clicks.
   await page.waitForFunction(()=>document.querySelectorAll('.intelligent-widget iframe[data-ready="true"]').length===5);
+  const calculatorFrame=page.locator('iframe[title="Calculator"]');
   const widget=page.frameLocator('iframe[title="Calculator"]');
   await widget.locator('#security').getByText('blocked:2',{exact:true}).waitFor();
   const direct=await context.newPage();
-  try{const response=await direct.goto(url+await page.locator('iframe[title="Calculator"]').getAttribute('src'));if(!response.headers()['content-type']?.startsWith('text/plain')||await direct.locator('script').count())throw Error('Standalone Widget URL executed generated code')}finally{await direct.close();await page.bringToFront()}
-  await page.locator('iframe[title="Calculator"]').evaluate(frame=>frame.scrollIntoView({block:'center',behavior:'instant'}));
-  await widget.locator('#n').fill('25');await widget.getByRole('button',{name:'Compute',exact:true}).click();
+  try{const response=await direct.goto(url+await calculatorFrame.getAttribute('src'));if(!response.headers()['content-type']?.startsWith('text/plain')||await direct.locator('script').count())throw Error('Standalone Widget URL executed generated code')}finally{await direct.close();await page.bringToFront()}
+  await calculatorFrame.evaluate(frame=>frame.scrollIntoView({block:'center',behavior:'instant'}));
+  await widget.locator('#n').fill('25');
+  // Filling the iframe input can scroll Compute underneath the sticky header.
+  await calculatorFrame.evaluate(frame=>frame.scrollIntoView({block:'start',behavior:'instant'}));
+  await activate(widget.getByRole('button',{name:'Compute',exact:true}));
   await widget.locator('#answer').getByText('50',{exact:true}).waitFor();
   await widget.locator('#amplitude').fill('35');if(await widget.locator('#wave').getAttribute('r')!=='35')throw Error('upstream sandbox controls did not update SVG');
   const architecture=page.frameLocator('iframe[title="Answer architecture"]');
