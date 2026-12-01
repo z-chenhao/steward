@@ -330,7 +330,10 @@ remaining owned groups. Logs and results include checked commit, lane and run
 attempt. Tests never need an online model account.
 The coding-development artifact keeps the source inventory, input digests,
 build reports, and diagnostics. The downloaded toolchain cache stays on the
-runner.
+runner. The Coding environment and development checks run concurrently, with
+two Go CPUs allocated to each host check. Each check owns its temporary
+workspace and containers. The development check prepares a fresh image and
+verifies preparation cancellation before driving its browser and database flows.
 
 The partition deliberately avoids per-file test selection, shared executable
 artifacts and a custom parallel process scheduler. Repeated runner setup is the

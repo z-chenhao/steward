@@ -30,7 +30,11 @@ class CIChecksTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         lanes = {row['lane'] for row in ci.plan('system')['include']}
         self.assertIn('coding-development', lanes)
-        self.assertIn('make test-coding-development', ci.command('coding-development'))
+        self.assertEqual(shlex.split(ci.command('coding-development')), [
+            'GOMAXPROCS=2', 'make', '-j2', 'test-coding-environment', 'test-coding-development',
+            'CODING_ENV_EVIDENCE=evidence/coding-environment',
+            'CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development',
+        ])
         dry = subprocess.check_output(['make', '-n', 'test-coding-development'], cwd=root, text=True)
         self.assertIn('tests/system/verify_coding_development.py', dry)
         inventory = subprocess.check_output(['go', 'test', './internal/agent/sqlite', '-list', '^TestCodingDevelopment'], cwd=root, text=True)
@@ -42,9 +46,9 @@ class CIChecksTests(unittest.TestCase):
 
     def test_coding_container_gate_is_real_required_and_digest_pinned(self):
         root = Path(__file__).resolve().parents[2]
-        self.assertIn('make test-coding-environment', ci.command('coding-development'))
+        self.assertIn('test-coding-environment', shlex.split(ci.command('coding-development')))
         dry = subprocess.check_output(['make', '-n', 'test-coding-environment'], cwd=root, text=True)
-        self.assertIn('tests/system/verify_coding_container.py', dry)
+        self.assertIn('tests/system/entrypoint.py tests/system/verify_coding_container.py', dry)
         script = (root / 'tests/system/verify_coding_container.py').read_text()
         self.assertIn("STEWARD_TEST_PROJECT_CONTAINER_IMAGE=image", script)
         self.assertIn('actual != artifact', script)

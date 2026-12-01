@@ -15,6 +15,7 @@ import time
 
 from fixture_pool import run_json_lines
 from runner import source_state
+from verify_coding_container import clean_owned_project_containers
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -145,14 +146,7 @@ def main():
     finally:
         try:
             if docker:
-                ids = subprocess.check_output(docker + ['ps', '-aq', '--filter', 'label=ai.steward.project.invocation'], text=True, timeout=10).split()
-                for identity in ids:
-                    current = json.loads(subprocess.check_output(docker + ['inspect', identity], text=True, timeout=10))[0]
-                    token = current['Config'].get('Labels', {}).get('ai.steward.project.invocation', '')
-                    name = '/steward-project-' + hashlib.sha256(token.encode()).hexdigest()[:32]
-                    scoped = any(m.get('Destination') == '/workspace' and Path(m.get('Source', '/')).resolve().is_relative_to(work) for m in current.get('Mounts', []))
-                    if token and current.get('Name') == name and scoped:
-                        subprocess.run(docker + ['rm', '--force', current['Id']], check=True, timeout=10, stdout=subprocess.DEVNULL)
+                clean_owned_project_containers(docker, work)
                 report['owned_cleanup'] = 'confirmed'
         except BaseException:
             report.update(outcome='failed', owned_cleanup='unconfirmed')

@@ -168,8 +168,9 @@ def command(lane):
         return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory\n'
                 f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {shard} --exclude-part memory')
     if lane == 'coding-development':
-        return ('make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment\n'
-                'make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
+        return ('GOMAXPROCS=2 make -j2 test-coding-environment test-coding-development '
+                'CODING_ENV_EVIDENCE=evidence/coding-environment '
+                'CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
     if lane == 'memory-context':
         return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}'"
     if lane == 'memory-race':

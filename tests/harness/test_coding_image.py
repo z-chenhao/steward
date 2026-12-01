@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import prepare_coding_image as prep
+from verify_coding_container import clean_owned_project_containers
 
 
 class CodingImageTests(unittest.TestCase):
@@ -23,6 +24,30 @@ class CodingImageTests(unittest.TestCase):
         patched = patch.object(prep, 'ROOT', self.repo)
         patched.start()
         self.addCleanup(patched.stop)
+
+    def test_cleanup_tolerates_a_peer_removing_its_container(self):
+        work = self.base / 'own'
+        invocation = 'fixture-invocation'
+        name = '/steward-project-' + hashlib.sha256(invocation.encode()).hexdigest()[:32]
+
+        def container(identity, source):
+            return json.dumps([{'Id': identity, 'Name': name,
+                'Config': {'Labels': {'ai.steward.project.invocation': invocation}},
+                'Mounts': [{'Destination': '/workspace', 'Source': str(source)}]}])
+
+        inspect_failed = subprocess.CalledProcessError(1, ['docker', 'inspect', 'leaving'])
+        with patch.object(subprocess, 'check_output', side_effect=[
+            'leaving\npeer\nown\n', inspect_failed, 'peer\nown\n',
+            container('peer', self.base / 'peer' / 'space'), container('own', work / 'space'),
+        ]), patch.object(subprocess, 'run') as remove:
+            clean_owned_project_containers(['docker'], work)
+        remove.assert_called_once_with(['docker', 'rm', '--force', 'own'],
+                                       check=True, timeout=10, stdout=subprocess.DEVNULL)
+        with (patch.object(subprocess, 'check_output', side_effect=['leaving\n', inspect_failed, 'leaving\n']),
+              patch.object(subprocess, 'run') as remove):
+            with self.assertRaises(subprocess.CalledProcessError):
+                clean_owned_project_containers(['docker'], work)
+        remove.assert_not_called()
 
     def test_unignored_outputs_are_rejected_before_preparation(self):
         with self.assertRaisesRegex(ValueError, 'ignored output'):

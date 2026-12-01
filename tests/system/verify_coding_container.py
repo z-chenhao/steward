@@ -17,6 +17,24 @@ from verify_coding_model import verify as verify_model
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def clean_owned_project_containers(docker, work):
+    list_projects = docker + ['ps', '-aq', '--no-trunc', '--filter', 'label=ai.steward.project.invocation']
+    for identity in subprocess.check_output(list_projects, text=True, timeout=10).split():
+        try:
+            current = json.loads(subprocess.check_output(
+                docker + ['inspect', identity], text=True, stderr=subprocess.PIPE, timeout=10))[0]
+        except subprocess.CalledProcessError:
+            if identity in subprocess.check_output(list_projects, text=True, timeout=10).split():
+                raise
+            continue
+        token = current['Config'].get('Labels', {}).get('ai.steward.project.invocation', '')
+        name = '/steward-project-' + hashlib.sha256(token.encode()).hexdigest()[:32]
+        scoped = any(m.get('Destination') == '/workspace' and Path(m.get('Source', '/')).resolve().is_relative_to(work)
+                     for m in current.get('Mounts', []))
+        if token and current['Name'] == name and scoped:
+            subprocess.run(docker + ['rm', '--force', current['Id']], check=True, timeout=10, stdout=subprocess.DEVNULL)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence', type=Path, required=True)
@@ -95,15 +113,7 @@ def main():
     finally:
         if base is not None:
             try:
-                ids = subprocess.check_output(base + ['ps', '-aq', '--filter', 'label=ai.steward.project.invocation'], text=True, timeout=10).split()
-                for identity in ids:
-                    current = json.loads(subprocess.check_output(base + ['inspect', identity], text=True, timeout=10))[0]
-                    token = current['Config'].get('Labels', {}).get('ai.steward.project.invocation', '')
-                    expected = '/steward-project-' + hashlib.sha256(token.encode()).hexdigest()[:32]
-                    mounts = current.get('Mounts', [])
-                    scoped = any(m.get('Destination') == '/workspace' and Path(m.get('Source', '/')).resolve().is_relative_to(work) for m in mounts)
-                    if token and current.get('Name') == expected and scoped:
-                        subprocess.run(base + ['rm', '--force', current['Id']], check=True, timeout=10, stdout=subprocess.DEVNULL)
+                clean_owned_project_containers(base, work)
                 report['owned_cleanup'] = 'confirmed'
             except (subprocess.SubprocessError, KeyError, ValueError):
                 report['owned_cleanup'] = 'unconfirmed'

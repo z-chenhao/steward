@@ -229,7 +229,7 @@ test-race:
 
 # A real namespace/Engine protocol gate; never silently skips when unavailable.
 test-coding-environment:
-	python3 tests/system/verify_coding_container.py --evidence "$${CODING_ENV_EVIDENCE:-evidence/coding-container}"
+	python3 tests/system/entrypoint.py tests/system/verify_coding_container.py --evidence "$${CODING_ENV_EVIDENCE:-evidence/coding-container}"
 
 # Cold preparation by default; an explicit image reuses a recorded owner basis.
 test-coding-development:
