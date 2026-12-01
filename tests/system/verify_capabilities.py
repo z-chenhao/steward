@@ -605,10 +605,10 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
 
         def task_code_exact_report(h):
             source, _ = enable_task_code_source(h)
-            def owner(*args, text=None, ok=True):
+            def owner(*args, text=None, ok=True, config_path=None):
                 # Control operations use the production composition; only model
                 # execution below uses the explicit protocol peer fixture.
-                result = fixture_run([str(h.binary), '-config', str(h.root/'config.yaml'), *args],
+                result = fixture_run([str(h.binary), '-config', str(config_path or h.root/'config.yaml'), *args],
                                      input=text, text=True, capture_output=True, env=h.env, cwd=h.root, timeout=320)
                 require(not ok or result.returncode==0, f'{args}: {result.stderr}')
                 return json.loads(result.stdout) if ok else result
@@ -621,7 +621,16 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
             git('add', '.')
             git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'exact owner fixture')
             head, original = git('rev-parse', 'HEAD'), tree(source)
-            owner('artifact', 'save', 'bootstrap.txt', 'text/plain', text='Activate the actual managed owner composition.')
+            # Use the owner bootstrap for a deployment without the optional
+            # Web parser. The Coding task keeps its configured JavaScript runtime.
+            from codemode_peer import runtime_yaml
+            runtime = runtime_yaml()
+            configured = (h.root/'config.yaml').read_text()
+            require(configured.endswith(runtime), 'coding fixture JavaScript configuration missing')
+            bootstrap_config = h.root/'bootstrap-config.yaml'
+            bootstrap_config.write_text(configured.removesuffix(runtime))
+            owner('artifact', 'save', 'bootstrap.txt', 'text/plain',
+                  text='Activate the actual managed owner composition.', config_path=bootstrap_config)
             h.send('exact-task', 'Delegate capabilities: '+json.dumps([dict(name='builtin__read', arguments=dict(path='AGENTS.md'))]))
             h.command('chat', 'work')
             with closing(sqlite3.connect(h.root/'data/state.db')) as db:
