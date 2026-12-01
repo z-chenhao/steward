@@ -133,15 +133,22 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 local_memory, _ = run('memory', evidence / 'race')
                 deduplicated, stage = run('capabilities-sqlite', evidence / 'race', exclude_part='memory')
                 shards = Counter()
+                capabilities_shards = Counter()
                 for index in (1, 2):
                     roots, _ = run('memory', evidence / f'race-memory-shard-{index}-of-2',
                                    shard=f'{index}/2')
                     shards.update(roots)
+                    roots, capability_stage = run(
+                        'capabilities-sqlite', evidence / f'race-capabilities-sqlite-shard-{index}-of-2',
+                        shard=f'{index}/2', exclude_part='memory')
+                    self.assertEqual(capability_stage['sqlite_workers'], 4)
+                    capabilities_shards.update(roots)
         self.assertEqual(capabilities, Counter(capabilities_only | shared))
         self.assertEqual(local_memory, Counter(memory_only | shared))
         self.assertEqual(deduplicated, Counter(capabilities_only))
         self.assertEqual(Counter(stage['excluded_tests']), Counter(shared))
         self.assertEqual(shards, local_memory)
+        self.assertEqual(capabilities_shards, deduplicated)
         self.assertEqual(deduplicated + shards, capabilities | local_memory)
 
     def test_memory_delegation_requires_a_targeted_sqlite_race(self):
