@@ -51,6 +51,7 @@ SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUse
                  'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog',
                  'TestTaskControlAppendWaitsOutsideTransactionForPauseBoundary',
                  'TestTasksRunConcurrentlyAndMainRetainsReservedSlot',
+                 'TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit',
                  'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument']
 # The full migration history needs its own deadline and native Go parallelism.
 SQLITE_MIGRATION_HISTORY = 'TestTaskMigrationFromEveryPriorVersion'

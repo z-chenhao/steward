@@ -338,6 +338,7 @@ class CIChecksTests(unittest.TestCase):
         args = shlex.split(recipe)
         for flag in ('-race', '-count=1', '-timeout=15m', './internal/agent/sqlite'):
             self.assertIn(flag, args)
+        self.assertIn('TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit', race.SERIAL_SQLITE)
         pattern = args[args.index('-run') + 1]
         for name in ('TestToolDiscoveryOriginal288FrozenRankings',
                      'TestToolDiscoveryActualNative500AndWorkerCodeSearchWithoutGrantingAccess',
