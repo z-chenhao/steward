@@ -301,28 +301,56 @@ func TestMCPPluginActualApprovalAndUnknownNeverRepeats(t *testing.T) {
 }
 
 func TestMCPPluginLateForgetAndGuardianCannotPublishPrivateResult(t *testing.T) {
+	defs, peer := mcpPluginDefinitions(t)
+	if err := os.WriteFile(filepath.Join(peer, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"PRIVATE_MCP_RESULT"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, runs, actor, provider := childFixture(t, append(defs, codemode.Definition())...)
+	runs.ConfigureJavaScript(realCodeRuntime(t))
+	catalog := rsi.NewCatalog(source.DataRoot())
+	catalog.Launcher = runtimeFeatureHost(t)
+	runs.ConfigurePlugins(catalog)
+	host := rsi.Host{Catalog: catalog, Store: source.Plugins()}
+	revision, _ := selectMCPVersion(t, host, "", "1.0.1")
+	respond := delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if req.Messages[len(req.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "observed"}, nil
+		}
+		raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__read({text:"read authorized source"});`})
+		return calls(codemode.ToolName, string(raw)), nil
+	})
+	provider.respond = respond
+	main := mustSubmit(t, actor, "mcp-private", "Read the authorized source")
+	if err := executeTaskRunID(t, actor, runs, main.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if scalar(t, source, `SELECT count(*) FROM run WHERE worker_position='root' AND status='queued'`) != 1 {
+		t.Fatal("Main did not prepare the authorized read")
+	}
+	root := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(root).Root, os.DirFS(catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	peerSeed := filepath.Join(t.TempDir(), "peer")
+	if err := os.Rename(peer, peerSeed); err != nil {
+		t.Fatal(err)
+	}
+	seed := mcpConfigurationSeed{root: root, revision: revision, peer: peer, peerSeed: peerSeed}
 	for _, point := range []string{"after_mcp_source", "after_mcp_method", "before_mcp_method_commit"} {
 		for _, mode := range []string{"forget", "quarantine"} {
 			t.Run(point+"/"+mode, func(t *testing.T) {
 				ctx := context.Background()
-				defs, root := mcpPluginDefinitions(t)
-				if err := os.WriteFile(filepath.Join(root, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"PRIVATE_MCP_RESULT"}]}`), 0600); err != nil {
-					t.Fatal(err)
-				}
-				s, r, a, p := childFixture(t, append(defs, codemode.Definition())...)
+				defs := seed.originalPeer(t)
+				s, history := restoreLoopStores(t, seed.root)
+				registry := childFixtureRegistry(t, taskFixtureRegistry(t), append(defs, codemode.Definition())...)
+				r := s.Runs(history, registry)
 				r.ConfigureJavaScript(realCodeRuntime(t))
-				catalog := rsi.NewCatalog(filepath.Dir(s.path))
+				catalog := rsi.NewCatalog(s.DataRoot())
 				catalog.Launcher = runtimeFeatureHost(t)
 				r.ConfigurePlugins(catalog)
 				h := rsi.Host{Catalog: catalog, Store: s.Plugins()}
-				revision, _ := selectMCPVersion(t, h, "", "1.0.1")
-				p.respond = delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-					if req.Messages[len(req.Messages)-1].Role == "tool" {
-						return llm.GenerationResult{Text: "observed"}, nil
-					}
-					raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__read({text:"read authorized source"});`})
-					return calls(codemode.ToolName, string(raw)), nil
-				})
+				p := &loopProvider{store: s, respond: respond}
+				a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 				reached, sources := 0, 0
 				owner := idAgent(t, s)
 				var fired2 atomic.Bool
@@ -341,11 +369,10 @@ func TestMCPPluginLateForgetAndGuardianCannotPublishPrivateResult(t *testing.T) 
 						if err := s.Transaction(ctx, func(tx *sql.Tx) error { return r.revokeMemory(ctx, tx, owner) }); err != nil {
 							t.Fatal(err)
 						}
-					} else if err := h.Store.Quarantine(ctx, revision); err != nil {
+					} else if err := h.Store.Quarantine(ctx, seed.revision); err != nil {
 						t.Fatal(err)
 					}
 				}
-				mustSubmit(t, a, "mcp-private", "Read the authorized source")
 				_ = a.Drain(ctx) // revocation may interrupt its already-running Loop
 				if reached != 1 || sources != 2 {
 					t.Fatal("did not reach the actual managed result boundary", reached, sources)
