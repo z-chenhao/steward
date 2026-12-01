@@ -70,6 +70,10 @@ jobs:
           - {lane: connected-apps-lifecycle-2, browser: 'false'}
           - {lane: connected-apps-lifecycle-3, browser: 'false'}
           - {lane: connected-apps-lifecycle-4, browser: 'false'}
+          - {lane: intelligent-ui-managed-1, browser: 'true'}
+          - {lane: intelligent-ui-managed-2, browser: 'true'}
+          - {lane: intelligent-ui-managed-3, browser: 'true'}
+          - {lane: intelligent-ui-managed-4, browser: 'true'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

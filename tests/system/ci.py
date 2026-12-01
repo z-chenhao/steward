@@ -8,6 +8,7 @@ import sys
 from runner import CORE
 from race import CAPABILITIES_SQLITE_PATTERN
 from verify_connected_apps_plugins import MODE_PAIRS
+from verify_intelligent_ui import MANAGED_SHARDS
 
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
@@ -39,6 +40,8 @@ CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHA
 CHANNEL_LANES['channels-transport'] = '--group transport'
 APP_LIFECYCLE_LANES = {f'connected-apps-lifecycle-{index}': f'--mode-pair {index}'
                        for index in range(1, len(MODE_PAIRS) + 1)}
+MANAGED_UI_LANES = {f'intelligent-ui-managed-{index}': f'--managed-shard {index}'
+                    for index in range(1, MANAGED_SHARDS + 1)}
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
@@ -61,6 +64,7 @@ def plan(kind):
             'connected-apps-plugins',
             *APP_LIFECYCLE_LANES,
             'startup-ui',
+            *MANAGED_UI_LANES,
             'coding-development',
             'tools-provider',
             *CHANNEL_LANES,
@@ -71,7 +75,8 @@ def plan(kind):
         go=str(name != 'provider').lower(),
         sandbox=str(name != 'provider').lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
-        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins') or name.startswith('channels-')).lower(),
+        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
+                    or name in CHANNEL_LANES or name in MANAGED_UI_LANES).lower(),
     ) for name in names])
 
 
@@ -80,6 +85,8 @@ def command(lane):
         return SOFTWARE[lane]
     if lane in SYSTEM or lane == 'plugin-contracts':
         gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
+        if lane == 'startup-ui':
+            gates += ' --split-product-gates'
         return f'make build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
     if lane in CHANNEL_LANES:
         return (f'make build\nexec python3 tests/system/entrypoint.py tests/system/verify_channels.py '
@@ -97,6 +104,9 @@ def command(lane):
     if lane in APP_LIFECYCLE_LANES:
         return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
                 f'{APP_LIFECYCLE_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
+    if lane in MANAGED_UI_LANES:
+        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_intelligent_ui.py '
+                f'{MANAGED_UI_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
     if lane == 'github-plugins':
         return 'make test-github-plugins\npython3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins'
     if lane == 'artifact-plugins':

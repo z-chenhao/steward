@@ -19,8 +19,10 @@ from provider_endpoint import Endpoint
 from race import cpu_budget
 from verify_channels import ChannelHarness, require
 
+MANAGED_SHARDS = 4
 
-def run(binary, evidence):
+
+def run(binary, evidence, visual_only=False, managed_shard=None):
     from verify_ui_cards_plugins import run as run_managed_cards
     from verify_ui_plan_plugins import run as run_managed_plan
     from verify_ui_table_plugins import run as run_managed_table
@@ -39,13 +41,17 @@ def run(binary, evidence):
         ('managed_actions', run_managed_actions, evidence.parent / 'managed-actions' / 'report.json'),
         ('visual', _run_visual_flow, evidence),
     )
+    if visual_only:
+        cases = cases[-1:]
+    elif managed_shard is not None:
+        cases = cases[managed_shard - 1:-1:MANAGED_SHARDS]
 
     def drive(case):
         name, action, output = case
         return name, action(binary, output)
 
     reports = dict(run_cases(cases, drive, jobs=min(2, cpu_budget())))
-    visual = reports.pop('visual')
+    visual = reports.pop('visual', {})
     return dict(**reports, **visual)
 
 
@@ -194,8 +200,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--evidence', type=Path, required=True)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--visual-only', action='store_true', help='Run the full visual widget flow')
+    selection.add_argument('--managed-shard', type=int, choices=range(1, MANAGED_SHARDS + 1),
+                           help='Run a shard of the managed component flows')
     args = parser.parse_args()
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
-    report = run(args.binary.resolve(), args.evidence.resolve())
+    report = run(args.binary.resolve(), args.evidence.resolve(), args.visual_only, args.managed_shard)
     args.evidence.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    print(json.dumps(dict(checks=report['checks'], evidence=str(args.evidence))))
+    print(json.dumps(dict(checks=report.get('checks', []), evidence=str(args.evidence))))

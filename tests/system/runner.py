@@ -61,7 +61,8 @@ GATE_NAMES = (
 REGISTRY = {name: 'verify_' + name.replace('-', '_') + '.py' for name in GATE_NAMES}
 REGISTRY['foundation'] = 'verify.py'
 EXTENDED_GATE_ARGS = {'channels': ('--group', 'transport'),
-                      'connected-apps-plugins': ('--bootstrap-only',)}
+                      'connected-apps-plugins': ('--bootstrap-only',),
+                      'intelligent-ui': ('--visual-only',)}
 
 JOURNEYS = {
     'first-reply': ('startup',),
@@ -199,14 +200,14 @@ def main(argv=None):
     selection.add_argument('--journey', choices=JOURNEYS, help='run the gates for a documented user journey')
     parser.add_argument('--shard', help='Optional K/N shard (1-indexed) for the full suite')
     parser.add_argument('--split-product-gates', action='store_true',
-                        help='Use the channel and Connected Apps cases assigned to the full-suite matrix')
+                        help='Use the cases assigned to the product matrix')
     parser.add_argument('--repeat', type=int, choices=range(1, 6), default=1)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--binary', type=Path, default=Path('bin/steward'))
     parser.add_argument('--evidence', type=Path, default=Path('evidence/e2e'))
     args = parser.parse_args(argv)
-    if args.split_product_gates and (args.suite != 'full' or args.shard is None):
-        parser.error('--split-product-gates requires a full-suite shard')
+    if args.split_product_gates and not (args.gate or (args.suite == 'full' and args.shard)):
+        parser.error('--split-product-gates requires explicit gates or a full-suite shard')
     if args.journey:
         names = JOURNEYS[args.journey]
     else:

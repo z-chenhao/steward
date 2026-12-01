@@ -12,6 +12,7 @@ import ci
 import race
 import verify_channels
 import verify_connected_apps_plugins
+import verify_intelligent_ui
 from runner import CORE, EXTENDED_GATE_ARGS, parse_shard
 from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
@@ -383,6 +384,27 @@ class CIChecksTests(unittest.TestCase):
     def test_intelligent_ui_uses_required_go_browser_and_race_checks(self):
         self.assertIn('--suite core --package other', ci.command('go'))
         self.assertIn('intelligent-ui', ci.SYSTEM['startup-ui'])
+        self.assertIn('--split-product-gates', ci.command('startup-ui'))
+        self.assertEqual(EXTENDED_GATE_ARGS['intelligent-ui'], ('--visual-only',))
+        hosted = {lane: browser for lane, browser in self.extended_product_lanes()
+                  if lane.startswith('intelligent-ui-managed-')}
+        self.assertEqual(hosted, {lane: 'true' for lane in ci.MANAGED_UI_LANES})
+        cases = []
+        def observe(selected, _drive, jobs):
+            cases.extend(name for name, *_ in selected)
+            return [(name, {}) for name, *_ in selected]
+        with patch.object(verify_intelligent_ui, 'run_cases', side_effect=observe):
+            binary, evidence = Path('/unused/steward'), Path('/unused/report.json')
+            verify_intelligent_ui.run(binary, evidence)
+            all_cases = cases.copy()
+            cases.clear()
+            verify_intelligent_ui.run(binary, evidence, visual_only=True)
+            for lane in hosted:
+                args = shlex.split(ci.command(lane))
+                index = int(args[args.index('--managed-shard') + 1])
+                verify_intelligent_ui.run(binary, evidence, managed_shard=index)
+        self.assertCountEqual(cases, all_cases)
+        self.assertEqual(len(set(cases)), len(cases))
         ui_system = (Path(__file__).resolve().parents[2] / 'tests/system/verify_intelligent_ui.py').read_text()
         self.assertIn('from verify_ui_plan_plugins import run as run_managed_plan', ui_system)
         self.assertIn("('managed_plan', run_managed_plan,", ui_system)
@@ -419,6 +441,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('ui-interactions', ci.SYSTEM['startup-ui'])
         lanes = {row['lane']: row for row in ci.plan('system')['include']}
         self.assertEqual(lanes['startup-ui']['browser'], 'true')
+        for lane in hosted:
+            self.assertEqual(lanes[lane]['browser'], 'true')
         race = ci.command('capabilities-race')
         for package in ('agent', 'interaction/web', 'llm/bridge'):
             self.assertIn('./internal/' + package + ' ', ci.RACE)

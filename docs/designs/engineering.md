@@ -224,7 +224,8 @@ GitHub controls when each job starts.
   and four disjoint Web shards. Each Web job keeps the verified browser
   concurrency for its CPU budget. Connected Apps runs the CLI and meeting
   checks with Chromium, plus four jobs with two independent lifecycle modes
-  each. The memory shards own the SQLite
+  each. Intelligent UI keeps the complete visual flow in the startup job and
+  runs its seven managed component flows in four browser jobs. The memory shards own the SQLite
   race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
@@ -301,9 +302,10 @@ validation rather than treated as guaranteed by job timeouts.
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
 manual dispatch. Three parallel Ubuntu jobs run the product gates, including
-channel transport and the Connected Apps CLI and meeting checks.
-The separate Web and Connected Apps lifecycle jobs use the required workflow's
-same case inventory. The local `make test-full` command runs the complete gates.
+channel transport, the Connected Apps CLI and meeting checks, and the visual
+Intelligent UI flow. The separate Web, Connected Apps lifecycle, and managed
+Intelligent UI jobs use the required workflow's case inventory. The local
+`make test-full` command runs the complete gates.
 Other Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)
