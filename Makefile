@@ -161,7 +161,8 @@ APP_BROWSER_CHECKS := \
 test-browser-apps: $(APP_BROWSER_CHECKS)
 
 test-browser-apps-owner-http:
-	$(apps_browser_env) go test ./internal/app -run '^TestApps(EditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable|SettingsActualOriginalHTTPRowsDraftAndSave|LogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable|InterfaceActualManagedBrowserLifecycle)$$' -count=1 -timeout=5m
+	$(apps_browser_env) go test ./internal/app -run '^TestApps(EditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable|SettingsActualOriginalHTTPRowsDraftAndSave|LogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable)$$' -count=1 -timeout=5m
+	$(apps_browser_env) go test ./internal/app -run '^TestAppsInterfaceActualManagedBrowserLifecycle$$' -count=1 -timeout=5m
 
 test-browser-apps-composition:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(CompositionActualVersionsColdOriginalProfileOnlyAndUnavailable|LocalizationActualBrowserOwnedFeedbackAndNative|CardViewActualManagedResourceBrowser|SidebarViewActualBrowserAndAcceptedLink)$$' -count=1 -timeout=5m

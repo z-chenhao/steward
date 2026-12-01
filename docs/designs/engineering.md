@@ -219,7 +219,9 @@ GitHub controls when each job starts.
   the full ordinary Go inventory.
   The `browser-infra`, `browser-apps`, and `lint` jobs partition `make test-browser`.
   App browser recipes run two at a time in each job with their original Go
-  test deadlines. The lint job reuses its frontend and browser setup.
+  test deadlines. The managed Interface browser lifecycle has a separate
+  five-minute Go invocation from the owner HTTP editorial, settings, and logo
+  checks. The lint job reuses its frontend and browser setup.
   The provider lane skips Go cache setup and Linux sandbox packages.
   Its deadline checks run the production bridge and HTTP transport on Go's
   test clock, keeping the original timeout values and cancellation assertions.

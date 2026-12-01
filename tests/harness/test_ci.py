@@ -994,8 +994,12 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(len(owning), 1)
         self.assertIn('STEWARD_TEST_APP_BROWSER=1', owning[0])
         batches = [row for row in commands if any('STEWARD_APP_COMPOSITION_BROWSER_EVIDENCE=' in token for token in row)]
-        self.assertEqual(len(batches), 3)
+        self.assertEqual(len(batches), 4)
         patterns = [row[row.index('-run') + 1] for row in batches]
+        interface = batches[patterns.index('^TestAppsInterfaceActualManagedBrowserLifecycle$')]
+        for row in (owning[0], interface):
+            self.assertIn('-count=1', row)
+            self.assertIn('-timeout=5m', row)
         self.assertEqual(sum(re.match(pattern, 'TestAppsEditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable') is not None for pattern in patterns), 1)
         self.assertEqual(sum(re.match(pattern, 'TestAppsSettingsActualOriginalHTTPRowsDraftAndSave') is not None for pattern in patterns), 1)
         self.assertEqual(sum(re.match(pattern, 'TestAppsLogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable') is not None for pattern in patterns), 1)
