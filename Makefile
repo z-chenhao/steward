@@ -136,15 +136,45 @@ test-browser-web:
 	npm test --prefix guest-browser
 	node web/artwork/icons.mjs --check
 
-test-browser-apps:
+APP_BROWSER_CHECKS := \
+	test-browser-apps-owner-http \
+	test-browser-apps-client \
+	test-browser-apps-pages \
+	test-browser-apps-resources \
+	test-browser-apps-composition \
+	test-browser-apps-directory-controls \
+	test-browser-apps-memory-inspector \
+	test-browser-apps-settings-view \
+	test-browser-apps-connect-view
+.PHONY: $(APP_BROWSER_CHECKS)
+
+test-browser-apps: $(APP_BROWSER_CHECKS)
+
+test-browser-apps-owner-http:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(EditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable|SettingsActualOriginalHTTPRowsDraftAndSave|LogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable|InterfaceActualManagedBrowserLifecycle)$$' -count=1 -timeout=5m
+
+test-browser-apps-composition:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(CompositionActualVersionsColdOriginalProfileOnlyAndUnavailable|LocalizationActualBrowserOwnedFeedbackAndNative|CardViewActualManagedResourceBrowser|SidebarViewActualBrowserAndAcceptedLink)$$' -count=1 -timeout=5m
+
+test-browser-apps-resources:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(MarkupActualBrowserAndRecoveryLink|GraphicsActualBrowserAndRecoveryLink|AccountMarkupActualBrowserAndRecoveryLink)$$' -count=1 -timeout=5m
+
+test-browser-apps-connect-view:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_CONNECT_VIEW_BROWSER_EVIDENCE="$${STEWARD_APP_CONNECT_VIEW_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-connect-view-browser}" go test ./internal/app -run '^TestAppsConnectViewActualBrowserAndRecoveryLink$$' -count=1 -timeout=4m
+
+test-browser-apps-settings-view:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_SETTINGS_VIEW_BROWSER_EVIDENCE="$${STEWARD_APP_SETTINGS_VIEW_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-settings-view-browser}" go test ./internal/app -run '^TestAppsSettingsViewActualBrowserDraftSave$$' -count=1 -timeout=4m
+
+test-browser-apps-directory-controls:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE="$${STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-directory-controls-browser}" go test ./internal/app -run '^TestAppsDirectoryControlsActualBrowserNavigationFilterAndPagination$$' -count=1 -timeout=4m
+
+test-browser-apps-pages:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_PAGES_BROWSER_EVIDENCE="$${STEWARD_APP_PAGES_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-pages-browser}" go test ./internal/app -run '^TestAppsPagesActualBrowserOriginalControlsAndViews$$' -count=1 -timeout=4m
+
+test-browser-apps-client:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_CLIENT_BROWSER_EVIDENCE="$${STEWARD_APP_CLIENT_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-client-browser}" go test ./internal/app -run '^TestAppsClientActualBrowserOriginalControlsAndStyles$$' -count=1 -timeout=4m
+
+test-browser-apps-memory-inspector:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_MEMORY_MANAGED_BROWSER_EVIDENCE="$${STEWARD_MEMORY_MANAGED_BROWSER_EVIDENCE:-$${STEWARD_APP_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-browser}/memory-managed}" go test ./internal/app -run '^TestMemoryInspectorActualOwnerPageGraphPinDisableAndFirstColdReference$$' -count=1
 
 export PYTHONPATH := $(CURDIR)/tests/system:$(CURDIR)/scripts:$(PYTHONPATH)

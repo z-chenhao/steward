@@ -23,7 +23,7 @@ SOFTWARE = {
     'go': 'python3 tests/system/go_domains.py --suite core --package other',
     **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
        for index in range(1, APPS_RACE_SHARDS + 1)},
-    'browser-apps': 'make test-browser-apps',
+    'browser-apps': 'make -j2 test-browser-apps',
     'tool-discovery': 'make test-tool-discovery',
     'connected-apps': 'make test-connected-apps-core',
     'browser-infra': 'make test-browser-web test-infra',
