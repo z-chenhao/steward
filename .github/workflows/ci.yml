@@ -67,9 +67,8 @@ jobs:
         uses: ./.github/actions/app-race-go
       - uses: ./.github/actions/ci-inputs
         with:
-          go: ${{ startsWith(matrix.lane, 'connected-apps-app-') && 'false' || matrix.go }}
+          go: ${{ startsWith(matrix.lane, 'connected-apps-app-') && 'false' || 'true' }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
-          sandbox: ${{ matrix.sandbox }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
       - name: Run existing software checks
@@ -101,9 +100,8 @@ jobs:
         uses: ./.github/actions/app-race-go
       - uses: ./.github/actions/ci-inputs
         with:
-          go: ${{ (startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins') && 'false' || matrix.go }}
+          go: ${{ (startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins') && 'false' || 'true' }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
-          sandbox: ${{ matrix.sandbox }}
           ocr: ${{ startsWith(matrix.lane, 'artifact-race-') && 'false' || 'true' }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}

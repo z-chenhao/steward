@@ -609,17 +609,14 @@ class CIChecksTests(unittest.TestCase):
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
 
-    def test_provider_skips_go_and_sandbox_setup_to_keep_go_cache_clean(self):
+    def test_provider_bridge_checks_reuse_the_tools_provider_build(self):
         root = Path(__file__).resolve().parents[2]
-        software = {row['lane']: row for row in ci.plan('software')['include']}
-        system = {row['lane']: row for row in ci.plan('system')['include']}
-        self.assertEqual(software['provider']['go'], 'false')
-        self.assertEqual(software['provider']['sandbox'], 'false')
-        for table in (software, system):
-            for name, row in table.items():
-                if name != 'provider':
-                    self.assertEqual(row['go'], 'true', name)
-                    self.assertEqual(row['sandbox'], 'true', name)
+        lanes = [row['lane'] for kind in ('software', 'system') for row in ci.plan(kind)['include']]
+        self.assertNotIn('provider', lanes)
+        self.assertEqual(ci.command('tools-provider').splitlines()[:2],
+                         ['make build', 'npm test --prefix provider-bridge --ignore-scripts'])
+        self.assertEqual([lane for lane in lanes if 'npm test --prefix provider-bridge' in ci.command(lane)],
+                         ['tools-provider'])
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         self.assertIn("if: inputs.go == 'true'", action)
         self.assertIn("if: inputs.sandbox == 'true'", action)

@@ -39,7 +39,6 @@ SOFTWARE = {
     'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
                        "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'"),
     'browser-infra': 'GOMAXPROCS=2 make -j3 test-browser-web test-infra WEB_BROWSER_GO_CPUS=1',
-    'provider': 'npm test --prefix provider-bridge',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
              'npm test --prefix runtime/javascript\n'
              'make -j2 test-browser-apps-client test-browser-apps-composition test-browser-apps-resources '
@@ -112,9 +111,7 @@ def plan(kind):
         )
     return dict(include=[dict(
         lane=name,
-        go=str(name != 'provider').lower(),
         sqlite_race_cache=str(name in SQLITE_RACE_CACHE_LANES).lower(),
-        sandbox=str(name != 'provider').lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
                     or name in CHANNEL_LANES or name in PLUGIN_LIFECYCLE_LANES).lower(),
@@ -147,7 +144,10 @@ def command(lane):
                 '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json\n'
                 + product_checks(lane, SYSTEM[lane]))
     if lane in SYSTEM or lane == 'plugin-contracts':
-        return 'make build\n' + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
+        build = 'make build\n'
+        if lane == 'tools-provider':
+            build += 'npm test --prefix provider-bridge --ignore-scripts\n'
+        return build + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
     if lane == 'web-access-race':
         return (f'make test-web-core-search-read {WEB_MEMORY_RACE_FLAG}\n'
                 'GOMAXPROCS=2 make -j2 test-web-core-contracts test-web-core-fetch '
