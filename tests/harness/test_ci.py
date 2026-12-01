@@ -646,8 +646,10 @@ class CIChecksTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertTrue({'web-access-race', 'web-plugins'} <= lanes)
-        self.assertEqual(ci.command('web-access-race'), 'make test-web-access-core')
-        self.assertIn('make -j2 test-web-access-extract', ci.command('web-plugins').splitlines())
+        core = shlex.split(ci.command('web-access-race'))
+        extract = shlex.split(ci.command('web-plugins').splitlines()[1])
+        self.assertEqual(core[:2], ['make', 'test-web-access-core'])
+        self.assertEqual(extract[:3], ['make', '-j2', 'test-web-access-extract'])
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access-core', 'test-web-access-extract'], cwd=root, text=True),
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access'], cwd=root, text=True),
@@ -655,10 +657,25 @@ class CIChecksTests(unittest.TestCase):
         dry_run = subprocess.check_output(['make', '-n', 'test-web-access'],
                                           cwd=root, text=True)
         commands = [shlex.split(line) for line in dry_run.splitlines()]
-        def selected(root):
+        ci_commands = [
+            shlex.split(line)
+            for command in (core, extract)
+            for line in subprocess.check_output(
+                ['make', '--no-print-directory', '-n', *command[1:]], cwd=root, text=True).splitlines()
+        ]
+
+        def selected(root, recipes=commands):
             return sum(re.search(row[row.index('-run') + 1], root) is not None and
                        ('-skip' not in row or re.search(row[row.index('-skip') + 1], root) is None)
-                       for row in commands if '-run' in row)
+                       for row in recipes if '-run' in row)
+
+        sqlite = root / 'internal/agent/sqlite'
+        for folder in ('cmd', 'internal', 'pkg'):
+            for source in (root / folder).rglob('*_test.go'):
+                for name in re.findall(r'^func (TestWebPlugin\w+)\(', source.read_text(), re.MULTILINE):
+                    local = selected(name)
+                    in_memory = source.parent == sqlite and bool(re.search(race.MEMORY_PATTERN, name))
+                    self.assertEqual(selected(name, ci_commands), local - bool(local and in_memory), name)
         tokens = shlex.split(dry_run)
         patterns = [tokens[i + 1] for i, token in enumerate(tokens) if token == '-run']
         self.assertEqual(len(patterns), 8)
@@ -726,8 +743,7 @@ class CIChecksTests(unittest.TestCase):
                      'TestWebPluginExtractCustomAbsoluteCommandAndScriptKeepFullInputAndLargeResult',
                      'TestWebPluginExtractMissingCatalogAndChangedConfigCannotUseRetainedAuthority'):
             self.assertEqual(selected(root), 1, f'{root} is missing from Web race')
-        directory = Path(__file__).resolve().parents[2] / 'internal/agent/sqlite'
-        for source in directory.glob('plugin_web*_test.go'):
+        for source in sqlite.glob('plugin_web*_test.go'):
             for root in re.findall(r'^func (TestWebPlugin\w+)\(', source.read_text(), re.MULTILINE):
                 self.assertEqual(selected(root), 1,
                                 f'{source.name}: {root} is missing from partitioned Web race')

@@ -7,13 +7,15 @@ import shlex
 import sys
 
 from runner import CORE, REGISTRY
-from race import CAPABILITIES_SQLITE_PATTERN
+from race import CAPABILITIES_SQLITE_PATTERN, MEMORY_PATTERN
 from verify_connected_apps_plugins import MODE_PAIRS
 from verify_intelligent_ui import MANAGED_SHARDS
 
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
 APPS_RACE_SHARDS = 4
+WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
+WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
     'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races',
@@ -132,9 +134,9 @@ def command(lane):
     if lane in SYSTEM or lane == 'plugin-contracts':
         return 'make build\n' + product_checks(lane)
     if lane == 'web-access-race':
-        return 'make test-web-access-core'
+        return f'make test-web-access-core {WEB_MEMORY_RACE_FLAG}'
     if lane == 'web-plugins':
-        return ('make build\nmake -j2 test-web-access-extract\n'
+        return (f'make build\nmake -j2 test-web-access-extract {WEB_MEMORY_RACE_FLAG}\n'
                 'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"

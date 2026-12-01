@@ -67,24 +67,27 @@ test-tool-discovery:
 # Deterministic connector contracts; live network checks are explicitly opt-in.
 test-web-access: test-web-access-core test-web-access-extract
 
+# Required CI runs the shared SQLite cases in the existing Memory race shards.
+WEB_MEMORY_RACE_FILTER = $(if $(WEB_MEMORY_RACE_SKIP),-skip '$(WEB_MEMORY_RACE_SKIP)')
+
 test-web-access-core:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Search|Read)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginResearch' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginHTML' -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)$(if $(WEB_MEMORY_RACE_SKIP),|$(WEB_MEMORY_RACE_SKIP))' -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Search|Read)' $(WEB_MEMORY_RACE_FILTER) -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginResearch' $(WEB_MEMORY_RACE_FILTER) -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' $(WEB_MEMORY_RACE_FILTER) -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginHTML' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 .PHONY: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
 test-web-access-extract: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
 
 test-web-extract-methods:
-	go test -race ./internal/plugin/webextract/... ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' -count=1
+	go test -race ./internal/plugin/webextract/... ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 test-web-extract-bootstrap:
 	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' -count=1
 
 test-web-extract-image:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' -count=1
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 # Privacy, provenance and lifecycle regressions run in the required CI lane.
 test-memory:
