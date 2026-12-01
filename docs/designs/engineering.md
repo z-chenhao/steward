@@ -222,6 +222,8 @@ GitHub controls when each job starts.
   test deadlines. The lint
   lane also runs the frontend output and JavaScript runtime checks using the same setup.
   The provider lane skips Go cache setup and Linux sandbox packages.
+  Its deadline checks run the production bridge and HTTP transport on Go's
+  test clock, keeping the original timeout values and cancellation assertions.
   Jobs that compile the SQLite race package use a separate Go build cache.
   That cache is populated by a job that runs the instrumented SQLite package.
   Coding uses it for the host test binaries. Its disposable container still
