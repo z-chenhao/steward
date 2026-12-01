@@ -23,6 +23,7 @@ from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
+OTHER_DEADLINE_PACKAGES = (BRIDGE, RECORDER, APP.rsplit('/', 1)[0] + '/computer/environment')
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
 REQUIRED_RACE_PATTERNS = {
     'app': (APP_PATTERN,),
@@ -257,7 +258,7 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
                 active = {package: roots for package, roots in selected.items() if roots}
                 if workers > 1:
                     # These packages check short real-time deadlines.
-                    for package in (BRIDGE, RECORDER):
+                    for package in OTHER_DEADLINE_PACKAGES:
                         if package in active:
                             isolated = {package: active.pop(package)}
                             name = f'other-{i}-{package.rsplit("/", 1)[-1]}'
