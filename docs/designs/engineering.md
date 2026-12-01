@@ -221,7 +221,8 @@ GitHub controls when each job starts.
   That cache is populated by a job that runs the instrumented SQLite package.
   Coding uses it for the host test binaries. Its disposable container still
   runs the cold Steward build with its own Go cache.
-  The App race shards use a cache populated by their instrumented App builds.
+  The App race shards and Connected Apps lifecycle checks share the cache
+  populated by their instrumented App builds.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
   SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`
