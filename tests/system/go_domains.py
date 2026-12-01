@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 
+from ci import command as ci_command
 from race import (
     APP, APP_PATTERN, MEMORY_PATTERN, SERIAL_SQLITE, SQLITE, SQLITE_MIGRATION_HISTORY,
     SQLITE_PATTERNS, cpu_budget, partitions, timing_hints,
@@ -74,6 +75,46 @@ def sqlite_make_race_recipes():
             raise ValueError('unsupported SQLite race selector: ' + line)
         selectors.append(selector)
     return selectors
+
+
+def web_bootstrap_race():
+    steps = (shlex.split(line) for line in ci_command('web-plugins').splitlines())
+    recipe, = (tokens for tokens in steps if 'test-web-access-extract' in tokens)
+    output = subprocess.check_output([recipe[0], '--no-print-directory', '-n', *recipe[1:]],
+                                     cwd=ROOT, text=True)
+    tests = (shlex.split(line) for line in output.splitlines() if line.startswith('go test '))
+    command, = (tokens for tokens in tests if './internal/rsi' in tokens)
+    selector = command[command.index('-run'):-1]
+    locations = command[3:command.index('-run')]
+    if (command[:3] != ['go', 'test', '-race'] or command[-1] != '-count=1'
+            or sorted(locations) != ['./internal/app', './internal/rsi']
+            or len(selector) != 4 or selector[::2] != ['-run', '-skip']):
+        raise ValueError('unsupported required Web bootstrap race: ' + shlex.join(command))
+    module = APP.removesuffix('/internal/app')
+    return {module + path[1:]: selector for path in locations}
+
+
+def delegate_web_bootstrap(selected, selector, race_recipes):
+    covered = {(package, name) for package, names in selected.items() if package in race_recipes
+               for name in names if matches(name, race_recipes[package])}
+    ordinary_names = {name for package, names in selected.items()
+                      for name in names if (package, name) not in covered}
+    # A Go skip expression is global to this invocation. Keep colliding names
+    # when another package still needs the ordinary execution.
+    excluded = sorted({name for _, name in covered} - ordinary_names)
+    if not excluded:
+        return selected, selector, []
+    skipped = set(excluded)
+    ordinary = {package: [name for name in names if name not in skipped] for package, names in selected.items()}
+    extra = '^(' + '|'.join(re.escape(name) for name in excluded) + ')$'
+    flags = list(selector)
+    if '-skip' in flags:
+        index = flags.index('-skip') + 1
+        flags[index] = f'({flags[index]})|({extra})'
+    else:
+        flags.extend(('-skip', extra))
+    delegated = sorted(f'{package}/{name}' for package, name in covered if name in skipped)
+    return ordinary, flags, delegated
 
 
 def delegated_roots(part, names):
@@ -140,8 +181,8 @@ def root_groups(names, shard, workers, isolated, costs):
 
 
 def main(part, shard, workers, folder, suite='domains', *, exclude_required_races=False):
-    if exclude_required_races and part not in REQUIRED_RACE_PATTERNS:
-        raise ValueError('--exclude-required-races requires the App or SQLite check')
+    if exclude_required_races and part not in (*REQUIRED_RACE_PATTERNS, 'other'):
+        raise ValueError('--exclude-required-races requires the App, SQLite or remaining packages check')
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
@@ -200,8 +241,12 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
                 raise
 
         if part == 'other':
+            races = web_bootstrap_race() if exclude_required_races else {}
             rows = []
             for i, (selector, selected) in enumerate(zip(commands, selections), start=1):
+                if races:
+                    selected, selector, delegated = delegate_web_bootstrap(selected, selector, races)
+                    required_race_roots.extend(delegated)
                 active = {package: roots for package, roots in selected.items() if roots}
                 if active:
                     rows.append(audit(f'other-{i}', [*flags, *selector, *active], active))

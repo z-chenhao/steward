@@ -80,7 +80,7 @@ class CIChecksTests(unittest.TestCase):
             return [shlex.split(line) for line in commands.splitlines() if line.startswith('go test ')]
         partitions = dry_run('test-go')
         lanes = {row['lane'] for row in ci.plan('software')['include']}
-        self.assertIn('--suite core --package other', ci.command('go'))
+        self.assertIn('--suite core --package other --exclude-required-races', ci.command('go'))
         self.assertIn('--suite core --package sqlite --workers 3 --exclude-required-races', ci.command('go-core-sqlite'))
         self.assertEqual(dry_run('test-go-core', 'test-go-domains'), partitions)
         self.assertEqual(go_recipes('core') + go_recipes('domains'), [recipe[6:-1] for recipe in partitions])
@@ -91,7 +91,7 @@ class CIChecksTests(unittest.TestCase):
                               ('app', 'sqlite', 'web', 'other'))
         self.assertTrue(all(args[:2] == ['python3', 'tests/system/go_domains.py'] for args in domain_commands))
         self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands
-                               if '--exclude-required-races' in args], ('app', 'sqlite'))
+                               if '--exclude-required-races' in args], ('app', 'sqlite', 'other'))
         self.assertEqual(len(partitions), 7)
         for tokens in partitions:
             self.assertIn('-timeout=15m', tokens)
@@ -443,7 +443,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('if [ "$RACE_PART" = sqlite ]; then args+=(--exclude-part sqlite-history); fi', workflow)
 
     def test_intelligent_ui_uses_required_go_browser_and_race_checks(self):
-        self.assertIn('--suite core --package other', ci.command('go'))
+        self.assertIn('--suite core --package other --exclude-required-races', ci.command('go'))
         self.assertIn('intelligent-ui', ci.SYSTEM['startup-ui'])
         self.assertIn('--split-product-gates', ci.command('startup-ui'))
         self.assertEqual(EXTENDED_GATE_ARGS['intelligent-ui'], ('--visual-only',))

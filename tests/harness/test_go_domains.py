@@ -46,6 +46,23 @@ class GoDomainsTests(unittest.TestCase):
                 outcomes.update(worker)
         self.assertEqual(outcomes, Counter(inventory))
 
+    def test_other_packages_delegate_only_roots_owned_by_the_required_web_race(self):
+        owner = go_domains.web_bootstrap_race()
+        rsi = next(pkg for pkg in owner if pkg.endswith('/rsi'))
+        app = next(pkg for pkg in owner if pkg.endswith('/app'))
+        late = 'TestVerificationBeyondFormerCaseLimitIncludesLateFailure'
+        history = 'TestAppsBootstrapIndependentOwnerResourcesAndColdSelection'
+        fallback = 'TestWebDefaultInvalidOptionalSourceKeepsOtherManagedMethodsAvailable'
+        other = 'example.org/unrelated'
+        selected = {rsi: [late, history], app: [fallback], other: [fallback]}
+        retained, flags, delegated = go_domains.delegate_web_bootstrap(selected, ['-skip', '^TestMemory'], owner)
+        self.assertEqual(delegated, [f'{rsi}/{late}'])
+        self.assertEqual(retained, {rsi: [history], app: [fallback], other: [fallback]})
+        self.assertFalse(go_domains.matches(late, flags))
+        self.assertFalse(go_domains.matches('TestMemoryRecall', flags))
+        self.assertTrue(go_domains.matches(history, flags))
+        self.assertTrue(go_domains.matches(fallback, flags))
+
     def test_discovery_and_result_audit_cover_no_test_packages_and_skips(self):
         def event(action, package, **details):
             return dict(Action=action, Package=package, **details)

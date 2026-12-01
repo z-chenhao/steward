@@ -26,10 +26,10 @@ SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
     'go-domains-app': ('python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races\n'
                        f'exec python3 tests/system/race.py --part memory --shard 1/{MEMORY_RACE_SHARDS}'),
-    'go-domains': ('python3 tests/system/go_domains.py --package other\n'
+    'go-domains': ('python3 tests/system/go_domains.py --package other --exclude-required-races\n'
                    'python3 tests/system/go_domains.py --package web'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3 --exclude-required-races',
-    'go': 'python3 tests/system/go_domains.py --suite core --package other',
+    'go': 'python3 tests/system/go_domains.py --suite core --package other --exclude-required-races',
     **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
        for index in range(1, APPS_RACE_SHARDS + 1)},
     'browser-apps': ('make -j2 test-browser-apps-owner-http test-browser-apps-pages '
