@@ -262,28 +262,33 @@ class CIChecksTests(unittest.TestCase):
 
     def test_github_requires_real_source_lifecycle_and_independent_owner_races(self):
         from runner import REGISTRY
+        root = Path(__file__).resolve().parents[2]
         self.assertIn('github-plugins', {r['lane'] for r in ci.plan('system')['include']})
         command = ci.command('github-plugins')
-        build, races, _ = command.splitlines()
+        build, watcher, races, _ = command.splitlines()
         self.assertEqual(build, 'make build')
+        self.assertEqual(watcher, 'make test-github-plugins-watcher')
         self.assertEqual(shlex.split(races), ['make', '-j2', 'test-github-plugins-bundle',
             'test-github-plugins-sqlite', 'GITHUB_BUNDLE_RACE_CPUS=1', 'GITHUB_SQLITE_RACE_ARGS=--exclude-part memory'])
         self.assertEqual(command.count('--gate github-plugins'), 1)
         self.assertEqual(REGISTRY['github-plugins'], 'verify_github_plugins.py')
         recipe = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-github-plugins'],
-            cwd=Path(__file__).resolve().parents[2], text=True)
+            cwd=root, text=True)
         self.assertIn('scripts/build-plugins.sh', recipe)
-        self.assertIn('STEWARD_TEST_APP_DEFAULT_BUNDLE=', recipe)
-        args = shlex.split(recipe)
-        for flag in ('-race', '-count=1', '-timeout=15m'):
-            self.assertIn(flag, args)
-        pattern = args[args.index('-run') + 1]
+        isolated, direct = [line for line in recipe.splitlines() if line.startswith('STEWARD_TEST_APP_DEFAULT_BUNDLE=')]
+        watcher_args, bundle_args = shlex.split(isolated), shlex.split(direct)
+        for args in (watcher_args, bundle_args):
+            for flag in ('-race', '-count=1', '-timeout=15m', './internal/app'):
+                self.assertIn(flag, args)
+            self.assertNotIn('./internal/agent/sqlite', args)
+        pattern = bundle_args[bundle_args.index('-run') + 1]
+        watcher_pattern = watcher_args[watcher_args.index('-run') + 1]
+        self.assertEqual(bundle_args[bundle_args.index('-skip') + 1], watcher_pattern)
         self.assertEqual(pattern, race.GITHUB_SQLITE_PATTERN)
-        self.assertNotIn('./internal/agent/sqlite', args)
+        self.assertEqual(watcher_pattern, '^TestGitHubDefaultProductionControlPollAndColdLifecycle$')
         self.assertIn('python3 tests/system/race.py --part github-sqlite', recipe)
         concurrent_recipe = subprocess.check_output(['make', '--no-print-directory', '-n', *shlex.split(races)[1:]],
-            cwd=Path(__file__).resolve().parents[2], text=True).splitlines()
-        direct = next(line for line in recipe.splitlines() if line.startswith('STEWARD_TEST_APP_DEFAULT_BUNDLE='))
+            cwd=root, text=True).splitlines()
         self.assertCountEqual(concurrent_recipe, ['GOMAXPROCS=1 ' + direct,
             'python3 tests/system/race.py --part github-sqlite --exclude-part memory'])
         for name in ('TestGitHubBootstrapIndependentOracleAndOriginalSelection',

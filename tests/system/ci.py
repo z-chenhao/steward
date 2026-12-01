@@ -157,6 +157,7 @@ def command(lane):
                 f'--managed-shard {index} --binary bin/steward --evidence evidence/{lane}/intelligent-ui/report.json')
     if lane == 'github-plugins':
         return ('make build\n'
+                'make test-github-plugins-watcher\n'
                 'make -j2 test-github-plugins-bundle test-github-plugins-sqlite '
                 "GITHUB_BUNDLE_RACE_CPUS=1 GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
                 'python3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins')

@@ -120,12 +120,16 @@ test-connected-apps-app:
 
 # Build the exact distribution before the mandatory real App lifecycle test.
 # Plugin/source oracles, SQL migration/recovery and CLI remain in the same race gate.
-.PHONY: test-github-plugins-bundle test-github-plugins-sqlite
+.PHONY: test-github-plugins-watcher test-github-plugins-bundle test-github-plugins-sqlite
+GITHUB_WATCHER_TEST := ^TestGitHubDefaultProductionControlPollAndColdLifecycle$$
 test-github-plugins: build
-	$(MAKE) --no-print-directory -j1 test-github-plugins-bundle test-github-plugins-sqlite
+	$(MAKE) --no-print-directory -j1 test-github-plugins-watcher test-github-plugins-bundle test-github-plugins-sqlite
+
+test-github-plugins-watcher:
+	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/app -run '$(GITHUB_WATCHER_TEST)' -count=1
 
 test-github-plugins-bundle:
-	$(if $(GITHUB_BUNDLE_RACE_CPUS),GOMAXPROCS=$(GITHUB_BUNDLE_RACE_CPUS) )STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -count=1
+	$(if $(GITHUB_BUNDLE_RACE_CPUS),GOMAXPROCS=$(GITHUB_BUNDLE_RACE_CPUS) )STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -skip '$(GITHUB_WATCHER_TEST)' -count=1
 
 test-github-plugins-sqlite:
 	python3 tests/system/race.py --part github-sqlite $(GITHUB_SQLITE_RACE_ARGS)
