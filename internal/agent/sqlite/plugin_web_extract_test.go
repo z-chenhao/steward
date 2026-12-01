@@ -475,16 +475,20 @@ func TestWebPluginExtractChildRetainsOriginalGraphAfterInstallationReplacement(t
 		}
 		if !switched {
 			if _, _, err := selectExtract(t, h, cfg, resource.Digest(), original, "1.1.0"); err != nil {
-				t.Fatal(err)
+				t.Errorf("activate replacement extractor: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := h.Store.Retire(ctx, pkg); err != nil {
-				t.Fatal(err)
+				t.Errorf("retire original extractor: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := os.WriteFile(cfg.ExtractScript, []byte("replacement source"), 0600); err != nil {
-				t.Fatal(err)
+				t.Errorf("replace original extractor source: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := os.WriteFile(cfg.ExtractCommand, []byte("replacement command"), 0700); err != nil {
-				t.Fatal(err)
+				t.Errorf("replace original extractor command: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			switched = true
 		}
