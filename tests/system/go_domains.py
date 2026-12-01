@@ -14,13 +14,21 @@ import tempfile
 import threading
 import time
 
-from race import APP, APP_PATTERN, SERIAL_SQLITE, SQLITE, SQLITE_MIGRATION_HISTORY, cpu_budget, partitions, timing_hints
+from race import (
+    APP, APP_PATTERN, MEMORY_PATTERN, SERIAL_SQLITE, SQLITE, SQLITE_MIGRATION_HISTORY,
+    SQLITE_PATTERNS, cpu_budget, partitions, timing_hints,
+)
 from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
 GO = ['go', 'test', '-p', '1', '-timeout=15m']
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
+REQUIRED_RACE_PATTERNS = {
+    'app': (APP_PATTERN,),
+    'sqlite': (MEMORY_PATTERN, *(SQLITE_PATTERNS[part] for part in
+                                ('apps-sqlite', 'artifact-sqlite', 'capabilities-sqlite'))),
+}
 
 
 def recipes(suite='domains'):
@@ -101,9 +109,9 @@ def root_groups(names, shard, workers, isolated, costs):
     return serial, partitions(parallel, workers, costs) if parallel else []
 
 
-def main(part, shard, workers, folder, suite='domains', *, exclude_app_race=False):
-    if exclude_app_race and (part, suite) != ('app', 'domains'):
-        raise ValueError('--exclude-app-race requires the App domain check')
+def main(part, shard, workers, folder, suite='domains', *, exclude_required_races=False):
+    if exclude_required_races and part not in REQUIRED_RACE_PATTERNS:
+        raise ValueError('--exclude-required-races requires the App or SQLite check')
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
@@ -116,7 +124,7 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_app_race=Fals
     with tempfile.TemporaryDirectory(prefix='steward-go-domains-') as cache:
         env.setdefault('STEWARD_TEST_BUILD_CACHE_DIR', cache)
         commands = recipes(suite)
-        app_race_roots = []
+        required_race_roots = []
         if part == 'other':
             modules = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
             separate = {SQLITE} if suite == 'core' else set(PACKAGES.values())
@@ -170,9 +178,11 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_app_race=Fals
         else:
             package, = packages
             names = [name for selected in selections for name in selected[package]]
-            if exclude_app_race:
-                app_race_roots = [name for name in names if re.search(APP_PATTERN, name)]
-                names = [name for name in names if not re.search(APP_PATTERN, name)]
+            if exclude_required_races:
+                delegated = {name for name in names
+                             if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS[part])}
+                required_race_roots = sorted(delegated)
+                names = [name for name in names if name not in delegated]
             budget = cpu_budget()
             workers = min(workers, budget)
             isolated = [*SERIAL_SQLITE, SQLITE_MIGRATION_HISTORY] if part == 'sqlite' else ()
@@ -194,7 +204,7 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_app_race=Fals
         passed = stable and not stopped.is_set()
         (folder / 'inventory.json').write_text(json.dumps(dict(
             version=1, **source, source_stable=stable, suite=suite, part=part, shard=shard,
-            packages=packages, selectors=commands, discovery=discovery, app_race_roots=app_race_roots,
+            packages=packages, selectors=commands, discovery=discovery, required_race_roots=required_race_roots,
             stages=rows, passed=passed), indent=2) + '\n')
         return 0 if passed else 1
 
@@ -205,7 +215,7 @@ if __name__ == '__main__':
     parser.add_argument('--package', choices=(*PACKAGES, 'other'), required=True)
     parser.add_argument('--shard', help='Run partition K/N (1-indexed)')
     parser.add_argument('--workers', type=int, default=1)
-    parser.add_argument('--exclude-app-race', action='store_true', help='Use the required App race jobs for those roots')
+    parser.add_argument('--exclude-required-races', action='store_true', help='Run overlapping roots in their required race jobs')
     parser.add_argument('--evidence', type=Path)
     args = parser.parse_args()
     if args.workers < 1 or (args.package == 'other' and args.workers != 1):
@@ -216,4 +226,4 @@ if __name__ == '__main__':
     shard = parse_shard(args.shard)
     suffix = f'-{shard[0]}-of-{shard[1]}' if shard else ''
     folder = args.evidence or Path(f'evidence/go-{args.suite}-{part}{suffix}')
-    raise SystemExit(main(part, shard, args.workers, folder, args.suite, exclude_app_race=args.exclude_app_race))
+    raise SystemExit(main(part, shard, args.workers, folder, args.suite, exclude_required_races=args.exclude_required_races))

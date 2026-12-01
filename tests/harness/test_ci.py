@@ -76,7 +76,7 @@ class CIChecksTests(unittest.TestCase):
         partitions = dry_run('test-go')
         lanes = {row['lane'] for row in ci.plan('software')['include']}
         self.assertIn('--suite core --package other', ci.command('go'))
-        self.assertIn('--suite core --package sqlite', ci.command('go-core-sqlite'))
+        self.assertIn('--suite core --package sqlite --workers 3 --exclude-required-races', ci.command('go-core-sqlite'))
         self.assertEqual(dry_run('test-go-core', 'test-go-domains'), partitions)
         self.assertEqual(go_recipes('core') + go_recipes('domains'), [recipe[6:-1] for recipe in partitions])
         domain_lanes = [lane for lane in lanes if lane.startswith('go-domains')]
@@ -84,7 +84,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands],
                               ('app', 'sqlite', 'web', 'other'))
         self.assertTrue(all(args[:2] == ['python3', 'tests/system/go_domains.py'] for args in domain_commands))
-        self.assertEqual([args[args.index('--package') + 1] for args in domain_commands if '--exclude-app-race' in args], ['app'])
+        self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands
+                               if '--exclude-required-races' in args], ('app', 'sqlite'))
         self.assertEqual(len(partitions), 7)
         for tokens in partitions:
             self.assertIn('-timeout=15m', tokens)

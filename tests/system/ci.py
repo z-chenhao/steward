@@ -15,11 +15,11 @@ from verify_intelligent_ui import MANAGED_SHARDS
 # checkout and runner. GitHub controls when each partition starts.
 APPS_RACE_SHARDS = 4
 SOFTWARE = {
-    'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3',
-    'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4 --exclude-app-race',
+    'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
+    'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races',
     'go-domains': ('python3 tests/system/go_domains.py --package other\n'
                    'python3 tests/system/go_domains.py --package web'),
-    'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3',
+    'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3 --exclude-required-races',
     'go': 'python3 tests/system/go_domains.py --suite core --package other',
     **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
        for index in range(1, APPS_RACE_SHARDS + 1)},
