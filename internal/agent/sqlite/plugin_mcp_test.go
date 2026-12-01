@@ -520,7 +520,8 @@ func TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog(t *testing
 	mustSubmit(t, a, "mcp-five-hundred", "Read the last catalog page's source")
 	mustDrain(t, a)
 	if sources != 11 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND json_extract(result_json,'$.text')='actual last-page source'`) != 1 {
-		t.Fatal("managed rediscovery skipped pages or lost the actual last-page tool", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND json_extract(result_json,'$.error.code')='TIMEOUT'`)
+		t.Fatalf("managed rediscovery skipped pages or lost the actual last-page tool: source callbacks=%d/11, timed-out invocations=%d", sources, timeouts)
 	}
 	if scalar(t, s, `SELECT count(*) FROM code_event WHERE json_extract(message_json,'$.toolName')='describeTool'`) == 0 {
 		t.Fatal("actual CodeMode progressive description did not run")

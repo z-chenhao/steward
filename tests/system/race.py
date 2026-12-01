@@ -46,8 +46,9 @@ TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
 SHARD_ONE_SQLITE = ['TestChildApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
                     'TestDelegationPluginApprovalIsPerInvocationAndWaitingTreeReleasesLeases',
                     'TestMCPPluginOriginalFrameWithFortyThousandTextBlocks']
-# The 16-page MCP catalog also needs the full CPU budget in its assigned shard.
-SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog']
+# The paged MCP catalogs need the full CPU budget in their assigned shards.
+SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog',
+                 'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog']
 # The full migration history needs its own deadline and native Go parallelism.
 SQLITE_MIGRATION_HISTORY = 'TestTaskMigrationFromEveryPriorVersion'
 # Independently compiled plugin and retained-version cases have enlarged this

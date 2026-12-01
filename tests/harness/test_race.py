@@ -304,6 +304,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             pattern = race.SQLITE_PATTERNS[feature.lower() + '-sqlite']
             chosen = [f'Test{feature}New{i:02}' for i in reversed(range(19))]
             isolated = ['TestMCPPluginOriginalFrameWithFortyThousandTextBlocks',
+                        'TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog',
                         'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'] if feature == 'MCP' else []
             names = [*race.SERIAL_SQLITE, 'TestUnrelated', *chosen]
             with self.subTest(feature=feature, inherited=inherited), tempfile.TemporaryDirectory() as directory:
