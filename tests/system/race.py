@@ -40,6 +40,10 @@ SQLITE_PATTERNS = {'apps-sqlite': APPS_SQLITE_PATTERN, 'github-sqlite': GITHUB_S
                    'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN,
                    'web-extract-sqlite': WEB_EXTRACT_SQLITE_PATTERN}
 PACKAGE_BATCH_SIZE = 12
+APP_DEADLINE_TESTS = {
+    'TestAppsDirectoryActualSourcePolicyPagesVersionAndColdLifecycle',
+    'TestGitHubDefaultProductionControlPollAndColdLifecycle',
+}
 RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
 TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
@@ -383,14 +387,24 @@ def run_batched_package(package, folder, stopped, pattern='.', shard=None):
             raise ValueError('more race shards than discovered package roots')
         row.update(shard=f'{index}/{total}', discovered_test_count=len(names))
         names = partitions(names, total, seconds)[index - 1]
-    budget = min(2, cpu_budget())
-    batch_count = min(len(names), budget * math.ceil(len(names) / (PACKAGE_BATCH_SIZE * budget)))
-    batches = partitions(names, batch_count, seconds, maximum_size=PACKAGE_BATCH_SIZE)
-    jobs = [(f'{name}-{i + 1}', RACE + ['-p=1', '-json', '-run', '^(' + '|'.join(batch) + ')$', package], batch, 1)
+    dedicated_app = package == APP and shard is not None
+    budget = cpu_budget() if dedicated_app else min(2, cpu_budget())
+    isolated = [test for test in names if test in APP_DEADLINE_TESTS] if dedicated_app else []
+    ordinary = [test for test in names if test not in isolated]
+    batch_count = min(len(ordinary), budget * math.ceil(len(ordinary) / (PACKAGE_BATCH_SIZE * budget)))
+    batches = partitions(ordinary, batch_count, seconds, maximum_size=PACKAGE_BATCH_SIZE) if ordinary else []
+    flags = RACE + ['-p=1', '-json', '-run']
+    jobs = [(f'{name}-{i + 1}', [*flags, '^(' + '|'.join(batch) + ')$', package], batch, 1)
             for i, batch in enumerate(batches)]
     drive = partial(drive_batch, folder=folder, stopped=stopped, package=package)
-    with ThreadPoolExecutor(max_workers=budget) as pool:
-        workers = list(pool.map(drive, jobs))
+    workers = []
+    if isolated:
+        command = [*flags, '^(' + '|'.join(isolated) + ')$', package]
+        workers.append(drive((name + '-serial', command, isolated, budget)))
+        row['isolated_tests'] = isolated
+    if all(worker['returncode'] == 0 for worker in workers):
+        with ThreadPoolExecutor(max_workers=budget) as pool:
+            workers.extend(pool.map(drive, jobs))
     observed = Counter(name for worker in workers for name in worker.get('tests', {}))
     drained = metrics.get('owned_group_drained') is True and all(
         worker.get('owned_group_drained') is True for worker in workers)

@@ -556,13 +556,17 @@ class AppsRaceInventoryTests(unittest.TestCase):
                         self.assertIn(flag, command)
 
     def test_app_shards_execute_the_entire_discovered_inventory_once(self):
-        names = [f'TestAppsFeature{i}' for i in range(27)]
+        deadlines = {'TestAppsDirectoryActualSourcePolicyPagesVersionAndColdLifecycle',
+                     'TestGitHubDefaultProductionControlPollAndColdLifecycle'}
+        names = [*sorted(deadlines), *(f'TestAppsFeature{i}' for i in range(27))]
         costs = {name: i + 1 for i, name in enumerate(names[:-1])}
 
         def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
             if '-list' in command:
-                output.write_text('\n'.join(names) + '\nok\t' + race.APP + '\t0.01s\n')
+                pattern = command[command.index('-list') + 1]
+                output.write_text('\n'.join(name for name in names if re.search(pattern, name))
+                                  + '\nok\t' + race.APP + '\t0.01s\n')
             else:
                 selected = command[command.index('-run') + 1][2:-2].split('|')
                 output.write_text('\n'.join(map(json.dumps, events(selected, race.APP))))
@@ -574,13 +578,23 @@ class AppsRaceInventoryTests(unittest.TestCase):
                  patch.object(race, 'cpu_budget', return_value=4), \
                  patch.object(race, 'timing_hints', return_value=costs):
                 combined = Counter()
+                pattern = race.APP_PATTERN if count == 4 else '.'
+                expected = [name for name in names if re.search(pattern, name)]
                 for index in range(1, count + 1):
                     result = race.run_batched_package(race.APP, Path(directory), threading.Event(),
-                                                      race.APP_PATTERN, shard=(index, count))
+                                                      pattern, shard=(index, count))
                     self.assertEqual(result['returncode'], 0)
-                    self.assertEqual(result['discovered_test_count'], len(names))
+                    self.assertEqual(result['discovered_test_count'], len(expected))
+                    self.assertEqual(result['cpu_budget'], 4)
+                    isolated = set(result.get('isolated_tests', ()))
+                    self.assertEqual(isolated, deadlines.intersection(result['expected_tests']))
+                    if isolated:
+                        first = result['workers'][0]
+                        self.assertEqual(set(first['expected_tests']), isolated)
+                        self.assertEqual(first['gomaxprocs'], 4)
+                    self.assertTrue(all(worker['gomaxprocs'] == 1 for worker in result['workers'][bool(isolated):]))
                     combined.update(result['expected_tests'])
-                self.assertEqual(combined, Counter(names))
+                self.assertEqual(combined, Counter(expected))
 
     def test_sharding_partitions_all_roots_exactly_once_and_rejects_invalid_specs(self):
         for bad in ('', '0/2', '3/2', '1/0', 'a/b', '1/2/3'):

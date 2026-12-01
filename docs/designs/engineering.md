@@ -212,8 +212,10 @@ GitHub controls when each job starts.
   four at a time after the Bridge and recorder deadline checks. The App lane
   uses observed Linux durations to balance its four workers.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
-  Connected Apps uses one account race job and four App race shards. The
-  App domain job delegates the overlapping roots to those required race shards.
+  Connected Apps uses one account race job and four App race shards. Each App
+  shard gives timing-sensitive roots the full CPU budget before running the
+  remaining batches concurrently. The App domain job delegates its overlapping
+  roots to those required race shards.
   The SQLite jobs delegate overlapping roots to the required Connected Apps,
   Memory, Artifact, Capabilities, GitHub, MCP, Web, and tool-discovery races.
   The last two follow the SQLite selectors in `make test-web-access` and
@@ -377,7 +379,8 @@ and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`
 The ordinary SQLite shards use median test durations from recent complete
 GitHub runs to distribute the discovered tests across shards and batches.
 The runner gives one CPU to each batch after the isolated tests.
-App and RSI balance batches across up to two workers using hosted race timings. The
+App and RSI balance batches using hosted race timings. App shards admit up to
+four workers after the timing-sensitive tests. RSI uses up to two workers. The
 driver discovers every test from Go and retains the 15-minute deadline for each
 batch. The short Bridge and recorder checks retain isolated execution in the
 packages job. The remaining packages use up to three Go package workers, with
