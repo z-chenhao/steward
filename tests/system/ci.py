@@ -56,7 +56,7 @@ ARTIFACT_RACE_LANES = {f'artifact-race-{index}': f'{index}/3' for index in range
 CHANNEL_WEB_SHARDS = 4
 CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHARDS}'
                  for index in range(1, CHANNEL_WEB_SHARDS + 1)}
-CHANNEL_LANES['channels-transport'] = '--group transport'
+CHANNEL_TRANSPORT_PR_LANE = 'channels-web-3'
 PLUGIN_LIFECYCLE_LANES = {f'plugin-lifecycle-{index}': index for index in range(1, len(MODE_PAIRS) + 1)}
 # Balance the recorded product gate durations across the existing jobs. The
 # channel and lifecycle checks stay on their current jobs and share the build.
@@ -127,16 +127,17 @@ def product_checks(lane, gates):
     return f'python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
 
 
-def channel_checks(lane):
+def channel_checks(lane, *, transport=False):
+    also_transport = ' --transport-evidence evidence/channels-transport/report.json' if transport else ''
     return (f'make build\npython3 tests/system/entrypoint.py tests/system/verify_channels.py '
-            f'{CHANNEL_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
+            f'{CHANNEL_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json{also_transport}')
 
 
 def command(lane):
     if lane in SOFTWARE:
         return SOFTWARE[lane]
     if lane in CHANNEL_LANES:
-        preparation = channel_checks(lane)
+        preparation = channel_checks(lane, transport=lane == CHANNEL_TRANSPORT_PR_LANE)
         gates = MEMORY_GATES if lane == 'channels-web-4' else SYSTEM.get(lane)
         return f'{preparation}\n{product_checks(lane, gates)}' if gates else preparation
     if lane == 'connected-apps-plugins':

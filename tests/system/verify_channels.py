@@ -939,6 +939,12 @@ def run(binary, evidence, group='all', web_shard=None):
     return report
 
 
+def write_report(path, report, binary_sha256):
+    report['binary_sha256'] = binary_sha256
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps(dict(evidence=str(path), checks=report['checks'])))
+
+
 def model_connections(binary,evidence,report):
     """Real Web key entry, owned HTTP model peer, file credentials and composer."""
     from http.server import ThreadingHTTPServer
@@ -2067,7 +2073,14 @@ if __name__=='__main__':
     action.add_argument('--feishu-questions-only',action='store_true')
     action.add_argument('--feishu-reviews-only',action='store_true')
     action.add_argument('--preferences-only',action='store_true')
+    parser.add_argument('--transport-evidence', type=Path, help='Run transport alongside a Web shard and write its report')
     args=parser.parse_args()
+    if args.transport_evidence is not None:
+        if args.web_shard is None:
+            parser.error('--transport-evidence requires --web-shard')
+        args.transport_evidence = args.transport_evidence.resolve()
+        if args.transport_evidence.parent == args.evidence.resolve().parent:
+            parser.error('transport and Web require separate evidence directories')
     args.evidence.parent.mkdir(parents=True,exist_ok=True)
     def verify_selected(_):
         report = dict(checks=[], scenarios={})
@@ -2096,11 +2109,25 @@ if __name__=='__main__':
     selected = any((args.delivery_lease_only, args.ui_components_only, args.rich_replies_only,
                     args.memory_only, args.attention_only, args.feishu_questions_only,
                     args.feishu_reviews_only, args.preferences_only))
-    if selected:
-        report = run_cases([0], verify_selected, 1)[0]
+    binary = args.binary.resolve()
+    if args.transport_evidence is not None:
+        budget = cpu_budget()
+        jobs = 2 if budget >= 4 else 1
+        if jobs == 2:
+            os.environ['GOMAXPROCS'] = str(budget // jobs)
+        binary_sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
+
+        def verify_group(case):
+            name, path, shard = case
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_report(path, run(binary, path, name, shard), binary_sha256)
+
+        run_cases((('web', args.evidence.resolve(), args.web_shard),
+                   ('transport', args.transport_evidence, None)), verify_group, jobs)
     else:
-        group = 'web' if args.web_shard else args.group or 'all'
-        report = run(args.binary.resolve(), args.evidence.resolve(), group, args.web_shard)
-    report['binary_sha256']=hashlib.sha256(args.binary.read_bytes()).hexdigest()
-    args.evidence.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-    print(json.dumps(dict(evidence=str(args.evidence),checks=report['checks'])))
+        if selected:
+            report, = run_cases([0], verify_selected, 1)
+        else:
+            group = 'web' if args.web_shard else args.group or 'all'
+            report = run(binary, args.evidence.resolve(), group, args.web_shard)
+        write_report(args.evidence, report, hashlib.sha256(binary.read_bytes()).hexdigest())

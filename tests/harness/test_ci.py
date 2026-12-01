@@ -415,13 +415,19 @@ class CIChecksTests(unittest.TestCase):
         web = [(lane, browser) for lane, browser in self.extended_product_lanes() if lane.startswith('channels-web-')]
         self.assertEqual(web, [(f'channels-web-{i}', 'true') for i in range(1, ci.CHANNEL_WEB_SHARDS + 1)])
         selected = []
+        transport_lanes = []
         for lane, _ in web:
             command = ci.command(lane)
             spec = re.search(r'--web-shard (\d+/\d+)', command)[1]
             selected.extend(verify_channels.web_actions(parse_shard(spec)))
+            if '--transport-evidence' in command:
+                transport_lanes.append(lane)
+                self.assertIn('--transport-evidence evidence/channels-transport/report.json', command)
+                self.assertEqual(command.count('make build'), 1)
+            self.assertNotIn('--transport-evidence', ci.extended_product_command(lane))
         self.assertCountEqual(selected, verify_channels.web_actions())
         self.assertEqual(len(set(selected)), len(selected))
-        self.assertIn('--group transport', ci.command('channels-transport'))
+        self.assertEqual(transport_lanes, ['channels-web-3'])
         self.assertEqual(EXTENDED_GATE_ARGS['channels'], ('--group', 'transport'))
 
     def test_extended_product_jobs_cover_every_full_gate_once(self):
