@@ -1013,6 +1013,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('./internal/tui', ci.RACE)
         self.assertIn('FeishuStatus.*', ci.RACE)
         self.assertIn('--gate feishu-plugins', ci.command('channels-web-1'))
+        self.assertIn('--split-product-gates', ci.command('channels-web-1'))
+        self.assertEqual(EXTENDED_GATE_ARGS['feishu-plugins'], ('--scenario-jobs', '2'))
         self.assertIn('feishu-plugins', CORE)
         self.assertEqual(REGISTRY['feishu-plugins'], 'verify_feishu_plugins.py')
         gate=(Path(__file__).resolve().parents[2]/'tests/system/verify_feishu_plugins.py').read_text()

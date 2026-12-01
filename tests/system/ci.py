@@ -110,7 +110,7 @@ def plan(kind):
 
 def product_checks(lane):
     gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
-    if lane in ('startup-ui', 'tools-provider'):
+    if lane in ('startup-ui', 'tools-provider', 'channels-web-1'):
         gates += ' --split-product-gates'
     return f'python3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
 

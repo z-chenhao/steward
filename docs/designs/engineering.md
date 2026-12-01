@@ -214,13 +214,12 @@ GitHub controls when each job starts.
   Connected Apps uses one account race job and four App race shards. The
   App domain job delegates the overlapping roots to those required race shards.
   The SQLite jobs delegate overlapping roots to the required Connected Apps,
-  Memory, Artifact, and Capabilities race checks. The ordinary lanes record
+  Memory, Artifact, Capabilities, GitHub, and MCP race checks. The ordinary lanes record
   delegated roots alongside their results. Local `make test-go` still runs
   the full ordinary Go inventory.
-  The `browser-infra` and `browser-apps` jobs partition `make test-browser`. The App
-  browser job runs two independent recipes at a time with their existing Go
-  test deadlines. The lint
-  lane also runs the frontend output and JavaScript runtime checks using the same setup.
+  The `browser-infra`, `browser-apps`, and `lint` jobs partition `make test-browser`.
+  App browser recipes run two at a time in each job with their original Go
+  test deadlines. The lint job reuses its frontend and browser setup.
   The provider lane skips Go cache setup and Linux sandbox packages.
   Its deadline checks run the production bridge and HTTP transport on Go's
   test clock, keeping the original timeout values and cancellation assertions.
@@ -232,14 +231,17 @@ GitHub controls when each job starts.
   populated by their instrumented App builds.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
-  SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`
+  SQLite race inventory 1/2 and 2/2 and running roots shared with dedicated
+  SQLite races; `web-access-race` / `web-plugins`
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
   `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
   `coding-development`). The MCP, Computer, and tool-discovery product gates
   use the same build in `plugin-contracts`. The channel lanes run transport
   and four disjoint Web shards. Each Web job keeps the verified browser
   concurrency for its CPU budget. The first Web shard shares its build with
-  the Feishu product gate. Connected Apps bootstrap shares its build with
+  the Feishu product gate. The Feishu delivery and business fixtures run two at
+  a time after status verification, with separately owned runtime state.
+  Connected Apps bootstrap shares its build with
   the local provider and account product gates. Four lifecycle jobs each share one build
   across their Connected Apps and managed Intelligent UI checks. Connected Apps
   runs its CLI and meeting checks separately. Intelligent UI keeps its complete
