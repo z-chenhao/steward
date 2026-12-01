@@ -211,7 +211,7 @@ class CIChecksTests(unittest.TestCase):
                          [f'{index}/6' for index in range(1, 7)])
         self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
         self.assertIn('make test-browser-web', ci.command('browser-infra'))
-        self.assertEqual(ci.command('browser-apps'), 'make -j3 test-browser-apps')
+        self.assertEqual(ci.command('browser-apps'), 'make -j2 test-browser-apps')
         self.assertEqual(lanes['browser-infra']['browser'], 'true')
         self.assertEqual(lanes['browser-infra']['frontend'], 'true')
         self.assertEqual(lanes['browser-apps']['browser'], 'true')
