@@ -33,7 +33,9 @@ SOFTWARE = {
 }
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),
-    'tools-provider': ('tools', 'artifacts', 'code-recovery', 'local-provider', 'account', 'model-menu-plugins', 'feishu-plugins'),
+    'tools-provider': ('tools', 'artifacts', 'code-recovery', 'model-menu-plugins'),
+    'connected-apps-plugins': ('local-provider', 'account'),
+    'channels-web-1': ('feishu-plugins',),
     'main-tasks': ('main', 'tasks', 'children'),
 }
 PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
@@ -103,17 +105,29 @@ def plan(kind):
     ) for name in names])
 
 
+def product_checks(lane):
+    gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
+    if lane in ('startup-ui', 'tools-provider'):
+        gates += ' --split-product-gates'
+    return f'python3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
+
+
+def channel_checks(lane):
+    return (f'make build\npython3 tests/system/entrypoint.py tests/system/verify_channels.py '
+            f'{CHANNEL_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
+
+
 def command(lane):
     if lane in SOFTWARE:
         return SOFTWARE[lane]
-    if lane in SYSTEM or lane == 'plugin-contracts':
-        gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
-        if lane in ('startup-ui', 'tools-provider'):
-            gates += ' --split-product-gates'
-        return f'make build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
     if lane in CHANNEL_LANES:
-        return (f'make build\nexec python3 tests/system/entrypoint.py tests/system/verify_channels.py '
-                f'{CHANNEL_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
+        return f'{channel_checks(lane)}\n{product_checks(lane)}' if lane in SYSTEM else channel_checks(lane)
+    if lane == 'connected-apps-plugins':
+        return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
+                '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json\n'
+                + product_checks(lane))
+    if lane in SYSTEM or lane == 'plugin-contracts':
+        return 'make build\n' + product_checks(lane)
     if lane == 'web-access-race':
         return 'make test-web-access-core'
     if lane == 'web-plugins':
@@ -122,9 +136,6 @@ def command(lane):
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
                 'python3 tests/system/race.py --part mcp-sqlite')
-    if lane == 'connected-apps-plugins':
-        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
-                '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json')
     if lane in PLUGIN_LIFECYCLE_LANES:
         index = PLUGIN_LIFECYCLE_LANES[lane]
         return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
@@ -172,7 +183,11 @@ def extended_product_command(lane):
     gates = [gate for group in EXTENDED_PRODUCT_GATES.values() for gate in group]
     if len(gates) != len(set(gates)) or set(gates) != set(REGISTRY):
         raise ValueError('extended CI must run every product gate exactly once')
-    build = 'make build' if lane.startswith('full-') else 'bash -eu -c ' + shlex.quote(command(lane))
+    if lane.startswith('full-'):
+        build = 'make build'
+    else:
+        preparation = channel_checks(lane) if lane in CHANNEL_LANES else command(lane)
+        build = 'bash -eu -c ' + shlex.quote(preparation)
     selection = ' '.join('--gate ' + gate for gate in EXTENDED_PRODUCT_GATES[lane])
     return (f'{build}\nexec python3 tests/system/runner.py {selection} --split-product-gates '
             '--binary bin/steward --evidence evidence/e2e')

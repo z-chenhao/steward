@@ -346,13 +346,14 @@ class CIChecksTests(unittest.TestCase):
             self.assertIsNotNone(re.fullmatch(pattern, name))
 
     def test_all_core_gates_run_once(self):
-        gates = [gate for group in ci.SYSTEM.values() for gate in group]
+        lanes = {lane['lane'] for lane in ci.plan('system')['include']}
+        commands = [shlex.split(line) for lane in lanes for line in ci.command(lane).splitlines()]
+        gates = [next_arg for args in commands for arg, next_arg in zip(args, args[1:])
+                 if arg == '--gate' and next_arg in CORE]
         self.assertCountEqual(gates + ['channels'], CORE)
-        self.assertEqual(len(gates), len(set(gates)))
         for kind in ('software', 'system'):
             for lane in ci.plan(kind)['include']:
                 self.assertTrue(ci.command(lane['lane']))
-        lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertEqual({name for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_LANES))
 
     def extended_product_lanes(self):
@@ -389,8 +390,12 @@ class CIChecksTests(unittest.TestCase):
         combined = []
         for lane in (*standalone, *anchored):
             prepare, drive = ci.extended_product_command(lane).rsplit('\n', 1)
-            expected = ['bash', '-eu', '-c', ci.command(lane)] if lane in anchored else ['make', 'build']
-            self.assertEqual(shlex.split(prepare), expected)
+            if lane in anchored:
+                recipe = ci.channel_checks(lane) if lane in ci.CHANNEL_LANES else ci.command(lane)
+                self.assertEqual(shlex.split(prepare), ['bash', '-eu', '-c', recipe])
+                self.assertNotIn('--gate', recipe)
+            else:
+                self.assertEqual(shlex.split(prepare), ['make', 'build'])
             argv = shlex.split(drive)
             self.assertEqual(argv[:3], ['exec', *command])
             self.assertIn('--split-product-gates', argv)
@@ -1002,7 +1007,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('TerminalInterface.*', ci.RACE)
         self.assertIn('./internal/tui', ci.RACE)
         self.assertIn('FeishuStatus.*', ci.RACE)
-        self.assertIn('feishu-plugins', ci.SYSTEM['tools-provider'])
+        self.assertIn('--gate feishu-plugins', ci.command('channels-web-1'))
         self.assertIn('feishu-plugins', CORE)
         self.assertEqual(REGISTRY['feishu-plugins'], 'verify_feishu_plugins.py')
         gate=(Path(__file__).resolve().parents[2]/'tests/system/verify_feishu_plugins.py').read_text()
