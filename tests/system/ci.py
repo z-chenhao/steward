@@ -154,7 +154,9 @@ def command(lane):
                 'exec python3 tests/system/entrypoint.py tests/system/verify_intelligent_ui.py '
                 f'--managed-shard {index} --binary bin/steward --evidence evidence/{lane}/intelligent-ui/report.json')
     if lane == 'github-plugins':
-        return ("make test-github-plugins GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
+        return ('make build\n'
+                'make -j2 test-github-plugins-bundle test-github-plugins-sqlite '
+                "GITHUB_BUNDLE_RACE_CPUS=1 GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
                 'python3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins')
     if lane == 'artifact-plugins':
         return 'make test-artifact-plugins-core\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
