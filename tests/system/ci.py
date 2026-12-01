@@ -8,6 +8,7 @@ import sys
 
 from runner import CORE, REGISTRY
 from race import CAPABILITIES_SQLITE_PATTERN, MEMORY_PATTERN
+from verify_artifact_plugins import APP_TESTS as ARTIFACT_APP_TESTS
 from verify_connected_apps_plugins import MODE_PAIRS
 from verify_intelligent_ui import MANAGED_SHARDS
 
@@ -178,7 +179,10 @@ def command(lane):
                 "GITHUB_BUNDLE_RACE_CPUS=1 GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
                 'python3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins')
     if lane == 'artifact-plugins':
-        return 'make test-artifact-plugins-core\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
+        delegated = shlex.quote('^(' + '|'.join(ARTIFACT_APP_TESTS) + ')$')
+        return (f'make test-artifact-plugins-core ARTIFACT_APP_RACE_SKIP={delegated}\n'
+                'STEWARD_TEST_ARTIFACT_APP_RACE=1 python3 tests/system/runner.py --gate artifact-plugins '
+                '--binary bin/steward --evidence evidence/e2e-artifact-plugins')
     if lane in ARTIFACT_RACE_LANES:
         shard = ARTIFACT_RACE_LANES[lane]
         return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory\n'

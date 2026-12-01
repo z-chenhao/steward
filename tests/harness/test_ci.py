@@ -325,6 +325,7 @@ class CIChecksTests(unittest.TestCase):
 
     def test_artifact_requires_actual_owner_lifecycle_and_no_native_fallback(self):
         from runner import REGISTRY
+        from verify_artifact_plugins import APP_TESTS, actual_app
         lanes = {r['lane'] for r in ci.plan('system')['include']}
         self.assertIn('artifact-plugins', lanes)
         shards = sorted(lane for lane in lanes if lane.startswith('artifact-race-'))
@@ -332,14 +333,28 @@ class CIChecksTests(unittest.TestCase):
                          [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3 --exclude-part memory'
                           for index in range(1, 4)])
         command = ci.command('artifact-plugins')
-        self.assertEqual(command.splitlines()[0], 'make test-artifact-plugins-core')
+        make_command, gate_command = (shlex.split(line) for line in command.splitlines())
+        self.assertEqual(make_command[:2], ['make', 'test-artifact-plugins-core'])
+        self.assertEqual(gate_command[0], 'STEWARD_TEST_ARTIFACT_APP_RACE=1')
         self.assertEqual(command.count('--gate artifact-plugins'), 1)
         self.assertEqual(REGISTRY['artifact-plugins'], 'verify_artifact_plugins.py')
-        recipe = subprocess.check_output(['make', '-n', 'test-artifact-plugins'],
-            cwd=Path(__file__).resolve().parents[2], text=True)
+        root = Path(__file__).resolve().parents[2]
+        lane_recipe = subprocess.check_output([make_command[0], '-n', *make_command[1:]], cwd=root, text=True)
+        lane_args = shlex.split(lane_recipe)
+        self.assertEqual(lane_args[lane_args.index('-skip') + 1], '^(' + '|'.join(APP_TESTS) + ')$')
+        events = '\n'.join(json.dumps(dict(Test=name, Action='pass')) for name in APP_TESTS)
+        with (tempfile.TemporaryDirectory() as scratch,
+              patch.dict('os.environ', {'STEWARD_TEST_ARTIFACT_APP_RACE': '1'}),
+              patch('verify_artifact_plugins.owned_run',
+                    return_value=subprocess.CompletedProcess([], 0, stdout=events, stderr='')) as run_app):
+            actual_app(root / 'bin/steward', Path(scratch) / 'artifact.json')
+        self.assertEqual(run_app.call_args.args[0][2:6], ['-race', '-p', '1', '-timeout=15m'])
+        self.assertIsNone(run_app.call_args.kwargs['timeout'])
+        recipe = subprocess.check_output(['make', '-n', 'test-artifact-plugins'], cwd=root, text=True)
         self.assertIn('scripts/build-plugins.sh', recipe)
         self.assertIn('STEWARD_TEST_APP_DEFAULT_BUNDLE=', recipe)
         args = shlex.split(recipe)
+        self.assertNotIn('-skip', args)
         for flag in ('-race', '-count=1', '-timeout=15m'):
             self.assertIn(flag, args)
         pattern = args[args.index('-run') + 1]

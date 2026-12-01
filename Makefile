@@ -147,7 +147,7 @@ test-artifact-plugins: test-artifact-plugins-core
 
 test-artifact-plugins-core: build
 	go test -race ./internal/artifact/... ./internal/plugin/artifactworkbench/... -count=1
-	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app ./cmd/steward -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -count=1
+	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app ./cmd/steward -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' $(if $(ARTIFACT_APP_RACE_SKIP),-skip '$(value ARTIFACT_APP_RACE_SKIP)') -count=1
 
 test-node:
 	npm run check --prefix web
