@@ -23,13 +23,16 @@ SOFTWARE = {
     'go': 'python3 tests/system/go_domains.py --suite core --package other',
     **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
        for index in range(1, APPS_RACE_SHARDS + 1)},
-    'browser-apps': 'make -j2 test-browser-apps',
+    'browser-apps': ('make -j2 test-browser-apps-owner-http test-browser-apps-pages '
+                     'test-browser-apps-directory-controls test-browser-apps-memory-inspector'),
     'tool-discovery': 'make test-tool-discovery',
     'connected-apps': "make test-connected-apps-core APPS_SQLITE_RACE_ARGS='--exclude-part memory'",
     'browser-infra': 'make test-browser-web test-infra',
     'provider': 'npm test --prefix provider-bridge',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
-             'npm test --prefix runtime/javascript'),
+             'npm test --prefix runtime/javascript\n'
+             'make -j2 test-browser-apps-client test-browser-apps-composition test-browser-apps-resources '
+             'test-browser-apps-settings-view test-browser-apps-connect-view'),
 }
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),

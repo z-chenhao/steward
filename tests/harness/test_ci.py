@@ -213,13 +213,18 @@ class CIChecksTests(unittest.TestCase):
                          [f'{index}/6' for index in range(1, 7)])
         self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
         self.assertIn('make test-browser-web', ci.command('browser-infra'))
-        self.assertEqual(ci.command('browser-apps'), 'make -j2 test-browser-apps')
         self.assertEqual(lanes['browser-infra']['browser'], 'true')
         self.assertEqual(lanes['browser-infra']['frontend'], 'true')
-        self.assertEqual(lanes['browser-apps']['browser'], 'true')
-        self.assertEqual(
-            subprocess.check_output(['make', '--no-print-directory', '-n', 'test-browser-web', 'test-browser-apps'], cwd=root, text=True),
-            subprocess.check_output(['make', '--no-print-directory', '-n', 'test-browser'], cwd=root, text=True),
+        selected = ['test-browser-web']
+        for lane in ('browser-apps', 'lint'):
+            self.assertEqual(lanes[lane]['browser'], 'true')
+            browser_job, = [shlex.split(line) for line in ci.command(lane).splitlines()
+                            if line.startswith('make -j2 test-browser-apps-')]
+            selected.extend(browser_job[2:])
+        self.assertEqual(len(selected), len(set(selected)))
+        self.assertCountEqual(
+            subprocess.check_output(['make', '--no-print-directory', '-n', *selected], cwd=root, text=True).splitlines(),
+            subprocess.check_output(['make', '--no-print-directory', '-n', 'test-browser'], cwd=root, text=True).splitlines(),
         )
         dry_run = subprocess.check_output(['make', '-n', 'test-browser'],
                                           cwd=root, text=True)
@@ -570,7 +575,7 @@ class CIChecksTests(unittest.TestCase):
     def test_lint_shares_frontend_setup_without_losing_checks(self):
         software = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(software['lint']['frontend'], 'true')
-        self.assertEqual(ci.command('lint').splitlines(), [
+        self.assertEqual(ci.command('lint').splitlines()[:-1], [
             'make lint', 'npm run check --prefix web', 'npm test --prefix web',
             'npm test --prefix runtime/javascript',
         ])
