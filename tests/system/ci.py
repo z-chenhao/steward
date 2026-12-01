@@ -220,7 +220,11 @@ def extended_product_command(lane):
         preparation = channel_checks(lane) if lane in CHANNEL_LANES else command(lane)
         build = 'bash -eu -c ' + shlex.quote(preparation)
     selection = ' '.join('--gate ' + gate for gate in EXTENDED_PRODUCT_GATES[lane])
-    return (f'{build}\nexec python3 tests/system/runner.py {selection} --split-product-gates '
+    runner = 'exec python3 tests/system/runner.py'
+    if lane == 'channels-web-2':
+        runner = 'exec env GOMAXPROCS=2 python3 tests/system/runner.py'
+        selection += ' --gate-jobs 2'
+    return (f'{build}\n{runner} {selection} --split-product-gates '
             '--binary bin/steward --evidence evidence/e2e')
 
 
