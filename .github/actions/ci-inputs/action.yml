@@ -45,8 +45,8 @@ runs:
         if [ '${{ inputs.browser }}' = true ]; then packages+=(guest-browser); fi
         if [ '${{ inputs.frontend }}' = true ]; then packages+=(web); fi
         python3 scripts/setup.py --part packages --packages "${packages[@]}" --timeout 120
-    - name: Prepare local execution and OCR dependencies
-      if: inputs.sandbox == 'true'
+    - name: Configure Ubuntu package downloads
+      if: inputs.sandbox == 'true' || inputs.browser == 'true'
       shell: bash
       run: |
         # Keep the hosted priorities and add an official archive mirror on a separate network.
@@ -55,9 +55,21 @@ runs:
         if [ -f "$mirrors" ] && ! grep -Fq "$fallback" "$mirrors"; then
           printf '%s\tpriority:4\n' "$fallback" | sudo tee -a "$mirrors"
         fi
-        apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
-        sudo timeout --kill-after=10s 150s apt-get "${apt_options[@]}" -o Acquire::Languages=none update
-        sudo timeout --kill-after=10s 180s apt-get "${apt_options[@]}" install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+        printf '%s\n' 'Acquire::Languages "none";' 'Acquire::Retries "1";' \
+          'Acquire::http::Timeout "12";' 'Acquire::https::Timeout "12";' \
+          | sudo tee /etc/apt/apt.conf.d/99-steward-ci >/dev/null
+    - name: Install Chromium system libraries
+      if: inputs.browser == 'true'
+      shell: bash
+      run: timeout --kill-after=10s 180s node guest-browser/node_modules/playwright-core/cli.js install-deps chromium
+    - name: Prepare local execution and OCR dependencies
+      if: inputs.sandbox == 'true'
+      shell: bash
+      run: |
+        if [ '${{ inputs.browser }}' != true ]; then
+          sudo timeout --kill-after=10s 150s apt-get update
+        fi
+        sudo timeout --kill-after=10s 180s apt-get install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
         mkdir -p evidence
         prlimit --version > evidence/plugin-limit-launcher-version.txt
         sha256sum /usr/bin/prlimit > evidence/plugin-limit-launcher-sha256.txt
@@ -65,4 +77,4 @@ runs:
     - name: Install the locked browser
       if: inputs.browser == 'true'
       shell: bash
-      run: python3 scripts/setup.py --part browser --with-deps --timeout 120 --evidence evidence/setup-browser.json
+      run: python3 scripts/setup.py --part browser --timeout 120 --evidence evidence/setup-browser.json

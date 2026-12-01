@@ -607,6 +607,19 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn("if: inputs.sandbox == 'true'", action)
         self.assertIn('.github/actions/ci-inputs/action.yml', action)
 
+    def test_ubuntu_browser_dependencies_share_the_package_refresh(self):
+        action = (Path(__file__).resolve().parents[2] / '.github/actions/ci-inputs/action.yml').read_text()
+        mirrors, after = action.split('    - name: Install Chromium system libraries', 1)
+        browser_dependencies, after = after.split('    - name: Prepare local execution and OCR dependencies', 1)
+        sandbox, browser = after.split('    - name: Install the locked browser', 1)
+        self.assertIn('Acquire::Languages "none";', mirrors)
+        self.assertIn('playwright-core/cli.js install-deps chromium', browser_dependencies)
+        self.assertIn("if [ '${{ inputs.browser }}' != true ]; then", sandbox)
+        self.assertEqual(sandbox.count('apt-get update'), 1)
+        self.assertIn('bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim', sandbox)
+        self.assertIn('--part browser --timeout 120', browser)
+        self.assertNotIn('--with-deps', browser)
+
     def test_lint_shares_frontend_setup_without_losing_checks(self):
         software = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(software['lint']['frontend'], 'true')
