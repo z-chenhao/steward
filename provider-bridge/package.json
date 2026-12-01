@@ -7,7 +7,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "go test ../internal/llm/bridge -run '^TestGenerationDeadlinePhases$' -count=1 && node --test test/*.test.mjs",
     "lint": "node --check bridge.mjs",
     "pretest": "go build -o ../bin/steward ../cmd/steward"
   }
