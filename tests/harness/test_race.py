@@ -315,14 +315,20 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 self.assertIn(required, command)
 
     def test_artifact_and_mcp_batches_keep_flags_and_cover_every_selected_root(self):
-        for feature, inherited in product(('Artifact', 'MCP'), (None, '2')):
+        cases = [(feature, inherited, None) for feature, inherited in product(('Artifact', 'MCP'), (None, '2'))]
+        cases.append(('Artifact', None, (1, 1)))
+        for feature, inherited, shard in cases:
             pattern = race.SQLITE_PATTERNS[feature.lower() + '-sqlite']
             chosen = [f'Test{feature}New{i:02}' for i in reversed(range(19))]
             isolated = ['TestMCPPluginOriginalFrameWithFortyThousandTextBlocks',
                         'TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog',
                         'TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog'] if feature == 'MCP' else []
             names = [*race.SERIAL_SQLITE, 'TestUnrelated', *chosen]
-            with self.subTest(feature=feature, inherited=inherited), tempfile.TemporaryDirectory() as directory:
+            if shard is not None:
+                isolated = ['TestArtifactWorkbenchSearchDoesNotReserveWriter',
+                            'TestArtifactQueryRecoveryFrozenDeadline']
+                names.extend(isolated)
+            with self.subTest(feature=feature, inherited=inherited, shard=shard), tempfile.TemporaryDirectory() as directory:
                 selected = []
                 def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                     metrics.update(owned_group_drained=True, cpu_seconds=.01)
@@ -333,6 +339,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     if batch == isolated:
                         self.assertEqual(selected, [])
                         self.assertEqual(env['GOMAXPROCS'], '4')
+                    elif shard is not None:
+                        self.assertEqual(env.get('GOMAXPROCS'), '2')
                     else:
                         self.assertEqual(env.get('GOMAXPROCS'), inherited if feature == 'Artifact' else '1')
                     selected.append(batch)
@@ -347,11 +355,17 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     if inherited:
                         os.environ['GOMAXPROCS'] = inherited
                     result = race.run_remainder([race.SQLITE], Path(directory), threading.Event(),
-                                                pattern=pattern)
+                                                pattern=pattern, shard=shard)
                 self.assertEqual(result['returncode'], 0)
                 self.assertTrue(result['selection_complete'])
                 self.assertEqual(result['isolated_tests'], isolated)
-                if feature == 'Artifact':
+                if shard is not None:
+                    pool.assert_called_once_with(max_workers=2)
+                    self.assertEqual(result['sqlite_workers'], 2)
+                    self.assertEqual(result['partition_strategy'], 'discovery_order')
+                    self.assertEqual(selected[0], isolated)
+                    self.assertCountEqual([root for batch in selected for root in batch], chosen + isolated)
+                elif feature == 'Artifact':
                     pool.assert_called_once_with(max_workers=1)
                     self.assertEqual(result['sqlite_workers'], 1)
                     self.assertEqual(result['partition_strategy'], 'discovery_order')

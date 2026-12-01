@@ -57,6 +57,14 @@ SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUse
                  'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection',
                  'TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit',
                  'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument']
+ARTIFACT_DEADLINE_SQLITE = [
+    'TestArtifactWorkbenchSearchDoesNotReserveWriter',
+    'TestArtifactQueryRecoveryFrozenDeadline',
+    'TestArtifactQueryRecoveryUnsafeReceiptStaysUnknown',
+    'TestArtifactDeadlineClosesBlockedStream',
+    'TestArtifactBinaryOutputHonorsFrozenToolDeadline',
+    'TestArtifactExternalStreamTimeoutRetainsUnknownWithoutRetry',
+]
 # The full migration history needs its own deadline and native Go parallelism.
 SQLITE_MIGRATION_HISTORY = 'TestTaskMigrationFromEveryPriorVersion'
 # Independently compiled plugin and retained-version cases have enlarged this
@@ -257,8 +265,8 @@ def run_migration_history(folder, stopped, shard):
 def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_part=None):
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
-    serial_batches = pattern == ARTIFACT_SQLITE_PATTERN
-    if serial_batches or pattern == MCP_SQLITE_PATTERN:
+    artifact = pattern == ARTIFACT_SQLITE_PATTERN
+    if artifact or pattern == MCP_SQLITE_PATTERN:
         flags = [*flags, '-p=1']
     discovery, metrics = flags + ['-list', '.', SQLITE], {}
     listing = folder / 'sqlite-list.log'
@@ -289,35 +297,38 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         names = [name for name in names if name not in excluded]
         row['excluded_tests'] = excluded
     seconds = timing_hints()
-    names = shard_names(names, shard, None if serial_batches else seconds)
+    names = shard_names(names, shard, None if artifact else seconds)
     if not names:
         drained = metrics.get('owned_group_drained') is True
         return dict(row, expected_tests=[], isolated_tests=[], cpu_budget=cpu_budget(), workers=[],
                     selection_complete=True, returncode=0 if drained else 1, owned_group_drained=drained,
                     cpu_seconds=metrics.get('cpu_seconds'), wall_seconds=time.monotonic() - started)
-    serial = [name for name in SERIAL_SQLITE if name in names]
+    sharded_artifact = artifact and shard is not None
+    isolated = [*SERIAL_SQLITE, *ARTIFACT_DEADLINE_SQLITE] if sharded_artifact else SERIAL_SQLITE
+    serial = [name for name in isolated if name in names]
     budget = cpu_budget()
-    # Artifact used one process with native Go parallelism. Keep that
-    # CPU budget while giving each sequential batch its own package alarm.
-    native_parallelism = serial_batches or pattern == WEB_EXTRACT_SQLITE_PATTERN
+    native_parallelism = artifact or pattern == WEB_EXTRACT_SQLITE_PATTERN
     sqlite_workers = 1 if native_parallelism else max(1, min(3, budget - 1))
     if selected == [SQLITE] and (
             (not memory and pattern is None and exclude_part == 'sqlite-history')
             or (pattern == CAPABILITIES_SQLITE_PATTERN and shard is not None)):
         sqlite_workers = budget
     worker_cpus = None if native_parallelism else 1
+    if sharded_artifact:
+        sqlite_workers = min(2, budget)
+        worker_cpus = budget // sqlite_workers
     history = [SQLITE_MIGRATION_HISTORY] if SQLITE_MIGRATION_HISTORY in names else []
     remaining = [n for n in names if n not in serial and n not in history]
     if not remaining:
         slices = []
-    elif serial_batches:
+    elif artifact:
         slices = [group[start:start + SQLITE_BATCH_SIZE]
                   for group in partitions(remaining, sqlite_workers, None)
                   for start in range(0, len(group), SQLITE_BATCH_SIZE)]
     else:
         batch_count = max(sqlite_workers, math.ceil(len(remaining) / SQLITE_BATCH_SIZE))
         slices = partitions(remaining, batch_count, seconds, maximum_size=SQLITE_BATCH_SIZE)
-    row.update(partition_strategy='discovery_order' if serial_batches else 'longest_measured_first',
+    row.update(partition_strategy='discovery_order' if artifact else 'longest_measured_first',
                timing_hints=seconds,
                unmeasured_tests=[n for n in names if n not in seconds],
                sqlite_workers=sqlite_workers, maximum_batch_roots=SQLITE_BATCH_SIZE)
