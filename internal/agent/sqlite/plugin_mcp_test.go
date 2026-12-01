@@ -26,8 +26,13 @@ import (
 
 func mcpPluginDefinitions(t *testing.T, description ...string) ([]tool.Definition, string) {
 	t.Helper()
-	bin := runtimeFeatureHost(t)
 	root := t.TempDir()
+	return mcpPluginDefinitionsAt(t, root, description...), root
+}
+
+func mcpPluginDefinitionsAt(t *testing.T, root string, description ...string) []tool.Definition {
+	t.Helper()
+	bin := runtimeFeatureHost(t)
 	text := ""
 	if len(description) == 1 {
 		text = description[0]
@@ -36,7 +41,7 @@ func mcpPluginDefinitions(t *testing.T, description ...string) ([]tool.Definitio
 	if err != nil {
 		t.Fatal(err)
 	}
-	return defs, root
+	return defs
 }
 
 func mcpVersionPackage(t *testing.T, version string) string {

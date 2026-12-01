@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
-	conversationsqlite "github.com/z-chenhao/assistant/internal/conversation/sqlite"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/task"
 	"github.com/z-chenhao/assistant/internal/tool"
@@ -613,25 +611,11 @@ func TestTaskControlAppendPauseCancelRace(t *testing.T) {
 }
 
 func testTaskControlAppendPauseCancelRace(t *testing.T, policy string) {
-	ctx := t.Context()
 	source, runs, actor := controlPolicyFixture(t, nil, policy)
 	controlMain(t, runs, actor, "create", "create")
 	seed := snapshotLoopDatabases(t, source)
 	for range 10 {
-		root := t.TempDir()
-		if err := os.CopyFS(root, os.DirFS(seed)); err != nil {
-			t.Fatal(err)
-		}
-		s, err := Open(ctx, root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = s.Close() })
-		history, err := conversationsqlite.Open(ctx, root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = history.Close() })
+		s, history := restoreLoopStores(t, seed)
 		registry := taskFixtureRegistry(t)
 		r := s.Runs(history, registry)
 		p := &loopProvider{store: s}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -125,6 +126,25 @@ func snapshotLoopDatabases(t *testing.T, store *Store) string {
 		t.Fatal(err)
 	}
 	return seed
+}
+
+func restoreLoopStores(t *testing.T, seed string) (*Store, *conversationsqlite.Store) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(seed)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	history, err := conversationsqlite.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = history.Close() })
+	return s, history
 }
 
 func echoLoopInput(text string) llm.GenerationResult {
