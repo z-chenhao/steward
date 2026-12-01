@@ -135,7 +135,9 @@ def command(lane):
     if lane == 'artifact-plugins':
         return 'make test-artifact-plugins-core\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
     if lane in ARTIFACT_RACE_LANES:
-        return f'python3 tests/system/race.py --part artifact-sqlite --shard {ARTIFACT_RACE_LANES[lane]}'
+        shard = ARTIFACT_RACE_LANES[lane]
+        return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard}\n'
+                f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {shard} --exclude-part memory')
     if lane == 'coding-development':
         return ('make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment\n'
                 'make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
@@ -146,7 +148,6 @@ def command(lane):
         return 'python3 tests/system/race.py --part memory --shard 2/2'
     if lane == 'capabilities-race':
         commands = ['make build', RACE,
-                    'python3 tests/system/race.py --part capabilities-sqlite --exclude-part memory',
                     "go test -race ./internal/observability/sqlite ./internal/rsi -run '^TestTrace(ManagedHistoryWithoutCatalog|ColdMissingCatalog|PartialActivationSchema)' -count=1"]
         commands.extend(f'python3 tests/system/verify_capabilities.py --binary bin/steward --scenario {scenario} --evidence evidence/{scenario}.json'
                         for scenario in CAPABILITIES)

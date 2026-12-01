@@ -243,8 +243,9 @@ GitHub controls when each job starts.
   Each scenario writes to an isolated directory before the gate assembles the report.
   The ordinary local gate still runs both groups.
   Three Artifact SQLite race shards keep serial execution and the original
-  package deadline within each shard. The Artifact lifecycle job runs the
-  native race checks and the CLI gate.
+  package deadline within each shard. Each job then runs a disjoint part of the
+  Capabilities SQLite race inventory with its existing CPU and deadline rules.
+  The Artifact lifecycle job runs the native race checks and the CLI gate.
   Intelligent UI runs up to two independent scenarios at a time and writes
   each scenario's reports and screenshots to its own evidence directory.
 

@@ -51,10 +51,12 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('./internal/computer/projectcontainer', shlex.split(ci.RACE))
     def test_coding_candidates_and_parallel_workspaces_remain_required_races(self):
         root = Path(__file__).resolve().parents[2]
-        command = ci.command('capabilities-race')
         args = shlex.split(ci.RACE)
         self.assertIn('./internal/coding', args)
-        self.assertIn('python3 tests/system/race.py --part capabilities-sqlite --exclude-part memory', command)
+        shards = {row['lane'] for row in ci.plan('system')['include']} & ci.ARTIFACT_RACE_LANES.keys()
+        self.assertEqual(sorted(ci.command(lane).splitlines()[-1] for lane in shards),
+                         [f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {index}/3 --exclude-part memory'
+                          for index in range(1, 4)])
         self.assertIn('-race', args)
         pattern = args[args.index('-run') + 1]
         self.assertEqual(pattern, race.CAPABILITIES_SQLITE_PATTERN)
@@ -280,7 +282,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = {r['lane'] for r in ci.plan('system')['include']}
         self.assertIn('artifact-plugins', lanes)
         shards = sorted(lane for lane in lanes if lane.startswith('artifact-race-'))
-        self.assertEqual([ci.command(lane) for lane in shards],
+        self.assertEqual([ci.command(lane).splitlines()[0] for lane in shards],
                          [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3'
                           for index in range(1, 4)])
         command = ci.command('artifact-plugins')
@@ -470,7 +472,7 @@ class CIChecksTests(unittest.TestCase):
             self.assertIn('./internal/' + package + ' ', ci.RACE)
         self.assertIn(ci.RACE, race)
         self.assertNotIn('./internal/agent/sqlite ', ci.RACE)
-        self.assertIn('python3 tests/system/race.py --part capabilities-sqlite', race)
+        self.assertTrue(all('--part capabilities-sqlite' in ci.command(lane) for lane in ci.ARTIFACT_RACE_LANES))
         self.assertIn('.*UI.*', ci.RACE)
         self.assertIn('ReplyStream.*', ci.RACE)
         browser_command = subprocess.check_output(['make', '-n', 'test-browser'],
