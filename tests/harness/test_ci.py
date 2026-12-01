@@ -221,7 +221,7 @@ class CIChecksTests(unittest.TestCase):
                          [f'{index}/6' for index in range(1, 7)])
         self.assertIn('args+=(--shard "$RACE_SHARD")', race_packages)
         self.assertEqual(shlex.split(ci.command('browser-infra')),
-                         ['GOMAXPROCS=2', 'make', '-j2', 'test-browser-web', 'test-infra'])
+                         ['GOMAXPROCS=2', 'make', '-j3', 'test-browser-web', 'test-infra', 'WEB_BROWSER_GO_CPUS=1'])
         self.assertEqual(lanes['browser-infra']['browser'], 'true')
         self.assertEqual(lanes['browser-infra']['frontend'], 'true')
         selected = ['test-browser-web']
@@ -237,12 +237,29 @@ class CIChecksTests(unittest.TestCase):
         )
         dry_run = subprocess.check_output(['make', '-n', 'test-browser'],
                                           cwd=root, text=True)
-        patterns = []
+        patterns, selected_go = [], set()
+        declarations = {
+            package: {name for source in (root / package).glob('*_test.go')
+                      for name in re.findall(r'^func (Test\w+)\(', source.read_text(), re.M)}
+            for package in ('./internal/app', './internal/interaction/web')
+        }
         for line in dry_run.splitlines():
             tokens = shlex.split(line)
             if '-run' in tokens:
-                patterns.append(tokens[tokens.index('-run') + 1])
-        for test in ('TestAppsClientActualBrowserOriginalControlsAndStyles', 'TestAppsBrowserActualOpaqueWorkerTransport', 'TestAppsBrowserConnectionLifecycle', 'TestComposerModelsBrowserLoadingAndRefresh',
+                selector = tokens.index('-run')
+                package, pattern = tokens[selector - 1], tokens[selector + 1]
+                patterns.append(pattern)
+                exact = re.fullmatch(r'\^(Test\w*)(?:\(([\w|]+)\))?\$', pattern)
+                self.assertIsNotNone(exact, f'{package} browser selector must name exact tests')
+                prefix, alternatives = exact.groups()
+                for test in (prefix + suffix for suffix in (alternatives or '').split('|')):
+                    self.assertIn(test, declarations[package], f'{package} browser test {test} is not declared')
+                    self.assertNotIn((package, test), selected_go, f'{package} browser test {test} is repeated')
+                    selected_go.add((package, test))
+        for test in ('TestAppsClientActualBrowserOriginalControlsAndStyles',
+                     'TestAppsBrowserActualOpaqueWorkerTransport',
+                     'TestAppsInterfaceActualManagedBrowserLifecycle',
+                     'TestComposerModelsBrowserLoadingAndRefresh',
                      'TestMemoryMaintenanceBrowser',
                      'TestTracePageBrowserKeepsOneFrozenAssetVersion',
                      'TestWorkbenchBrowserOriginalStylesAndPinnedUpdates',
@@ -426,7 +443,7 @@ class CIChecksTests(unittest.TestCase):
             else:
                 self.assertEqual(shlex.split(prepare), ['make', 'build'])
             argv = shlex.split(drive)
-            if lane == 'channels-web-2':
+            if lane in ('channels-web-2', 'full-3'):
                 self.assertEqual(argv[:5], ['exec', 'env', 'GOMAXPROCS=2', *command])
                 self.assertEqual(argv[argv.index('--gate-jobs') + 1], '2')
             else:

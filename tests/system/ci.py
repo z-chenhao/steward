@@ -38,7 +38,7 @@ SOFTWARE = {
     'tool-discovery': 'make test-tool-discovery',
     'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
                        "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'"),
-    'browser-infra': 'GOMAXPROCS=2 make -j2 test-browser-web test-infra',
+    'browser-infra': 'GOMAXPROCS=2 make -j3 test-browser-web test-infra WEB_BROWSER_GO_CPUS=1',
     'provider': 'npm test --prefix provider-bridge',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
              'npm test --prefix runtime/javascript\n'
@@ -221,7 +221,7 @@ def extended_product_command(lane):
         build = 'bash -eu -c ' + shlex.quote(preparation)
     selection = ' '.join('--gate ' + gate for gate in EXTENDED_PRODUCT_GATES[lane])
     runner = 'exec python3 tests/system/runner.py'
-    if lane == 'channels-web-2':
+    if lane in ('channels-web-2', 'full-3'):
         runner = 'exec env GOMAXPROCS=2 python3 tests/system/runner.py'
         selection += ' --gate-jobs 2'
     return (f'{build}\n{runner} {selection} --split-product-gates '
