@@ -91,7 +91,7 @@ def command(lane):
         return SOFTWARE[lane]
     if lane in SYSTEM or lane == 'plugin-contracts':
         gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
-        if lane == 'startup-ui':
+        if lane in ('startup-ui', 'tools-provider'):
             gates += ' --split-product-gates'
         return f'make build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
     if lane in CHANNEL_LANES:
