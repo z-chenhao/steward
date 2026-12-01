@@ -117,7 +117,8 @@ def command(lane):
     if lane == 'web-access-race':
         return 'make test-web-access-core'
     if lane == 'web-plugins':
-        return 'make build test-web-access-extract\npython3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins'
+        return ('make build\nmake -j2 test-web-access-extract\n'
+                'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
                 'python3 tests/system/race.py --part mcp-sqlite')

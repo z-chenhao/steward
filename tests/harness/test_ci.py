@@ -631,7 +631,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertTrue({'web-access-race', 'web-plugins'} <= lanes)
         self.assertEqual(ci.command('web-access-race'), 'make test-web-access-core')
-        self.assertIn('test-web-access-extract', shlex.split(ci.command('web-plugins')))
+        self.assertIn('make -j2 test-web-access-extract', ci.command('web-plugins').splitlines())
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access-core', 'test-web-access-extract'], cwd=root, text=True),
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access'], cwd=root, text=True),

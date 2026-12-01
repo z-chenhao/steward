@@ -246,6 +246,8 @@ GitHub controls when each job starts.
   package deadline within each shard. Each job then runs a disjoint part of the
   Capabilities SQLite race inventory with its existing CPU and deadline rules.
   The Artifact lifecycle job runs the native race checks and the CLI gate.
+  The Web extraction job runs two independent Go race recipes at a time before
+  its stock CLI gate.
   Intelligent UI runs up to two independent scenarios at a time and writes
   each scenario's reports and screenshots to its own evidence directory.
 

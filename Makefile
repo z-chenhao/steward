@@ -74,10 +74,17 @@ test-web-access-core:
 	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' -count=1
 	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginHTML' -count=1
 
-test-web-access-extract:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' -count=1
+.PHONY: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
+test-web-access-extract: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
+
+test-web-extract-methods:
 	go test -race ./internal/plugin/webextract/... ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' -count=1
+
+test-web-extract-bootstrap:
 	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' -count=1
+
+test-web-extract-image:
+	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' -count=1
 
 # Privacy, provenance and lifecycle regressions run in the required CI lane.
 test-memory:
