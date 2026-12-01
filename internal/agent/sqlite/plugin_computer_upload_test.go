@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/computeruse/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
+	"github.com/z-chenhao/assistant/internal/tool/codemode"
 )
 
 type uploadSurfaceProvider struct {
@@ -201,12 +203,28 @@ func TestComputerPluginUploadPlanBeforeApprovalPreservesBytesAndUnknown(t *testi
 	}
 }
 func TestComputerPluginUploadRejectsChangedSelectorAndInvalidMetadata(t *testing.T) {
+	source, runs, _, _, _ := loopFixture(t)
+	baseline := installComputerPlugin(t, source, runs)
+	first, err := baseline.Store.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(baseline.Catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := tool.NewRegistry(append(computer.Definitions("pinned-test"), codemode.Definition()))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, version := range []string{"1.27.0", "1.28.0", "1.30.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, _ := h.Store.Status(ctx)
+			s, history := restoreLoopStores(t, seed)
+			r := s.Runs(history, registry)
+			catalog := rsi.NewCatalog(s.DataRoot())
+			catalog.Launcher = runtimeFeatureHost(t)
+			r.ConfigurePlugins(catalog)
+			h := rsi.Host{Catalog: catalog, Store: s.Plugins()}
 			selectComputerVersion(t, h, first.Revision, version)
 			p := &uploadSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
