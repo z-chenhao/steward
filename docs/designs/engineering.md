@@ -310,10 +310,10 @@ validation rather than treated as guaranteed by job timeouts.
 ### Extended regression
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
-manual dispatch. Three parallel Ubuntu jobs run the product gates, including
-channel transport, the Connected Apps CLI and meeting checks, and the visual
-Intelligent UI flow. The separate Web, Connected Apps lifecycle, and managed
-Intelligent UI jobs use the required workflow's case inventory. The local
+manual dispatch. Eleven Ubuntu jobs run the product gates, grouped by observed
+runtime. Eight of those jobs also run the required workflow's Web channel,
+Connected Apps lifecycle, and managed Intelligent UI checks. Each job builds
+Steward once and uses that executable for its assigned checks. The local
 `make test-full` command runs the complete gates.
 Extended Capabilities, Delivery, and Tools run two independent cases at a
 time. The required Tools job uses the same case concurrency.

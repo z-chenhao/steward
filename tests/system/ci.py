@@ -3,9 +3,10 @@
 import argparse
 import json
 import os
+import shlex
 import sys
 
-from runner import CORE
+from runner import CORE, REGISTRY
 from race import CAPABILITIES_SQLITE_PATTERN
 from verify_connected_apps_plugins import MODE_PAIRS
 from verify_intelligent_ui import MANAGED_SHARDS
@@ -42,6 +43,21 @@ CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHA
                  for index in range(1, CHANNEL_WEB_SHARDS + 1)}
 CHANNEL_LANES['channels-transport'] = '--group transport'
 PLUGIN_LIFECYCLE_LANES = {f'plugin-lifecycle-{index}': index for index in range(1, len(MODE_PAIRS) + 1)}
+# Balance the recorded product gate durations across the existing jobs. The
+# channel and lifecycle checks stay on their current jobs and share the build.
+EXTENDED_PRODUCT_GATES = {
+    'full-1': ('connected-apps-plugins', 'computer-plugins', 'artifacts', 'task-control'),
+    'full-2': ('feishu-plugins', 'intelligent-ui', 'tools', 'recall'),
+    'full-3': ('tasks', 'local-provider', 'mcp-plugins', 'automation', 'operations'),
+    'channels-web-1': ('capacity', 'main', 'web-plugins'),
+    'channels-web-2': ('artifact-plugins', 'capability-form-plugins', 'spend', 'account'),
+    'channels-web-3': ('capabilities', 'memory-maintenance', 'startup', 'tool-discovery-plugins'),
+    'channels-web-4': ('channels', 'delivery', 'ui-interactions', 'terminal-input'),
+    'plugin-lifecycle-1': ('children', 'foundation'),
+    'plugin-lifecycle-2': ('computer', 'codemode'),
+    'plugin-lifecycle-3': ('model-menu-plugins', 'computer-use', 'github-plugins'),
+    'plugin-lifecycle-4': ('tui', 'code-recovery', 'scheduling'),
+}
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
@@ -149,11 +165,22 @@ def passed(needs):
     return all(needs[name].get('result') == expected for name in ('software', 'system'))
 
 
+def extended_product_command(lane):
+    gates = [gate for group in EXTENDED_PRODUCT_GATES.values() for gate in group]
+    if len(gates) != len(set(gates)) or set(gates) != set(REGISTRY):
+        raise ValueError('extended CI must run every product gate exactly once')
+    build = 'make build' if lane.startswith('full-') else 'bash -eu -c ' + shlex.quote(command(lane))
+    selection = ' '.join('--gate ' + gate for gate in EXTENDED_PRODUCT_GATES[lane])
+    return (f'{build}\nexec python3 tests/system/runner.py {selection} --split-product-gates '
+            '--binary bin/steward --evidence evidence/e2e')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--plan', choices=('software', 'system'))
     action.add_argument('--lane')
+    action.add_argument('--extended-product', choices=EXTENDED_PRODUCT_GATES)
     action.add_argument('--results', help='GitHub needs JSON for the required aggregate check')
     args = parser.parse_args()
     gates = [gate for group in SYSTEM.values() for gate in group]
@@ -166,10 +193,11 @@ def main():
         return 0
     if args.results is not None:
         return 0 if passed(json.loads(args.results)) else 1
-    shell = command(args.lane)
+    lane = args.extended_product or args.lane
+    shell = extended_product_command(lane) if args.extended_product else command(lane)
     # Reuse the existing cancellation owner and source-stability evidence.
     os.execv(sys.executable, [sys.executable, 'tests/system/process_step.py',
-        '--name', args.lane, '--phase', 'test', '--', 'bash', '-eu', '-c', shell])
+        '--name', lane, '--phase', 'test', '--', 'bash', '-eu', '-c', shell])
 
 
 if __name__ == '__main__':

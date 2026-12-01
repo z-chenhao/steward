@@ -355,8 +355,9 @@ class CIChecksTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/regression.yml').read_text()
         full_job, _, remainder = workflow.partition('  product-shards:\n')
         shard_job = remainder.split('  race-packages:\n', 1)[0]
-        self.assertIn("FULL_TEST_SPLIT_GATES: 'true'", full_job)
-        self.assertIn('CI_LANE: ${{ matrix.lane }}', shard_job)
+        for job in (full_job, shard_job):
+            self.assertIn('CI_LANE: ${{ matrix.lane }}', job)
+            self.assertIn('--extended-product "$CI_LANE"', job)
         return re.findall(r"\{lane: ([a-z0-9-]+), browser: '(true|false)'\}", shard_job)
 
     def test_required_and_extended_web_channels_execute_the_same_disjoint_actions(self):
@@ -376,11 +377,20 @@ class CIChecksTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / '.github/workflows/regression.yml').read_text()
         full_job = workflow.split('  full:\n', 1)[1].split('  product-shards:\n', 1)[0]
-        shards = re.findall(r"'([1-9][0-9]*/[1-9][0-9]*)'", full_job)
-        command = ['python3', 'tests/system/runner.py', '--suite', 'full', '--list']
-        entire = json.loads(subprocess.check_output(command, cwd=root))
-        combined = [gate for shard in shards for gate in json.loads(
-            subprocess.check_output([*command, '--shard', shard], cwd=root))]
+        standalone = re.search(r'lane: \[([a-z0-9, -]+)\]', full_job)[1].split(', ')
+        anchored = [lane for lane, _ in self.extended_product_lanes()]
+        self.assertCountEqual([*standalone, *anchored], list(ci.EXTENDED_PRODUCT_GATES))
+        command = ['python3', 'tests/system/runner.py']
+        entire = json.loads(subprocess.check_output([*command, '--suite', 'full', '--list'], cwd=root))
+        combined = []
+        for lane in (*standalone, *anchored):
+            prepare, drive = ci.extended_product_command(lane).rsplit('\n', 1)
+            expected = ['bash', '-eu', '-c', ci.command(lane)] if lane in anchored else ['make', 'build']
+            self.assertEqual(shlex.split(prepare), expected)
+            argv = shlex.split(drive)
+            self.assertEqual(argv[:3], ['exec', *command])
+            self.assertIn('--split-product-gates', argv)
+            combined.extend(json.loads(subprocess.check_output([*argv[1:], '--list'], cwd=root)))
         self.assertTrue(entire)
         self.assertCountEqual([gate['name'] for gate in combined], [gate['name'] for gate in entire])
         self.assertEqual(len({gate['name'] for gate in entire}), len(entire))
