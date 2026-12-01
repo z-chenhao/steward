@@ -63,9 +63,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: startsWith(matrix.lane, 'connected-apps-app-')
+        uses: ./.github/actions/app-race-go
       - uses: ./.github/actions/ci-inputs
         with:
-          go: ${{ matrix.go }}
+          go: ${{ startsWith(matrix.lane, 'connected-apps-app-') && 'false' || matrix.go }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
           sandbox: ${{ matrix.sandbox }}
           frontend: ${{ matrix.frontend }}

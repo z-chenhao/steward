@@ -108,7 +108,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: matrix.part == 'app'
+        uses: ./.github/actions/app-race-go
       - uses: ./.github/actions/ci-inputs
+        with:
+          go: ${{ matrix.part == 'app' && 'false' || 'true' }}
       - name: Race detector packages
         env:
           RACE_ID: ${{ matrix.id }}
