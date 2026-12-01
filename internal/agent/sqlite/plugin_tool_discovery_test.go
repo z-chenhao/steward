@@ -404,7 +404,7 @@ wait:
 
 func TestToolDiscoveryActualFrozenRootUpgradeRollbackRetireAndDisable(t *testing.T) {
 	ctx := context.Background()
-	s, r, a, p := childFixture(t, largeToolCatalog()...)
+	s, r, a, p := childFixture(t, versionedToolCatalog()...)
 	r.ConfigurePlugins(rsi.NewCatalog(filepath.Dir(s.path)))
 	r.ConfigureJavaScript(realCodeRuntime(t))
 	p.respond = delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
