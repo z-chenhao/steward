@@ -22,6 +22,8 @@ from verify_web_plugins import model_peer
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST = 'TestConnectedAppsDefaultProductionCompositionAndColdLifecycle'
+MODES = ('managed33', 'managed32', 'prior30', 'prior29', 'prior28', 'prior24', 'prior23', 'prior22')
+MODE_PAIRS = tuple(zip(MODES[:len(MODES) // 2], reversed(MODES[len(MODES) // 2:])))
 
 
 class AppsHarness(CapabilityHarness):
@@ -29,9 +31,7 @@ class AppsHarness(CapabilityHarness):
         return [str(self.binary), '-config', str(self.root / 'config.yaml'), *args]
 
 
-def run(binary, evidence):
-    report = dict(checks=[], live_service='not_run', cleanup=False,
-                  binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+def verify_default_cli(binary, report):
     with tempfile.TemporaryDirectory(prefix='steward-apps-default-cli-') as tmp, model_peer() as (endpoint, _):
         root = Path(tmp).resolve()
         node = shutil.which('node')
@@ -69,9 +69,11 @@ def run(binary, evidence):
             report['checks'].append(dict(actual_cli_cold_preserves_selection=True))
         finally:
             h.cleanup()
+
+
+def verify_meeting(evidence, environment, report):
     # App accepts the external protocol peer through its existing test-only
     # Client field. It uses the exact standard bundle just proven by the CLI.
-    environment = dict(os.environ, STEWARD_TEST_APP_DEFAULT_BUNDLE=str(binary))
     meeting_env = dict(environment, STEWARD_MEETING_BROWSER_EVIDENCE=str(evidence.parent / 'meeting-preparation'))
     meeting = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^TestMeetingPreparationProductionWebAndRevocation$',
                          '-count=1', '-timeout=10m'], cwd=ROOT, env=meeting_env, capture_output=True, text=True, timeout=660)
@@ -79,11 +81,13 @@ def run(binary, evidence):
     require(meeting.returncode == 0 and any(e.get('Test') == 'TestMeetingPreparationProductionWebAndRevocation' and e['Action'] == 'pass' for e in meeting_events),
             'meeting preparation did not pass against bundled Host and owned API peer: ' + meeting.stdout[-5000:] + meeting.stderr[-2000:])
     report['checks'].append(dict(readonly_next_day_meeting=True, both_source_links=True, revoked_between_reads=True))
+
+
+def verify_lifecycle(evidence, environment, modes, report):
     # Each composition owns its original 20-minute alarm; accumulated earlier
     # modes must not cancel later cold/version/unknown-effect verification.
-    modes = ('managed33', 'managed32', 'prior30', 'prior29', 'prior28', 'prior24', 'prior23', 'prior22')
     budget = cpu_budget()
-    workers = 4 if budget >= 4 else 2 if budget >= 2 else 1
+    workers = 4 if budget >= 4 and len(modes) >= 4 else 2 if budget >= 2 else 1
     mode_environment = dict(environment, GOMAXPROCS=str(budget // workers))
     log = evidence.with_name(evidence.stem + '-app-go.jsonl')
     with tempfile.TemporaryDirectory(prefix='apps-lifecycle-', dir=evidence.parent) as scratch:
@@ -120,6 +124,18 @@ def run(binary, evidence):
     report['checks'].append(dict(actual_app_default41_account_lifecycle=True,
         test=TEST, terminal=terminal, scenarios=scenarios, log=str(log), queued_scope=True, cold_read=True,
         exact_approval=True, unknown_non_replay=True, independent_disable_and_owner_control=True))
+
+
+def run(binary, evidence, bootstrap_only=False, mode_pair=None):
+    report = dict(checks=[], live_service='not_run', cleanup=False,
+                  binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+    environment = dict(os.environ, STEWARD_TEST_APP_DEFAULT_BUNDLE=str(binary))
+    if mode_pair is None:
+        verify_default_cli(binary, report)
+        verify_meeting(evidence, environment, report)
+    if not bootstrap_only:
+        modes = MODES if mode_pair is None else MODE_PAIRS[mode_pair - 1]
+        verify_lifecycle(evidence, environment, modes, report)
     require(hashlib.sha256(binary.read_bytes()).hexdigest() == report['binary_sha256'],
         'built distribution changed during actual acceptance')
     report['cleanup'] = True
@@ -130,8 +146,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--evidence', type=Path, required=True)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--bootstrap-only', action='store_true', help='Run the default CLI and meeting checks')
+    selection.add_argument('--mode-pair', type=int, choices=range(1, len(MODE_PAIRS) + 1),
+                           help='Run two production lifecycle modes')
     args = parser.parse_args()
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
-    report = run(args.binary.resolve(), args.evidence)
+    report = run(args.binary.resolve(), args.evidence, args.bootstrap_only, args.mode_pair)
     args.evidence.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    print(json.dumps(dict(checks=len(report['checks']), default_packages=len(report['default_packages']), cleanup=report['cleanup'])))
+    print(json.dumps(dict(checks=len(report['checks']), default_packages=len(report.get('default_packages', ())), cleanup=report['cleanup'])))

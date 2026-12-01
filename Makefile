@@ -155,7 +155,7 @@ test-e2e: build
 	python3 tests/system/runner.py --suite core --binary bin/steward --evidence "$(E2E_EVIDENCE)"
 
 test-full: build
-	python3 tests/system/runner.py --suite full $(if $(FULL_TEST_SHARD),--shard "$(FULL_TEST_SHARD)") $(if $(FULL_TEST_CHANNELS_TRANSPORT_ONLY),--channels-transport-only) --binary bin/steward --evidence "$(E2E_EVIDENCE)"
+	python3 tests/system/runner.py --suite full $(if $(FULL_TEST_SHARD),--shard "$(FULL_TEST_SHARD)") $(if $(FULL_TEST_SPLIT_GATES),--split-product-gates) --binary bin/steward --evidence "$(E2E_EVIDENCE)"
 
 test-race:
 	python3 tests/system/race.py

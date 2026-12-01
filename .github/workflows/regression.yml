@@ -44,7 +44,7 @@ jobs:
       - name: Extended product flows
         env:
           FULL_TEST_SHARD: ${{ matrix.shard }}
-          FULL_TEST_CHANNELS_TRANSPORT_ONLY: 'true'
+          FULL_TEST_SPLIT_GATES: 'true'
         run: exec python3 tests/system/process_step.py --name "full-${FULL_TEST_SHARD//\//-}" --phase test -- make test-full
       - name: Retain results, including failures
         if: always()
@@ -54,30 +54,38 @@ jobs:
           path: evidence/
           if-no-files-found: warn
           retention-days: 14
-  channels-web:
-    name: Extended Web channels / ${{ matrix.shard }}/4
+  product-shards:
+    name: Extended product flows / ${{ matrix.lane }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include:
+          - {lane: channels-web-1, browser: 'true'}
+          - {lane: channels-web-2, browser: 'true'}
+          - {lane: channels-web-3, browser: 'true'}
+          - {lane: channels-web-4, browser: 'true'}
+          - {lane: connected-apps-lifecycle-1, browser: 'false'}
+          - {lane: connected-apps-lifecycle-2, browser: 'false'}
+          - {lane: connected-apps-lifecycle-3, browser: 'false'}
+          - {lane: connected-apps-lifecycle-4, browser: 'false'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-inputs
         with:
-          browser: 'true'
-      - name: Extended Web channel actions
+          browser: ${{ matrix.browser }}
+      - name: Extended product flow shard
         env:
-          CI_LANE: channels-web-${{ matrix.shard }}
+          CI_LANE: ${{ matrix.lane }}
         run: exec python3 tests/system/ci.py --lane "$CI_LANE"
       - name: Retain results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: extended-channels-web-${{ matrix.shard }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: extended-product-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: warn
           retention-days: 14

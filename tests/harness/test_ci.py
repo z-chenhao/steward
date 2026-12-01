@@ -11,7 +11,8 @@ from unittest.mock import DEFAULT, patch
 import ci
 import race
 import verify_channels
-from runner import CORE, parse_shard
+import verify_connected_apps_plugins
+from runner import CORE, EXTENDED_GATE_ARGS, parse_shard
 from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
 
@@ -337,28 +338,31 @@ class CIChecksTests(unittest.TestCase):
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertEqual({name for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_LANES))
 
-    def test_required_and_extended_web_channels_execute_the_same_disjoint_actions(self):
+    def extended_product_lanes(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/regression.yml').read_text()
-        full_job, _, remainder = workflow.partition('  channels-web:\n')
-        web_job = remainder.split('  race-packages:\n', 1)[0]
-        self.assertIn("FULL_TEST_CHANNELS_TRANSPORT_ONLY: 'true'", full_job)
-        self.assertIn('CI_LANE: channels-web-${{ matrix.shard }}', web_job)
-        matrix = re.search(r'\bshard: \[([0-9, ]+)\]', web_job)
-        shards = [int(value) for value in matrix[1].split(',')]
-        self.assertEqual(shards, list(range(1, ci.CHANNEL_WEB_SHARDS + 1)))
+        full_job, _, remainder = workflow.partition('  product-shards:\n')
+        shard_job = remainder.split('  race-packages:\n', 1)[0]
+        self.assertIn("FULL_TEST_SPLIT_GATES: 'true'", full_job)
+        self.assertIn('CI_LANE: ${{ matrix.lane }}', shard_job)
+        return re.findall(r"\{lane: ([a-z0-9-]+), browser: '(true|false)'\}", shard_job)
+
+    def test_required_and_extended_web_channels_execute_the_same_disjoint_actions(self):
+        web = [(lane, browser) for lane, browser in self.extended_product_lanes() if lane.startswith('channels-web-')]
+        self.assertEqual(web, [(f'channels-web-{i}', 'true') for i in range(1, ci.CHANNEL_WEB_SHARDS + 1)])
         selected = []
-        for index in shards:
-            command = ci.command(f'channels-web-{index}')
+        for lane, _ in web:
+            command = ci.command(lane)
             spec = re.search(r'--web-shard (\d+/\d+)', command)[1]
             selected.extend(verify_channels.web_actions(parse_shard(spec)))
         self.assertCountEqual(selected, verify_channels.web_actions())
         self.assertEqual(len(set(selected)), len(selected))
         self.assertIn('--group transport', ci.command('channels-transport'))
+        self.assertEqual(EXTENDED_GATE_ARGS['channels'], ('--group', 'transport'))
 
     def test_extended_product_jobs_cover_every_full_gate_once(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / '.github/workflows/regression.yml').read_text()
-        full_job = workflow.split('  full:\n', 1)[1].split('  channels-web:\n', 1)[0]
+        full_job = workflow.split('  full:\n', 1)[1].split('  product-shards:\n', 1)[0]
         shards = re.findall(r"'([1-9][0-9]*/[1-9][0-9]*)'", full_job)
         command = ['python3', 'tests/system/runner.py', '--suite', 'full', '--list']
         entire = json.loads(subprocess.check_output(command, cwd=root))
@@ -717,10 +721,24 @@ class CIChecksTests(unittest.TestCase):
                          'the meeting-preparation gate requires guest-browser and Chromium')
         command = ci.command('connected-apps-plugins')
         self.assertIn('make build', command)
-        self.assertEqual(command.count('--gate connected-apps-plugins'), 1)
+        self.assertIn('entrypoint.py tests/system/verify_connected_apps_plugins.py --bootstrap-only', command)
         self.assertEqual(REGISTRY['connected-apps-plugins'], 'verify_connected_apps_plugins.py')
+        self.assertEqual(EXTENDED_GATE_ARGS['connected-apps-plugins'], ('--bootstrap-only',))
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
+        modes = []
+        hosted = {lane: browser for lane, browser in self.extended_product_lanes()
+                  if lane.startswith('connected-apps-lifecycle-')}
+        self.assertEqual(hosted, {lane: 'false' for lane in ci.APP_LIFECYCLE_LANES})
+        for lane in hosted:
+            self.assertEqual(lanes[lane]['browser'], 'false', lane)
+            action = shlex.split(ci.command(lane))
+            index = int(action[action.index('--mode-pair') + 1])
+            modes.extend(verify_connected_apps_plugins.MODE_PAIRS[index - 1])
+        root = Path(__file__).resolve().parents[2]
+        go_mode_source = (root / 'internal/app/plugin_apps_default_test.go').read_text()
+        go_modes = re.search(r'for _, mode := range \[\]string\{([^}]+)\}', go_mode_source)[1]
+        self.assertCountEqual(modes, re.findall(r'"([^"]+)"', go_modes))
         recipe = subprocess.check_output(['make', '-n', 'test-connected-apps'],
             cwd=Path(__file__).resolve().parents[2], text=True)
         import race

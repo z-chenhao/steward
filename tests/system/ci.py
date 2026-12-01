@@ -7,6 +7,7 @@ import sys
 
 from runner import CORE
 from race import CAPABILITIES_SQLITE_PATTERN
+from verify_connected_apps_plugins import MODE_PAIRS
 
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
@@ -36,6 +37,8 @@ CHANNEL_WEB_SHARDS = 4
 CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHARDS}'
                  for index in range(1, CHANNEL_WEB_SHARDS + 1)}
 CHANNEL_LANES['channels-transport'] = '--group transport'
+APP_LIFECYCLE_LANES = {f'connected-apps-lifecycle-{index}': f'--mode-pair {index}'
+                       for index in range(1, len(MODE_PAIRS) + 1)}
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
@@ -56,6 +59,7 @@ def plan(kind):
             'plugin-contracts',
             'github-plugins',
             'connected-apps-plugins',
+            *APP_LIFECYCLE_LANES,
             'startup-ui',
             'coding-development',
             'tools-provider',
@@ -88,7 +92,11 @@ def command(lane):
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
                 'python3 tests/system/race.py --part mcp-sqlite')
     if lane == 'connected-apps-plugins':
-        return 'make build\npython3 tests/system/runner.py --gate connected-apps-plugins --binary bin/steward --evidence evidence/e2e-connected-apps-plugins'
+        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
+                '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json')
+    if lane in APP_LIFECYCLE_LANES:
+        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
+                f'{APP_LIFECYCLE_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
     if lane == 'github-plugins':
         return 'make test-github-plugins\npython3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins'
     if lane == 'artifact-plugins':
