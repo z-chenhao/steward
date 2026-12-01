@@ -17,7 +17,7 @@ import tempfile
 
 from terminal_driver import Terminal
 from verify_main import MainHarness, require
-from fixture_pool import run_cases
+from fixture_pool import run as owned_run, run_cases
 
 
 class Harness(MainHarness):
@@ -182,17 +182,32 @@ def run(binary, feedback=False, scenario_jobs=1):
         report["checks"].append("Security approval notice without Main inference; PTY approve/deny frozen-hash callbacks wake original Root; duplicates create no notice")
 
         def transport_only(h):
+            def production_delivery(action, timeout):
+                command = [str(h.binary), "-config", str(h.config), "delivery", action]
+                result, = run_cases([command], lambda args: owned_run(args, env=h.env, cwd=h.root,
+                                    capture_output=True, text=True, timeout=timeout), 1)
+                require(result.returncode == 0, "production delivery command failed")
+                return json.loads(result.stdout)
+
+            def selection():
+                with closing(sqlite3.connect(Path(h.env["STEWARD_DATA_ROOT"]) / "state.db")) as db:
+                    return db.execute("SELECT active_graph,epoch FROM rsi_control WHERE singleton=1").fetchone()
+
+            # Complete the first production startup before accepting the message.
+            require(production_delivery("list", 60) == [], "fresh transport already had deliveries")
+            original = selection()
+            require(original and original[0] and original[1] == 1, "production default graph missing")
             h.send("one", "Deliver after loss of model configuration")
             child = h.hold("before_reply_checkpoint")
             child.kill(); child.communicate(timeout=10)
             # Ordinary production startup with no provider command or Fake.
-            command = [str(h.binary), "-config", str(h.config), "delivery", "work"]
-            result = subprocess.run(command, env=h.env, cwd=h.root, capture_output=True, text=True, timeout=15)
-            require(result.returncode == 0 and json.loads(result.stdout)[0]["status"] == "sent", "delivery required model readiness")
-            require(all(isinstance(json.loads(result.stdout)[0][key], str) and json.loads(result.stdout)[0][key].endswith("Z") for key in ("created_at", "updated_at")), "CLI timestamps are not RFC3339 UTC")
+            requests = production_delivery("work", 15)
+            require(requests and requests[0]["status"] == "sent", "delivery required model readiness")
+            require(all(isinstance(requests[0][key], str) and requests[0][key].endswith("Z") for key in ("created_at", "updated_at")), "CLI timestamps are not RFC3339 UTC")
             value = state(h)
             require(len(value["terminal"]) == 1 and len(value["generations"]) == 2, "transport inferred or lost accepted message")
-            return {"requests": json.loads(result.stdout), "state": value}
+            require(selection() == original, "recovery changed the original plugin selection")
+            return {"requests": requests, "state": value, "graph_revision": original[0]}
         report["transport-without-provider"] = scenario("transport-without-provider", transport_only)
         report["checks"].append("delivery work accepts persisted message with no configured provider or Fake and no model inference")
     report["checks"].append("cleanup: owned children reaped, PTYs closed, disposable data removed")
