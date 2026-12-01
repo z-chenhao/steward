@@ -630,6 +630,7 @@ class CIChecksTests(unittest.TestCase):
         browser_dependencies, after = after.split('    - name: Prepare local execution and OCR dependencies', 1)
         sandbox, browser = after.split('    - name: Install the locked browser', 1)
         self.assertIn('Acquire::Languages "none";', mirrors)
+        self.assertIn("priority:0 type:deb", mirrors)
         self.assertIn('playwright-core/cli.js install-deps chromium', browser_dependencies)
         self.assertIn("if [ '${{ inputs.browser }}' != true ]; then", sandbox)
         self.assertEqual(sandbox.count('apt-get update'), 1)

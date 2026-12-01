@@ -48,11 +48,11 @@ runs:
       if: inputs.sandbox == 'true' || inputs.browser == 'true'
       shell: bash
       run: |
-        # Keep the hosted priorities and add an official archive mirror on a separate network.
+        # Prefer the responsive archive for package downloads and keep the hosted index mirrors.
         mirrors=/etc/apt/apt-mirrors.txt
-        fallback=https://mirrors.mit.edu/ubuntu/
-        if [ -f "$mirrors" ] && ! grep -Fq "$fallback" "$mirrors"; then
-          printf '%s\tpriority:4\n' "$fallback" | sudo tee -a "$mirrors"
+        archive=https://mirrors.mit.edu/ubuntu/
+        if [ -f "$mirrors" ] && ! grep -Fq "$archive" "$mirrors"; then
+          printf '%s\tpriority:0 type:deb\n' "$archive" | sudo tee -a "$mirrors"
         fi
         printf '%s\n' 'Acquire::Languages "none";' 'Acquire::Retries "1";' \
           'Acquire::http::Timeout "12";' 'Acquire::https::Timeout "12";' \
