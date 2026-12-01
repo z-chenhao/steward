@@ -225,10 +225,10 @@ GitHub controls when each job starts.
   `coding-development`). The MCP, Computer, and tool-discovery product gates
   use the same build in `plugin-contracts`. The channel lanes run transport
   and four disjoint Web shards. Each Web job keeps the verified browser
-  concurrency for its CPU budget. Connected Apps runs the CLI and meeting
-  checks with Chromium, plus four jobs with two independent lifecycle modes
-  each. Intelligent UI keeps the complete visual flow in the startup job and
-  runs its seven managed component flows in four browser jobs. The memory shards own the SQLite
+  concurrency for its CPU budget. Four lifecycle jobs each share one build
+  across their Connected Apps and managed Intelligent UI checks. Connected Apps
+  runs its CLI and meeting checks separately. Intelligent UI keeps its complete
+  visual flow in the startup job. The memory shards own the SQLite
   race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).

@@ -387,8 +387,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('--split-product-gates', ci.command('startup-ui'))
         self.assertEqual(EXTENDED_GATE_ARGS['intelligent-ui'], ('--visual-only',))
         hosted = {lane: browser for lane, browser in self.extended_product_lanes()
-                  if lane.startswith('intelligent-ui-managed-')}
-        self.assertEqual(hosted, {lane: 'true' for lane in ci.MANAGED_UI_LANES})
+                  if lane.startswith('plugin-lifecycle-')}
+        self.assertEqual(hosted, {lane: 'true' for lane in ci.PLUGIN_LIFECYCLE_LANES})
         cases = []
         def observe(selected, _drive, jobs):
             cases.extend(name for name, *_ in selected)
@@ -766,11 +766,15 @@ class CIChecksTests(unittest.TestCase):
         self.assertNotIn('continue-on-error', command)
         modes = []
         hosted = {lane: browser for lane, browser in self.extended_product_lanes()
-                  if lane.startswith('connected-apps-lifecycle-')}
-        self.assertEqual(hosted, {lane: 'false' for lane in ci.APP_LIFECYCLE_LANES})
+                  if lane.startswith('plugin-lifecycle-')}
+        self.assertEqual(hosted, {lane: 'true' for lane in ci.PLUGIN_LIFECYCLE_LANES})
         for lane in hosted:
-            self.assertEqual(lanes[lane]['browser'], 'false', lane)
-            action = shlex.split(ci.command(lane))
+            self.assertEqual(lanes[lane]['browser'], 'true', lane)
+            build, app, ui = ci.command(lane).splitlines()
+            self.assertEqual(build, 'make build')
+            self.assertTrue(app.startswith('python3 '))
+            self.assertTrue(ui.startswith('exec python3 '))
+            action = shlex.split(app)
             index = int(action[action.index('--mode-pair') + 1])
             modes.extend(verify_connected_apps_plugins.MODE_PAIRS[index - 1])
         root = Path(__file__).resolve().parents[2]

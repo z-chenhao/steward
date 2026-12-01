@@ -38,10 +38,7 @@ CHANNEL_WEB_SHARDS = 4
 CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHARDS}'
                  for index in range(1, CHANNEL_WEB_SHARDS + 1)}
 CHANNEL_LANES['channels-transport'] = '--group transport'
-APP_LIFECYCLE_LANES = {f'connected-apps-lifecycle-{index}': f'--mode-pair {index}'
-                       for index in range(1, len(MODE_PAIRS) + 1)}
-MANAGED_UI_LANES = {f'intelligent-ui-managed-{index}': f'--managed-shard {index}'
-                    for index in range(1, MANAGED_SHARDS + 1)}
+PLUGIN_LIFECYCLE_LANES = {f'plugin-lifecycle-{index}': index for index in range(1, len(MODE_PAIRS) + 1)}
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
@@ -66,9 +63,8 @@ def plan(kind):
             'plugin-contracts',
             'github-plugins',
             'connected-apps-plugins',
-            *APP_LIFECYCLE_LANES,
+            *PLUGIN_LIFECYCLE_LANES,
             'startup-ui',
-            *MANAGED_UI_LANES,
             'coding-development',
             'tools-provider',
             *CHANNEL_LANES,
@@ -81,7 +77,7 @@ def plan(kind):
         sandbox=str(name != 'provider').lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
-                    or name in CHANNEL_LANES or name in MANAGED_UI_LANES).lower(),
+                    or name in CHANNEL_LANES or name in PLUGIN_LIFECYCLE_LANES).lower(),
     ) for name in names])
 
 
@@ -106,12 +102,12 @@ def command(lane):
     if lane == 'connected-apps-plugins':
         return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
                 '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json')
-    if lane in APP_LIFECYCLE_LANES:
-        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
-                f'{APP_LIFECYCLE_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
-    if lane in MANAGED_UI_LANES:
-        return ('make build\nexec python3 tests/system/entrypoint.py tests/system/verify_intelligent_ui.py '
-                f'{MANAGED_UI_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
+    if lane in PLUGIN_LIFECYCLE_LANES:
+        index = PLUGIN_LIFECYCLE_LANES[lane]
+        return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
+                f'--mode-pair {index} --binary bin/steward --evidence evidence/{lane}/connected-apps/report.json\n'
+                'exec python3 tests/system/entrypoint.py tests/system/verify_intelligent_ui.py '
+                f'--managed-shard {index} --binary bin/steward --evidence evidence/{lane}/intelligent-ui/report.json')
     if lane == 'github-plugins':
         return 'make test-github-plugins\npython3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins'
     if lane == 'artifact-plugins':
@@ -156,6 +152,8 @@ def main():
     gates = [gate for group in SYSTEM.values() for gate in group]
     if len(gates) != len(set(gates)) or set(gates) != set(CORE) - {'channels'}:
         parser.error('CI must run every core gate exactly once')
+    if len(PLUGIN_LIFECYCLE_LANES) != MANAGED_SHARDS:
+        parser.error('CI must have one lifecycle job per Connected Apps pair and managed UI shard')
     if args.plan:
         print(json.dumps(plan(args.plan)))
         return 0
