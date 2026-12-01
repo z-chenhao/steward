@@ -17,15 +17,16 @@ SOFTWARE = {
     'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 3',
     'go-domains': ('python3 tests/system/go_domains.py --package other\n'
                    'python3 tests/system/go_domains.py --package web'),
-    'go': 'make test-go-core',
+    'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3',
+    'go': 'python3 tests/system/go_domains.py --suite core --package other',
     'connected-apps-app': 'make test-connected-apps-app',
     'browser-apps': 'make test-browser-apps',
     'tool-discovery': 'make test-tool-discovery',
     'connected-apps': 'make test-connected-apps-core',
     'browser-infra': 'make test-browser-web test-infra',
     'provider': 'npm test --prefix provider-bridge',
-    'lint': 'make lint',
-    'frontend': 'npm run check --prefix web\nnpm test --prefix web\nnpm test --prefix runtime/javascript',
+    'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
+             'npm test --prefix runtime/javascript'),
 }
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),
@@ -36,7 +37,6 @@ PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
-JS_ONLY_LANES = ('frontend', 'provider')
 
 
 def plan(kind):
@@ -63,9 +63,9 @@ def plan(kind):
         )
     return dict(include=[dict(
         lane=name,
-        go=str(name not in JS_ONLY_LANES).lower(),
-        sandbox=str(name not in JS_ONLY_LANES).lower(),
-        frontend=str(name in ('frontend', 'browser-infra', 'lint')).lower(),
+        go=str(name != 'provider').lower(),
+        sandbox=str(name != 'provider').lower(),
+        frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins') or name.startswith('channels-')).lower(),
     ) for name in names])
 

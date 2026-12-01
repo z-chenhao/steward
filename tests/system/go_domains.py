@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Distribute the ordinary Go domain recipes and audit their actual test roots."""
+"""Distribute the ordinary Go recipes and audit their actual test roots."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -12,32 +12,36 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 
-from race import APP, SERIAL_SQLITE, SQLITE, cpu_budget, partitions, timing_hints
+from race import APP, SERIAL_SQLITE, SQLITE, SQLITE_MIGRATION_HISTORY, cpu_budget, partitions, timing_hints
 from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
 GO = ['go', 'test', '-p', '1', '-timeout=15m']
+RECIPE_COUNTS = {'core': 4, 'domains': 3}
 
 
-def recipes():
-    output = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-go-domains'], cwd=ROOT, text=True)
+def recipes(suite='domains'):
+    output = subprocess.check_output(['make', '--no-print-directory', '-n', f'test-go-{suite}'], cwd=ROOT, text=True)
     commands = [shlex.split(line) for line in output.splitlines() if line.startswith('go test ')]
     for command in commands:
         selector = command[6:-1]
         if (command[:6] != [*GO, './...'] or command[-1] != '-count=1'
-                or selector[::2] not in (['-run'], ['-run', '-skip'])
+                or selector[::2] not in (['-run'], ['-skip'], ['-run', '-skip'])
                 or len(selector) % 2
                 or any(not re.fullmatch(r'\^Test(?:\([A-Za-z|]+\)|[A-Za-z]+)', pattern)
                        for pattern in selector[1::2])):
             raise ValueError('unsupported ordinary Go domain recipe: ' + shlex.join(command))
-    if len(commands) != 3:
-        raise ValueError('expected the three ordinary Go domain recipes')
+    if len(commands) != RECIPE_COUNTS[suite]:
+        raise ValueError(f'unexpected number of ordinary Go {suite} recipes')
     return [command[6:-1] for command in commands]
 
 
 def matches(name, selector):
+    if selector[0] == '-skip':
+        return not re.search(selector[1], name)
     return re.search(selector[1], name) and (len(selector) == 2 or not re.search(selector[3], name))
 
 
@@ -97,7 +101,7 @@ def root_groups(names, shard, workers, isolated, costs):
     return serial, partitions(parallel, workers, costs) if parallel else []
 
 
-def main(part, shard, workers, folder):
+def main(part, shard, workers, folder, suite='domains'):
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
@@ -109,12 +113,13 @@ def main(part, shard, workers, folder):
     env = os.environ.copy()
     with tempfile.TemporaryDirectory(prefix='steward-go-domains-') as cache:
         env.setdefault('STEWARD_TEST_BUILD_CACHE_DIR', cache)
-        commands = recipes()
+        commands = recipes(suite)
         if part == 'other':
             modules = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
-            if not set(PACKAGES.values()) <= set(modules):
+            separate = {SQLITE} if suite == 'core' else set(PACKAGES.values())
+            if not separate <= set(modules):
                 raise ValueError('ordinary Go domain package inventory changed')
-            packages = [package for package in modules if package not in PACKAGES.values()]
+            packages = [package for package in modules if package not in separate]
             if shard:
                 index, total = shard
                 packages = packages[index - 1::total]
@@ -128,12 +133,14 @@ def main(part, shard, workers, folder):
             path = folder / (name + '.jsonl')
             metrics = {}
             worker_env = dict(env, GOMAXPROCS=str(cpus)) if cpus is not None else env
+            started = time.monotonic()
             code = run_command(command, worker_env, path, stopped, metrics)
             if code or not metrics.get('owned_group_drained'):
                 stopped.set()
                 print(path.read_text(errors='replace')[-8000:], flush=True)
                 raise RuntimeError(f'{name} failed or did not drain its process group')
-            return path, dict(name=name, command=command, gomaxprocs=worker_env.get('GOMAXPROCS'), **metrics)
+            return path, dict(name=name, command=command, gomaxprocs=worker_env.get('GOMAXPROCS'),
+                              wall_seconds=time.monotonic() - started, **metrics)
 
         listing, discovery = run('discovery', [*flags, '-list', '.', *packages])
         inventory = discover(listing, packages)
@@ -159,7 +166,8 @@ def main(part, shard, workers, folder):
             names = [name for selected in selections for name in selected[package]]
             budget = cpu_budget()
             workers = min(workers, budget)
-            serial, groups = root_groups(names, shard, workers, SERIAL_SQLITE if part == 'sqlite' else (), timing_hints())
+            isolated = [*SERIAL_SQLITE, SQLITE_MIGRATION_HISTORY] if part == 'sqlite' else ()
+            serial, groups = root_groups(names, shard, workers, isolated, timing_hints())
 
             def drive(name, selected, cpus):
                 return audit(name, [*flags, '-run', '^(' + '|'.join(selected) + ')$', package], {package: selected}, cpus)
@@ -171,13 +179,14 @@ def main(part, shard, workers, folder):
         stable = source == source_state()
         passed = stable and not stopped.is_set()
         (folder / 'inventory.json').write_text(json.dumps(dict(
-            version=1, **source, source_stable=stable, part=part, shard=shard,
+            version=1, **source, source_stable=stable, suite=suite, part=part, shard=shard,
             packages=packages, selectors=commands, discovery=discovery, stages=rows, passed=passed), indent=2) + '\n')
         return 0 if passed else 1
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--suite', choices=tuple(RECIPE_COUNTS), default='domains')
     parser.add_argument('--package', choices=(*PACKAGES, 'other'), required=True)
     parser.add_argument('--shard', help='Run partition K/N (1-indexed)')
     parser.add_argument('--workers', type=int, default=1)
@@ -186,6 +195,9 @@ if __name__ == '__main__':
     if args.workers < 1 or (args.package == 'other' and args.workers != 1):
         parser.error('a positive worker count is required and remaining packages run serially')
     part = args.package
+    if args.suite == 'core' and part not in ('sqlite', 'other'):
+        parser.error('the core suite separates SQLite from the remaining packages')
     shard = parse_shard(args.shard)
     suffix = f'-{shard[0]}-of-{shard[1]}' if shard else ''
-    raise SystemExit(main(part, shard, args.workers, args.evidence or Path(f'evidence/go-domains-{part}{suffix}')))
+    folder = args.evidence or Path(f'evidence/go-{args.suite}-{part}{suffix}')
+    raise SystemExit(main(part, shard, args.workers, folder, args.suite))

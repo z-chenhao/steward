@@ -205,14 +205,15 @@ delay on the critical path, described by the private [CI partition](../../tests/
 
 - Software lanes run all `make test lint` work. The Go partitions cover the
   prompt test roots, and `make test-prompts` runs them locally as a focused check.
-  The ordinary Go domain lanes use the `make test-go-domains` selectors and
-  audit the discovered roots against the recorded outcomes. App and SQLite
-  have independent lanes so their tests can run at the same time.
+  The ordinary Go lanes use the `make test-go-core` and `make test-go-domains`
+  selectors and audit the discovered roots against the recorded outcomes.
+  The core checks give SQLite an independent lane. The domain checks give
+  App and SQLite their own lanes.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps` (split across
   `connected-apps` and `connected-apps-app`), plus `browser-infra` and
-  `browser-apps` partitioning `make test-browser`. JS-only lanes (`frontend`,
-  `provider`) skip Go toolchain/cache setup and Linux sandbox packages so they
-  cannot publish an empty Go cache for Go lanes.
+  `browser-apps` partitioning `make test-browser`. The lint lane also runs
+  the frontend output and JavaScript runtime checks using the same setup.
+  The provider lane skips Go cache setup and Linux sandbox packages.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
   plugin and race lanes (`memory-context` / `memory-race` sharding the memory
   SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`

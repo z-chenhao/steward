@@ -12,7 +12,7 @@ import ci
 import race
 import verify_channels
 from runner import CORE
-from go_domains import recipes as go_domain_recipes
+from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
 
 class CIChecksTests(unittest.TestCase):
@@ -71,9 +71,10 @@ class CIChecksTests(unittest.TestCase):
             return [shlex.split(line) for line in commands.splitlines() if line.startswith('go test ')]
         partitions = dry_run('test-go')
         lanes = {row['lane'] for row in ci.plan('software')['include']}
-        self.assertEqual(ci.command('go'), 'make test-go-core')
+        self.assertIn('--suite core --package other', ci.command('go'))
+        self.assertIn('--suite core --package sqlite', ci.command('go-core-sqlite'))
         self.assertEqual(dry_run('test-go-core', 'test-go-domains'), partitions)
-        self.assertEqual(go_domain_recipes(), [recipe[6:-1] for recipe in dry_run('test-go-domains')])
+        self.assertEqual(go_recipes('core') + go_recipes('domains'), [recipe[6:-1] for recipe in partitions])
         domain_lanes = [lane for lane in lanes if lane.startswith('go-domains')]
         domain_commands = [shlex.split(line) for lane in domain_lanes for line in ci.command(lane).splitlines()]
         self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands],
@@ -93,11 +94,12 @@ class CIChecksTests(unittest.TestCase):
             for source in (root / folder).rglob('*_test.go'):
                 for name in re.findall(r'^func (Test\w+)\(t \*testing.T\)', source.read_text(), re.MULTILINE):
                     self.assertEqual(sum(selected(tokens, name) for tokens in partitions), 1, f'{source}: {name} must run exactly once')
+                    self.assertEqual([bool(go_recipe_matches(name, tokens[6:-1])) for tokens in partitions],
+                                     [selected(tokens, name) for tokens in partitions])
 
     def test_prompt_partitions_keep_inheritance_and_managed_lifecycles_required(self):
         software = [ci.command(row['lane']) for row in ci.plan('software')['include']]
-        for target in ('test-go-core', 'test-tool-discovery'):
-            self.assertEqual(sum(target in shlex.split(command) for command in software), 1)
+        self.assertEqual(sum('test-tool-discovery' in shlex.split(command) for command in software), 1)
         self.assertFalse(any('test-prompts' in shlex.split(command) for command in software))
         root = Path(__file__).resolve().parents[2]
         commands = subprocess.check_output(['make', '-n', 'test-prompts'],
@@ -355,7 +357,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('if [ "$RACE_PART" = sqlite ]; then args+=(--exclude-part sqlite-history); fi', workflow)
 
     def test_intelligent_ui_uses_required_go_browser_and_race_checks(self):
-        self.assertIn('test-go', ci.command('go'))
+        self.assertIn('--suite core --package other', ci.command('go'))
         self.assertIn('intelligent-ui', ci.SYSTEM['startup-ui'])
         ui_system = (Path(__file__).resolve().parents[2] / 'tests/system/verify_intelligent_ui.py').read_text()
         self.assertIn('from verify_ui_plan_plugins import run as run_managed_plan', ui_system)
@@ -468,22 +470,29 @@ class CIChecksTests(unittest.TestCase):
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
 
-    def test_js_only_lanes_skip_go_and_sandbox_setup_to_keep_go_cache_clean(self):
+    def test_provider_skips_go_and_sandbox_setup_to_keep_go_cache_clean(self):
         root = Path(__file__).resolve().parents[2]
         software = {row['lane']: row for row in ci.plan('software')['include']}
         system = {row['lane']: row for row in ci.plan('system')['include']}
-        for lane in ('frontend', 'provider'):
-            self.assertEqual(software[lane]['go'], 'false')
-            self.assertEqual(software[lane]['sandbox'], 'false')
+        self.assertEqual(software['provider']['go'], 'false')
+        self.assertEqual(software['provider']['sandbox'], 'false')
         for table in (software, system):
             for name, row in table.items():
-                if name not in ('frontend', 'provider'):
+                if name != 'provider':
                     self.assertEqual(row['go'], 'true', name)
                     self.assertEqual(row['sandbox'], 'true', name)
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         self.assertIn("if: inputs.go == 'true'", action)
         self.assertIn("if: inputs.sandbox == 'true'", action)
         self.assertIn('.github/actions/ci-inputs/action.yml', action)
+
+    def test_lint_shares_frontend_setup_without_losing_checks(self):
+        software = {row['lane']: row for row in ci.plan('software')['include']}
+        self.assertEqual(software['lint']['frontend'], 'true')
+        self.assertEqual(ci.command('lint').splitlines(), [
+            'make lint', 'npm run check --prefix web', 'npm test --prefix web',
+            'npm test --prefix runtime/javascript',
+        ])
 
     def test_managed_memory_inspector_browser_is_required(self):
         root = Path(__file__).resolve().parents[2]
