@@ -270,7 +270,7 @@ class CIChecksTests(unittest.TestCase):
             'test-github-plugins-sqlite', 'GITHUB_BUNDLE_RACE_CPUS=1', 'GITHUB_SQLITE_RACE_ARGS=--exclude-part memory'])
         self.assertEqual(command.count('--gate github-plugins'), 1)
         self.assertEqual(REGISTRY['github-plugins'], 'verify_github_plugins.py')
-        recipe = subprocess.check_output(['make', '-n', 'test-github-plugins'],
+        recipe = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-github-plugins'],
             cwd=Path(__file__).resolve().parents[2], text=True)
         self.assertIn('scripts/build-plugins.sh', recipe)
         self.assertIn('STEWARD_TEST_APP_DEFAULT_BUNDLE=', recipe)
@@ -281,7 +281,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(pattern, race.GITHUB_SQLITE_PATTERN)
         self.assertNotIn('./internal/agent/sqlite', args)
         self.assertIn('python3 tests/system/race.py --part github-sqlite', recipe)
-        concurrent_recipe = subprocess.check_output(['make', '-n', *shlex.split(races)[1:]],
+        concurrent_recipe = subprocess.check_output(['make', '--no-print-directory', '-n', *shlex.split(races)[1:]],
             cwd=Path(__file__).resolve().parents[2], text=True).splitlines()
         direct = next(line for line in recipe.splitlines() if line.startswith('STEWARD_TEST_APP_DEFAULT_BUNDLE='))
         self.assertCountEqual(concurrent_recipe, ['GOMAXPROCS=1 ' + direct,
