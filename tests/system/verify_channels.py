@@ -1305,6 +1305,8 @@ def native_trace_inspection(binary,evidence,report):
             h.wait(lambda state:any(r['worker_position']=='root' for r in state['runs']) and sum(r['kind']=='main' for r in state['runs'])>=2 and all(r['status'] in ('completed','failed','cancelled') for r in state['runs']) and len(state['deliveries'])>=2 and all(d['status']=='sent' for d in state['deliveries']),'native trace completion and Main follow-up',timeout=60)
             # A second real execution exercises previous/next inspection without
             # replacing the first trace's frozen request or accepted delivery.
+            # Only the first execution needs to stay running for the UI checks.
+            server.task_root_delay = 0
             h.http('/api/message',dict(source_id='native-trace-second',content=[dict(type='text',text='Prepare a second independent report from the available evidence.')]))
             h.wait(lambda state:sum(r['worker_position']=='root' for r in state['runs'])==2 and sum(r['kind']=='main' for r in state['runs'])>=4 and all(r['status'] in ('completed','failed','cancelled') for r in state['runs']) and all(d['status']=='sent' for d in state['deliveries']),'second native execution and delivery',timeout=60)
             capture_state={}
