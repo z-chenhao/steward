@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic application regressions; no model evaluation or release grading."""
 import argparse
+from contextlib import nullcontext
 import errno
 import hashlib
 import json
@@ -137,16 +138,16 @@ def signal_group(pgid, sig):
             raise
 
 
-def run_command(args, env, output, stopped, metrics=None):
+def run_command(args, env, output, stopped, metrics=None, *, stderr_path=None):
     """Reap owned groups on interruption; Python harnesses unwind cleanup."""
     metrics = metrics if metrics is not None else {}
     metrics.update(cpu_seconds=None, cancel_cleanup_seconds=None)
     if stopped.is_set():
         return 130
     interrupted = None
-    with output.open("a") as log:
+    with output.open("a") as log, (stderr_path.open("a") if stderr_path else nullcontext(subprocess.STDOUT)) as diagnostics:
         with subprocess.Popen(args, cwd=ROOT, env=env, stdout=log,
-                              stderr=subprocess.STDOUT, start_new_session=True) as child:
+                              stderr=diagnostics, start_new_session=True) as child:
             try:
                 while True:
                     pid, status, usage = os.wait4(child.pid, os.WNOHANG)

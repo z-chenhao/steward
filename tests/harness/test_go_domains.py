@@ -1,14 +1,31 @@
 """Coverage and outcome proofs for the ordinary Go domain worker."""
 from collections import Counter
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
+import threading
 import unittest
 
 import go_domains
 
 
 class GoDomainsTests(unittest.TestCase):
+    def test_cold_go_downloads_do_not_enter_the_event_stream(self):
+        notice = 'go: downloading github.com/google/uuid v1.6.0'
+        lines = [json.dumps(dict(Action='output', Package='app', Output='TestAppsOwner\n')),
+                 json.dumps(dict(Action='pass', Package='app'))]
+        child = f'import sys; print({notice!r}, file=sys.stderr); print({chr(10).join(lines)!r})'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'discovery.jsonl'
+            diagnostics = Path(directory) / 'discovery.stderr.log'
+            code = go_domains.run_command([sys.executable, '-c', child], os.environ.copy(), output,
+                                          threading.Event(), stderr_path=diagnostics)
+            self.assertEqual(code, 0)
+            self.assertEqual(go_domains.discover(output, ['app']), {'app': ['TestAppsOwner']})
+            self.assertIn(notice, diagnostics.read_text())
+
     def test_existing_evidence_is_not_reused(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)

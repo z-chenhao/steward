@@ -174,11 +174,12 @@ def root_verdict(path, expected, package):
 def drive_batch(job, folder, stopped, package):
     name, command, expected, cpus = job
     output, metrics = folder / (name + '.log'), {}
+    diagnostics = folder / (name + '.stderr.log')
     env = os.environ.copy()
     if cpus is not None:
         env['GOMAXPROCS'] = str(cpus)
     began = time.monotonic()
-    code = run_command(command, env, output, stopped, metrics)
+    code = run_command(command, env, output, stopped, metrics, stderr_path=diagnostics)
     result = dict(name=name, command=command, returncode=code,
                   wall_seconds=time.monotonic() - began, gomaxprocs=cpus if cpus is not None else env.get('GOMAXPROCS'), **metrics)
     if expected is not None:
@@ -191,6 +192,7 @@ def drive_batch(job, folder, stopped, package):
     if result['returncode']:
         stopped.set()
         show_failure(output, result['returncode'])
+        show_failure(diagnostics, result['returncode'])
     print(f"[race] {name}: {result['wall_seconds']:.2f}s (exit {result['returncode']})", flush=True)
     return result
 
@@ -245,13 +247,15 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         flags = [*flags, '-p=1']
     discovery, metrics = flags + ['-list', '.', SQLITE], {}
     listing = folder / 'sqlite-list.log'
-    code = run_command(discovery, os.environ.copy(), listing, stopped, metrics)
+    diagnostics = folder / 'sqlite-list.stderr.log'
+    code = run_command(discovery, os.environ.copy(), listing, stopped, metrics, stderr_path=diagnostics)
     row = dict(name='remainder', packages=selected, discovery=discovery,
                discovery_metrics=metrics, returncode=code, workers=[])
     if shard is not None:
         row['shard'] = f'{shard[0]}/{shard[1]}'
     if code:
         show_failure(listing, code)
+        show_failure(diagnostics, code)
         return dict(row, wall_seconds=time.monotonic() - started)
     names = test_names(listing.read_text())
     if not set(SERIAL_SQLITE) <= set(names):
@@ -333,10 +337,12 @@ def run_batched_package(package, folder, stopped, pattern='.'):
     name = package.rsplit('/', 1)[-1]
     discovery = RACE + ['-list', pattern, package]
     listing, metrics = folder / (name + '-list.log'), {}
-    code = run_command(discovery, os.environ.copy(), listing, stopped, metrics)
+    diagnostics = folder / (name + '-list.stderr.log')
+    code = run_command(discovery, os.environ.copy(), listing, stopped, metrics, stderr_path=diagnostics)
     row = dict(name=name, packages=[package], discovery=discovery, discovery_metrics=metrics)
     if code:
         show_failure(listing, code)
+        show_failure(diagnostics, code)
         return dict(row, returncode=code, wall_seconds=time.monotonic() - started)
     names = test_names(listing.read_text(), package)
     batches = [names[start:start + PACKAGE_BATCH_SIZE] for start in range(0, len(names), PACKAGE_BATCH_SIZE)]

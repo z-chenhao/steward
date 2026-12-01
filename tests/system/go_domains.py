@@ -131,13 +131,16 @@ def main(part, shard, workers, folder, suite='domains'):
 
         def run(name, command, cpus=None):
             path = folder / (name + '.jsonl')
+            diagnostics = folder / (name + '.stderr.log')
             metrics = {}
             worker_env = dict(env, GOMAXPROCS=str(cpus)) if cpus is not None else env
             started = time.monotonic()
-            code = run_command(command, worker_env, path, stopped, metrics)
+            code = run_command(command, worker_env, path, stopped, metrics, stderr_path=diagnostics)
             if code or not metrics.get('owned_group_drained'):
                 stopped.set()
-                print(path.read_text(errors='replace')[-8000:], flush=True)
+                for log in (path, diagnostics):
+                    if log.is_file():
+                        print(log.read_text(errors='replace')[-8000:], flush=True)
                 raise RuntimeError(f'{name} failed or did not drain its process group')
             return path, dict(name=name, command=command, gomaxprocs=worker_env.get('GOMAXPROCS'),
                               wall_seconds=time.monotonic() - started, **metrics)

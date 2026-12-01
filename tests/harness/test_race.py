@@ -29,7 +29,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         total_versions = len(list(catalog.glob('*.sql')))
         all_cases = Counter()
         for fault in (None, 'missing', 'duplicate', 'skip'):
-            def execute(command, env, output, stopped, metrics):
+            def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                 self.assertEqual(command[:5], race.RACE)
                 self.assertEqual(env['GOMAXPROCS'], '4')
                 selector = command[command.index('-run') + 1]
@@ -62,7 +62,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         for fault in (None, 'missing', 'duplicate'):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 commands = []
-                def execute(command, env, output, stopped, metrics):
+                def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                     commands.append(command)
                     metrics.update(owned_group_drained=True, cpu_seconds=.01)
                     if '-list' in command:
@@ -96,7 +96,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                   'TestUIFormViewSnapshotReceiptRecoveryRetainsOriginalGraphAndForgetFence'}
         names = [*race.SERIAL_SQLITE, 'TestUnrelated', *sorted(capabilities_only | memory_only | shared)]
 
-        def execute(command, env, output, stopped, metrics):
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
             self.assertEqual(command[:5], ['go', 'test', '-race', '-count=1', '-timeout=10m'])
             self.assertEqual(command[-1], race.SQLITE)
@@ -248,7 +248,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         active = peak = 0
         isolated_done, history_done = threading.Event(), threading.Event()
         calls = []
-        def execute(command, env, output, stopped, metrics):
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             nonlocal active, peak
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
             calls.append(command)
@@ -309,7 +309,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             names = [*race.SERIAL_SQLITE, 'TestUnrelated', *chosen]
             with self.subTest(feature=feature, inherited=inherited), tempfile.TemporaryDirectory() as directory:
                 selected = []
-                def execute(command, env, output, stopped, metrics):
+                def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                     metrics.update(owned_group_drained=True, cpu_seconds=.01)
                     if '-list' in command:
                         output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
@@ -356,7 +356,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 active = peak = 0
                 paths, selections = [], []
 
-                def execute(command, env, output, stopped, metrics):
+                def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                     nonlocal active, peak
                     metrics.update(owned_group_drained=True, cpu_seconds=.01)
                     if '-list' in command:
@@ -427,7 +427,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
 
     def test_locally_valid_partition_cannot_omit_a_global_root(self):
         names = [*race.SERIAL_SQLITE, 'TestA', 'TestB']
-        def execute(command, env, output, stopped, metrics):
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
             if '-list' in command:
                 output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
@@ -446,7 +446,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
     def test_cancellation_drains_all_four_real_owned_process_groups(self):
         with tempfile.TemporaryDirectory() as directory:
             folder, stopped = Path(directory), threading.Event()
-            def execute(command, env, output, stop, metrics):
+            def execute(command, env, output, stop, metrics, *, stderr_path=None):
                 if '-list' in command:
                     metrics.update(owned_group_drained=True, cpu_seconds=0)
                     output.write_text('TestA\nTestB\nTestC\n' + '\n'.join(race.SERIAL_SQLITE) + '\nok\t' + race.SQLITE + '\t0.01s\n')
@@ -497,7 +497,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
         for fault in (None, 'missing', 'duplicate', 'foreign', 'failed', 'not-drained'):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 commands = []
-                def execute(command, env, output, stopped, metrics):
+                def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                     commands.append(command)
                     metrics.update(owned_group_drained=True, cpu_seconds=.01)
                     if '-list' in command:
@@ -545,7 +545,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
                 combined = []
                 for idx in range(1, total + 1):
                     with tempfile.TemporaryDirectory() as directory:
-                        def execute(command, env, output, stopped, metrics):
+                        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
                             metrics.update(owned_group_drained=True, cpu_seconds=.01)
                             if '-list' in command:
                                 output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
@@ -578,7 +578,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
         costs.update({n: 2.0 for n in light})
         batches = []
 
-        def execute(command, env, output, stopped, metrics):
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
             metrics.update(owned_group_drained=True, cpu_seconds=.01)
             if '-list' in command:
                 output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
