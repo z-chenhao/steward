@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
@@ -29,8 +30,23 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
+var extractModules = struct {
+	sync.Mutex
+	byVersion map[string][]byte
+}{byVersion: make(map[string][]byte)}
+
 func extractModule(t *testing.T, version string) []byte {
 	t.Helper()
+	switch version {
+	case "1.1.0", "1.4.0":
+	default:
+		version = "1.0.0"
+	}
+	extractModules.Lock()
+	defer extractModules.Unlock()
+	if module := extractModules.byVersion[version]; module != nil {
+		return bytes.Clone(module)
+	}
 	source, err := os.ReadFile("../../plugin/webextract/extract.mjs")
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +67,8 @@ func extractModule(t *testing.T, version string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return source
+	extractModules.byVersion[version] = source
+	return bytes.Clone(source)
 }
 func extractPackage(t *testing.T, version string, module []byte) string {
 	t.Helper()
@@ -169,12 +186,14 @@ func selectExtractSource(t *testing.T, h rsi.Host, cfg webaccess.Config, runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := extractModule(t, version)
+	var module []byte
 	if version == "1.6.0" {
 		module, err = os.ReadFile(cfg.ExtractScript)
 		if err != nil {
 			t.Fatal(err)
 		}
+	} else {
+		module = extractModule(t, version)
 	}
 	pkg, err := h.Install(ctx, extractPackage(t, version, module))
 	if err != nil {
