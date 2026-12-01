@@ -207,10 +207,10 @@ GitHub controls when each job starts.
   prompt test roots, and `make test-prompts` runs them locally as a focused check.
   The ordinary Go lanes use the `make test-go-core` and `make test-go-domains`
   selectors and audit the discovered roots against the recorded outcomes.
-  The core checks give SQLite an independent lane. The other core packages
-  run up to four at a time after the Bridge and recorder deadline checks.
-  The domain checks give App and SQLite their own lanes. The App lane uses
-  observed Linux durations to balance its four workers.
+  The core checks give SQLite an independent lane. The domain checks give App
+  and SQLite their own lanes. The remaining core and domain packages run up to
+  four at a time after the Bridge and recorder deadline checks. The App lane
+  uses observed Linux durations to balance its four workers.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
   Connected Apps uses one account race job and four App race shards. The
   App domain job delegates the overlapping roots to those required race shards.

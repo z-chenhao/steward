@@ -27,7 +27,7 @@ SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
     'go-domains-app': ('python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races\n'
                        f'exec python3 tests/system/race.py --part memory --shard 1/{MEMORY_RACE_SHARDS}'),
-    'go-domains': ('python3 tests/system/go_domains.py --package other --exclude-required-races\n'
+    'go-domains': ('python3 tests/system/go_domains.py --package other --exclude-required-races --workers 4\n'
                    'python3 tests/system/go_domains.py --package web'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3 --exclude-required-races',
     'go': 'python3 tests/system/go_domains.py --suite core --package other --exclude-required-races --workers 4',
