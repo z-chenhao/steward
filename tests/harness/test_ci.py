@@ -198,7 +198,7 @@ class CIChecksTests(unittest.TestCase):
     def test_connected_apps_and_browser_regressions_are_required_software_lanes(self):
         root = Path(__file__).resolve().parents[2]
         lanes = {row['lane']: row for row in ci.plan('software')['include']}
-        self.assertEqual(ci.command('connected-apps'), 'make test-connected-apps-core')
+        self.assertEqual(ci.command('connected-apps'), "make test-connected-apps-core APPS_SQLITE_RACE_ARGS='--exclude-part memory'")
         self.assertIn('connected-apps', lanes)
         app_lanes = sorted(lane for lane in lanes if lane.startswith('connected-apps-app-'))
         self.assertEqual([ci.command(lane) for lane in app_lanes],
@@ -257,7 +257,7 @@ class CIChecksTests(unittest.TestCase):
         from runner import REGISTRY
         self.assertIn('github-plugins', {r['lane'] for r in ci.plan('system')['include']})
         command = ci.command('github-plugins')
-        self.assertIn('make test-github-plugins', command)
+        self.assertIn("make test-github-plugins GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'", command)
         self.assertEqual(command.count('--gate github-plugins'), 1)
         self.assertEqual(REGISTRY['github-plugins'], 'verify_github_plugins.py')
         recipe = subprocess.check_output(['make', '-n', 'test-github-plugins'],
@@ -285,7 +285,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('artifact-plugins', lanes)
         shards = sorted(lane for lane in lanes if lane.startswith('artifact-race-'))
         self.assertEqual([ci.command(lane).splitlines()[0] for lane in shards],
-                         [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3'
+                         [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3 --exclude-part memory'
                           for index in range(1, 4)])
         command = ci.command('artifact-plugins')
         self.assertEqual(command.splitlines()[0], 'make test-artifact-plugins-core')
@@ -770,7 +770,7 @@ class CIChecksTests(unittest.TestCase):
                      'TestArtifactQueryRecoveryUnsafeReceiptStaysUnknown'):
             self.assertIsNone(re.search(sqlite_pattern, name))
             self.assertIsNotNone(re.search(race.SQLITE_PATTERNS['artifact-sqlite'], name))
-        self.assertEqual(batches, 'python3 tests/system/race.py --part mcp-sqlite')
+        self.assertEqual(batches, 'python3 tests/system/race.py --part mcp-sqlite --exclude-part memory')
         self.assertEqual(build, 'make build')
         args = shlex.split(system)
         self.assertCountEqual((args[i + 1] for i, arg in enumerate(args) if arg == '--gate'),

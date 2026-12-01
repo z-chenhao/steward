@@ -382,7 +382,8 @@ def run_batched_package(package, folder, stopped, pattern='.', shard=None):
 
 
 def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
-    excluded_by_part = {'capabilities-sqlite': 'memory', 'sqlite': 'sqlite-history', 'other-packages': 'rsi'}
+    excluded_by_part = {**dict.fromkeys(SQLITE_PATTERNS, 'memory'),
+                        'sqlite': 'sqlite-history', 'other-packages': 'rsi'}
     if include_rsi and part != 'sqlite-history':
         raise ValueError('--include-rsi requires a historical SQLite shard')
     if exclude_part is not None and excluded_by_part.get(part) != exclude_part:

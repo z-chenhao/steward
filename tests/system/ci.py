@@ -25,7 +25,7 @@ SOFTWARE = {
        for index in range(1, APPS_RACE_SHARDS + 1)},
     'browser-apps': 'make -j2 test-browser-apps',
     'tool-discovery': 'make test-tool-discovery',
-    'connected-apps': 'make test-connected-apps-core',
+    'connected-apps': "make test-connected-apps-core APPS_SQLITE_RACE_ARGS='--exclude-part memory'",
     'browser-infra': 'make test-browser-web test-infra',
     'provider': 'npm test --prefix provider-bridge',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
@@ -135,7 +135,7 @@ def command(lane):
                 'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
-                'python3 tests/system/race.py --part mcp-sqlite')
+                'python3 tests/system/race.py --part mcp-sqlite --exclude-part memory')
     if lane in PLUGIN_LIFECYCLE_LANES:
         index = PLUGIN_LIFECYCLE_LANES[lane]
         return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
@@ -143,12 +143,13 @@ def command(lane):
                 'exec python3 tests/system/entrypoint.py tests/system/verify_intelligent_ui.py '
                 f'--managed-shard {index} --binary bin/steward --evidence evidence/{lane}/intelligent-ui/report.json')
     if lane == 'github-plugins':
-        return 'make test-github-plugins\npython3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins'
+        return ("make test-github-plugins GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
+                'python3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins')
     if lane == 'artifact-plugins':
         return 'make test-artifact-plugins-core\npython3 tests/system/runner.py --gate artifact-plugins --binary bin/steward --evidence evidence/e2e-artifact-plugins'
     if lane in ARTIFACT_RACE_LANES:
         shard = ARTIFACT_RACE_LANES[lane]
-        return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard}\n'
+        return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory\n'
                 f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {shard} --exclude-part memory')
     if lane == 'coding-development':
         return ('make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment\n'

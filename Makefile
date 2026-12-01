@@ -97,7 +97,7 @@ test-connected-apps: test-connected-apps-core test-connected-apps-app
 
 test-connected-apps-core:
 	go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/... ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
-	python3 tests/system/race.py --part apps-sqlite
+	python3 tests/system/race.py --part apps-sqlite $(APPS_SQLITE_RACE_ARGS)
 
 test-connected-apps-app:
 	python3 tests/system/race.py --part apps
@@ -106,7 +106,7 @@ test-connected-apps-app:
 # Plugin/source oracles, SQL migration/recovery and CLI remain in the same race gate.
 test-github-plugins: build
 	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -count=1
-	python3 tests/system/race.py --part github-sqlite
+	python3 tests/system/race.py --part github-sqlite $(GITHUB_SQLITE_RACE_ARGS)
 
 # Keep owner, Run, historical reference and pure-method regressions in CI.
 .PHONY: test-artifact-plugins-core
