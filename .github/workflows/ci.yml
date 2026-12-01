@@ -104,6 +104,7 @@ jobs:
           go: ${{ (startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins') && 'false' || matrix.go }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
           sandbox: ${{ matrix.sandbox }}
+          ocr: ${{ startsWith(matrix.lane, 'artifact-race-') && 'false' || 'true' }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
       - name: Run existing deterministic system checks

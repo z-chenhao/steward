@@ -163,6 +163,7 @@ jobs:
       - uses: ./.github/actions/ci-inputs
         with:
           sqlite-race-cache: 'true'
+          ocr: ${{ matrix.part == 'sqlite-history' && 'true' || 'false' }}
       - name: Race detector sqlite shard
         env:
           RACE_PART: ${{ matrix.part }}

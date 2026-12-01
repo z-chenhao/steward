@@ -8,7 +8,10 @@ inputs:
     description: Use the Go cache populated by SQLite race jobs
     default: 'false'
   sandbox:
-    description: Install Linux bubblewrap/util-linux/OCR sandbox dependencies
+    description: Install Linux bubblewrap and util-linux sandbox dependencies
+    default: 'true'
+  ocr:
+    description: Include Tesseract and language data in the Linux sandbox setup
     default: 'true'
   frontend:
     description: Install frontend build and TypeScript dependencies
@@ -64,11 +67,17 @@ runs:
     - name: Prepare local execution and OCR dependencies
       if: inputs.sandbox == 'true'
       shell: bash
+      env:
+        CI_INSTALL_OCR: ${{ inputs.ocr }}
       run: |
         if [ '${{ inputs.browser }}' != true ]; then
           sudo timeout --kill-after=10s 150s apt-get update
         fi
-        sudo timeout --kill-after=10s 180s apt-get install -y bubblewrap util-linux tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+        packages=(bubblewrap util-linux)
+        if [ "$CI_INSTALL_OCR" = true ]; then
+          packages+=(tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim)
+        fi
+        sudo timeout --kill-after=10s 180s apt-get install -y "${packages[@]}"
         mkdir -p evidence
         prlimit --version > evidence/plugin-limit-launcher-version.txt
         sha256sum /usr/bin/prlimit > evidence/plugin-limit-launcher-sha256.txt
