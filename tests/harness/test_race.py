@@ -569,7 +569,8 @@ class AppsRaceInventoryTests(unittest.TestCase):
         self.assertEqual(race.parse_shard('2/2'), (2, 2))
         with self.assertRaises(ValueError):
             race.main('packages', '1/2')
-        names = [*race.SERIAL_SQLITE, *[f'TestMemoryItem{i:02}' for i in range(17)]]
+        names = [*race.SERIAL_SQLITE, race.SQLITE_MIGRATION_HISTORY,
+                 *[f'TestMemoryItem{i:02}' for i in range(17)]]
         costs = {name: float(i + 1) for i, name in enumerate(names)}
         for total in (2, 3):
             with self.subTest(total=total):
@@ -587,17 +588,20 @@ class AppsRaceInventoryTests(unittest.TestCase):
                         with patch.object(race, 'run_command', side_effect=execute), \
                              patch.object(race, 'cpu_budget', return_value=4), \
                              patch.object(race, 'timing_hints', return_value=costs):
-                            res = race.run_remainder([race.SQLITE], Path(directory), threading.Event(), shard=(idx, total))
+                            res = race.run_remainder([race.SQLITE], Path(directory), threading.Event(),
+                                                     shard=(idx, total), exclude_part='sqlite-history')
                         self.assertEqual(res['returncode'], 0)
                         self.assertTrue(res['selection_complete'])
                         self.assertEqual(res['shard'], f'{idx}/{total}')
+                        self.assertEqual(res['sqlite_workers'], 4)
+                        self.assertEqual(res['excluded_tests'], [race.SQLITE_MIGRATION_HISTORY])
                         isolated = set(res['expected_tests']).intersection(race.SERIAL_SQLITE)
                         self.assertCountEqual(res['isolated_tests'], isolated)
                         if isolated:
                             self.assertCountEqual(res['workers'][0]['expected_tests'], isolated)
                             self.assertEqual(res['workers'][0]['gomaxprocs'], 4)
                         combined.extend(res['expected_tests'])
-                self.assertEqual(Counter(combined), Counter(names))
+                self.assertEqual(Counter(combined), Counter(n for n in names if n != race.SQLITE_MIGRATION_HISTORY))
 
     def test_bounded_batches_spread_heavy_tests_across_processes(self):
         heavy = [f'TestMemoryHeavy{i:02}' for i in range(8)]

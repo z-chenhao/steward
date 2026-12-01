@@ -301,6 +301,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     # CPU budget while giving each sequential batch its own package alarm.
     native_parallelism = serial_batches or pattern == WEB_EXTRACT_SQLITE_PATTERN
     sqlite_workers = 1 if native_parallelism else max(1, min(3, budget - 1))
+    if selected == [SQLITE] and not memory and pattern is None and exclude_part == 'sqlite-history':
+        sqlite_workers = budget
     worker_cpus = None if native_parallelism else 1
     history = [SQLITE_MIGRATION_HISTORY] if SQLITE_MIGRATION_HISTORY in names else []
     remaining = [n for n in names if n not in serial and n not in history]
