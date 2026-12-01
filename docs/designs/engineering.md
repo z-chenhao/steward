@@ -363,6 +363,8 @@ Other Ubuntu jobs cover the full Go race inventory across six App shards
 (`race.py --part app --shard K/6`), the other packages (`race.py --part other-packages`),
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`),
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
+The ordinary SQLite shards use median test durations from recent complete
+GitHub runs to distribute the discovered tests across shards and batches.
 App and RSI balance batches across up to two workers using hosted race timings. The
 driver discovers every test from Go and retains the 15-minute deadline for each
 batch. The short Bridge and recorder checks retain isolated execution in the
