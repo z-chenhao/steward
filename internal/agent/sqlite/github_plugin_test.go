@@ -1025,6 +1025,20 @@ func TestGitHubPluginActualWholeScanMatchesOriginal27Oracles(t *testing.T) {
 	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 27 {
 		t.Fatal("original source oracles incomplete", err)
 	}
+	// Each oracle starts with an independent store and the same accepted package.
+	seed := t.TempDir()
+	launcher := func() string {
+		s, err := Open(ctx, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		return installRuntimePackage(t, s, s.Runs(nil, nil), "github-pr-followup", githubOwnerPolicy("1.0.1"), pkg).Catalog.Launcher
+	}()
 	for _, test := range cases {
 		// v1.0.0 stopped at the full twentieth page. The current method
 		// requires one additional source response to prove overflow.
@@ -1034,13 +1048,18 @@ func TestGitHubPluginActualWholeScanMatchesOriginal27Oracles(t *testing.T) {
 			test.HTTP = append(test.HTTP, probe)
 		}
 		t.Run(test.Name, func(t *testing.T) {
-			s, err := Open(ctx, t.TempDir())
+			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS(seed)); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(ctx, root)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer s.Close()
-			r := s.Runs(nil, nil)
-			installRuntimePackage(t, s, r, "github-pr-followup", githubOwnerPolicy("1.0.1"), pkg)
+			catalog := rsi.NewCatalog(root)
+			catalog.Launcher = launcher
+			s.Runs(nil, nil).ConfigurePlugins(catalog)
 			cursor := 0
 			service := githubServicePeer(t, s, githubConfig(), func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer synthetic-test-token" || r.Header.Get("X-GitHub-Api-Version") != "2026-03-10" {
