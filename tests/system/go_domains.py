@@ -167,7 +167,12 @@ def main(part, shard, workers, folder, suite='domains'):
             budget = cpu_budget()
             workers = min(workers, budget)
             isolated = [*SERIAL_SQLITE, SQLITE_MIGRATION_HISTORY] if part == 'sqlite' else ()
-            serial, groups = root_groups(names, shard, workers, isolated, timing_hints())
+            if part == 'app':
+                weights = Path(__file__).with_name('go-app-timings.json')
+                costs = json.loads(weights.read_text())['seconds']
+            else:
+                costs = timing_hints()
+            serial, groups = root_groups(names, shard, workers, isolated, costs)
 
             def drive(name, selected, cpus):
                 return audit(name, [*flags, '-run', '^(' + '|'.join(selected) + ')$', package], {package: selected}, cpus)

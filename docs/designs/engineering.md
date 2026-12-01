@@ -208,7 +208,8 @@ GitHub controls when each job starts.
   The ordinary Go lanes use the `make test-go-core` and `make test-go-domains`
   selectors and audit the discovered roots against the recorded outcomes.
   The core checks give SQLite an independent lane. The domain checks give
-  App and SQLite their own lanes.
+  App and SQLite their own lanes. The App lane uses observed Linux durations
+  to balance its four workers.
   The lanes also cover `make test-tool-discovery` and `make test-connected-apps` (split across
   `connected-apps` and `connected-apps-app`), plus `browser-infra` and
   `browser-apps` partitioning `make test-browser`. The lint lane also runs

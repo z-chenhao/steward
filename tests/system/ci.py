@@ -14,7 +14,7 @@ from verify_intelligent_ui import MANAGED_SHARDS
 # checkout and runner. GitHub controls when each partition starts.
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3',
-    'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 3',
+    'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4',
     'go-domains': ('python3 tests/system/go_domains.py --package other\n'
                    'python3 tests/system/go_domains.py --package web'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3',
