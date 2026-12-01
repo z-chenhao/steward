@@ -339,20 +339,6 @@ class CIChecksTests(unittest.TestCase):
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
         self.assertEqual({name for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_LANES))
 
-    def test_tool_and_provider_groups_reuse_one_build_and_run_every_gate(self):
-        root = Path(__file__).resolve().parents[2]
-        build, run = ci.command('tools-provider').splitlines()
-        self.assertEqual(build, 'make build')
-        tokens = shlex.split(run)
-        groups = [tokens[i + 1] for i, token in enumerate(tokens) if token == '--parallel-group']
-        self.assertEqual(groups, [
-            '2:local-provider,model-menu-plugins',
-            '1:feishu-plugins,account',
-            '1:tools,artifacts,code-recovery',
-        ])
-        listed = json.loads(subprocess.check_output([*tokens[1:], '--list'], cwd=root))
-        self.assertCountEqual([gate['name'] for gate in listed], ci.SYSTEM['tools-provider'])
-
     def extended_product_lanes(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/regression.yml').read_text()
         full_job, _, remainder = workflow.partition('  product-shards:\n')
@@ -719,7 +705,7 @@ class CIChecksTests(unittest.TestCase):
 
     def test_artifact_round_trips_run_in_required_tools_lane(self):
         self.assertIn('artifacts', CORE)
-        self.assertEqual(ci.SYSTEM['tools-provider'].count('artifacts'), 1)
+        self.assertEqual(ci.command('tools-provider').count('--gate artifacts'), 1)
 
     def test_default_web_business_gate_is_a_required_system_lane(self):
         lanes = {lane['lane']: lane for lane in ci.plan('system')['include']}

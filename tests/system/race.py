@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from runner import cpu_budget, parse_shard, run_command, source_state
+from runner import parse_shard, run_command, source_state
 
 BRIDGE = 'github.com/z-chenhao/assistant/internal/llm/bridge'
 RECORDER = 'github.com/z-chenhao/assistant/internal/observability/sqlite'
@@ -89,6 +89,17 @@ def groups(packages, part=None):
     if part is not None:
         raise ValueError('unknown race part')
     return isolated + [('remainder', [p for p in packages if p not in (BRIDGE, RECORDER, APP, RSI)])]
+
+
+def cpu_budget(*, ceiling=4):
+    limits = [ceiling, os.cpu_count() or 1]
+    if hasattr(os, 'sched_getaffinity'):
+        limits.append(len(os.sched_getaffinity(0)))
+    if os.environ.get('GOMAXPROCS'):
+        limits.append(int(os.environ['GOMAXPROCS']))
+    if min(limits) < 1:
+        raise ValueError('invalid race CPU budget')
+    return min(limits)
 
 
 def test_names(text, package=SQLITE):

@@ -28,14 +28,9 @@ SOFTWARE = {
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
              'npm test --prefix runtime/javascript'),
 }
-TOOL_PROVIDER_GROUPS = (
-    (2, ('local-provider', 'model-menu-plugins')),
-    (1, ('feishu-plugins', 'account')),
-    (1, ('tools', 'artifacts', 'code-recovery')),
-)
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),
-    'tools-provider': tuple(gate for _, group in TOOL_PROVIDER_GROUPS for gate in group),
+    'tools-provider': ('tools', 'artifacts', 'code-recovery', 'local-provider', 'account', 'model-menu-plugins', 'feishu-plugins'),
     'main-tasks': ('main', 'tasks', 'children'),
 }
 PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
@@ -89,9 +84,6 @@ def plan(kind):
 def command(lane):
     if lane in SOFTWARE:
         return SOFTWARE[lane]
-    if lane == 'tools-provider':
-        groups = ' '.join(f'--parallel-group {cpus}:{",".join(gates)}' for cpus, gates in TOOL_PROVIDER_GROUPS)
-        return f'make build\nexec python3 tests/system/runner.py {groups} --binary bin/steward --evidence evidence/e2e-tools-provider'
     if lane in SYSTEM or lane == 'plugin-contracts':
         gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
         if lane == 'startup-ui':

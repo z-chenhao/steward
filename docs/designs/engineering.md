@@ -232,8 +232,6 @@ GitHub controls when each job starts.
   race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
-  The tools and provider job uses one build and three independent fixture
-  groups. The browser group gets two CPU slots, and each other group gets one.
   Channels partitions its Web and transport scenarios across two runners.
   The Web group runs up to four independent scenarios at a time when at least
   16 logical CPUs are available. Smaller runners execute the scenarios serially.
@@ -294,9 +292,9 @@ The process owner forwards cancellation, allows fixture cleanup and kills
 remaining owned groups. Logs and results include checked commit, lane and run
 attempt. Tests never need an online model account.
 
-The partition selects complete test roots and builds executables on each runner.
-Repeated runner setup is the tradeoff for isolation and bounded critical paths.
-Changes to the partition must
+The partition deliberately avoids per-file test selection, shared executable
+artifacts and a custom parallel process scheduler. Repeated runner setup is the
+tradeoff for isolation and bounded critical paths. Changes to the partition must
 preserve core coverage and fail-closed aggregation; the infrastructure tests
 exercise both. Queue time and complete remote wall time are reported with PR
 validation rather than treated as guaranteed by job timeouts.
