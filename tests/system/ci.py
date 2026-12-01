@@ -24,7 +24,7 @@ WEB_BOOTSTRAP_RACE_SKIP = (
     'ShippedPluginDistributionRejectsPartialNativeFallback)$'
 )
 SOFTWARE = {
-    'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
+    'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 4 --exclude-required-races',
     'go-domains-app': ('python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races\n'
                        f'exec python3 tests/system/race.py --part memory --shard 1/{MEMORY_RACE_SHARDS}'),
     'go-domains': ('python3 tests/system/go_domains.py --package other --exclude-required-races --workers 4\n'
@@ -122,9 +122,10 @@ def product_checks(lane, gates):
     selection = ' '.join('--gate ' + gate for gate in gates)
     if lane in ('startup-ui', 'tools-provider'):
         selection += ' --split-product-gates'
-    if lane == 'main-tasks':
+    if lane in ('main-tasks', 'tools-provider'):
         selection += ' --gate-jobs 2'
-    return f'python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
+    cpu_limit = 'GOMAXPROCS=2 ' if lane == 'tools-provider' else ''
+    return f'{cpu_limit}python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
 
 
 def channel_checks(lane, *, transport=False):

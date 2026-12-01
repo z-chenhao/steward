@@ -212,6 +212,8 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
             packages = [PACKAGES[part]]
         if not packages or len(set(packages)) != len(packages):
             raise ValueError('empty or duplicate Go domain package inventory')
+        budget = cpu_budget()
+        workers = min(workers, budget)
         reporting = ['-count=1', '-json']
         flags = [*go_test(), *reporting]
 
@@ -231,7 +233,8 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
             return path, dict(name=name, command=command, gomaxprocs=worker_env.get('GOMAXPROCS'),
                               wall_seconds=time.monotonic() - started, **metrics)
 
-        listing, discovery = run('discovery', [*flags, '-list', '.', *packages])
+        discovery_flags = [*go_test(workers), *reporting] if part == 'sqlite' else flags
+        listing, discovery = run('discovery', [*discovery_flags, '-list', '.', *packages])
         inventory = discover(listing, packages)
         selections = [{package: [name for name in names if matches(name, selector)]
                        for package, names in inventory.items()} for selector in commands]
@@ -246,8 +249,6 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
 
         if part == 'other':
             races = web_bootstrap_race() if exclude_required_races else {}
-            budget = cpu_budget()
-            workers = min(workers, budget)
             package_flags = [*go_test(workers), *reporting]
             worker_cpus = 1 if workers > 1 else None
             rows = []
@@ -272,8 +273,6 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
                 delegated = delegated_roots(part, names)
                 required_race_roots = sorted(delegated)
                 names = [name for name in names if name not in delegated]
-            budget = cpu_budget()
-            workers = min(workers, budget)
             isolated = [*SERIAL_SQLITE, SQLITE_MIGRATION_HISTORY] if part == 'sqlite' else ()
             if part == 'app':
                 weights = Path(__file__).with_name('go-app-timings.json')
