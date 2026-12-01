@@ -1087,7 +1087,7 @@ func TestReporterBoundsBacklogAndAcceptsIngressBetweenCommits(t *testing.T) {
 	ctx := context.Background()
 	s, r, a := controlFixture(t, nil)
 	controlMain(t, r, a, "create", "create")
-	const backlog = 10000
+	const backlog = 4 * reportBatchSize
 	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
         INSERT INTO task(task_id,task_ref,agent_id,conversation_id,title,anchor_task,anchor_artifact_refs,status,task_epoch,created_at,updated_at,version)
         SELECT 'batch-task-'||i,'task:batch-'||i,agent_id,conversation_id,title,anchor_task,'[]','active',1,created_at,updated_at,1 FROM n CROSS JOIN (SELECT * FROM task LIMIT 1)`, backlog); err != nil {

@@ -78,7 +78,7 @@ F-004/F-042 的精确 PR 关联接续使用 [github_followup_test.go](../../inte
 
 ### Counterexample and implementation evidence
 
-[积压回归](../../internal/agent/sqlite/tasks_test.go)以一万条更新验证首批提交后接纳新输入、取消与重试，并检查全量收件和消费各恰好一次。
+[积压回归](../../internal/agent/sqlite/tasks_test.go)构造四个满批次，验证首批提交后能接纳新输入。取消后恢复处理剩余三个批次，再执行一次仍只有原来的收件和消费记录。
 
 `test_one_shot_completion_uses_root_outcome_after_child_drains` and
 `TestTaskControlModelCompletionUsesRootOutcome` pair eight traces: both Root
