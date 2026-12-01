@@ -17,6 +17,11 @@ APPS_RACE_SHARDS = 4
 MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
+WEB_BOOTSTRAP_RACE_SKIP = (
+    '^Test(ConnectedAppsBootstrapVerifiesOfflineAndPreservesOwnerSelection|'
+    'AppsBootstrapIndependentOwnerResourcesAndColdSelection|'
+    'ShippedPluginDistributionRejectsPartialNativeFallback)$'
+)
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
     'go-domains-app': ('python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races\n'
@@ -144,7 +149,8 @@ def command(lane):
                 'GOMAXPROCS=2 make -j2 test-web-core-contracts test-web-core-fetch '
                 f'test-web-core-research test-web-core-html {WEB_MEMORY_RACE_FLAG}')
     if lane == 'web-plugins':
-        return (f'make build\nmake -j2 test-web-access-extract {WEB_MEMORY_RACE_FLAG}\n'
+        return (f'make build\nmake -j2 test-web-access-extract {WEB_MEMORY_RACE_FLAG} '
+                f'WEB_BOOTSTRAP_RACE_SKIP={shlex.quote(WEB_BOOTSTRAP_RACE_SKIP)}\n'
                 'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"

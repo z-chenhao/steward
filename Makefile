@@ -97,7 +97,7 @@ test-web-extract-methods:
 	go test -race ./internal/plugin/webextract/... ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 test-web-extract-bootstrap:
-	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' -count=1
+	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' $(if $(WEB_BOOTSTRAP_RACE_SKIP),-skip '$(WEB_BOOTSTRAP_RACE_SKIP)') -count=1
 
 test-web-extract-image:
 	go test -race $(WEB_CORE_PACKAGES) -run 'WebPluginImage' $(WEB_MEMORY_RACE_FILTER) -count=1

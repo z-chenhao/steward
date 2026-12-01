@@ -728,6 +728,25 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('./internal/webcontent/...', tokens)
         self.assertIn('./internal/rsi', tokens)
         self.assertIn('./internal/app', tokens)
+        bootstrap_owners = (
+            ('./internal/rsi', 'connected-apps', (
+                'TestConnectedAppsBootstrapVerifiesOfflineAndPreservesOwnerSelection',
+                'TestAppsBootstrapIndependentOwnerResourcesAndColdSelection',
+            )),
+            ('./internal/app', 'artifact-plugins', ('TestShippedPluginDistributionRejectsPartialNativeFallback',)),
+        )
+        required_lanes = lanes | {row['lane'] for row in ci.plan('software')['include']}
+        for package, lane, roots in bootstrap_owners:
+            self.assertIn(lane, required_lanes)
+            target = shlex.split(ci.command(lane).splitlines()[0])
+            owner_commands = subprocess.check_output(['make', '--no-print-directory', '-n', *target[1:]],
+                                                     cwd=root, text=True).splitlines()
+            owner_recipes = [shlex.split(line) for line in owner_commands]
+            owner_races = [row for row in owner_recipes if package in row and '-race' in row and '-count=1' in row]
+            for name in roots:
+                self.assertEqual(selected(name, [row for row in commands if package in row]), 1, name)
+                self.assertEqual(selected(name, [row for row in ci_commands if package in row]), 0, name)
+                self.assertEqual(selected(name, owner_races), 1, name)
         for root in ('TestWebBootstrapActualMethodsUnavailableResourceAndOwnerSelection',
                      'TestWebDefaultCustomSourceColdReopenRetainsOriginalModuleAndInterpreter',
                      'TestWebDefaultInvalidOptionalSourceKeepsOtherManagedMethodsAvailable',
@@ -735,7 +754,7 @@ class CIChecksTests(unittest.TestCase):
                      'TestVerificationBoundedFreshProcessesAndLateFailure',
                      'TestVerificationBeyondFormerCaseLimitIncludesLateFailure',
                      'TestVerificationPolicyCaseBound'):
-            self.assertEqual(selected(root), 1,
+            self.assertEqual(selected(root, ci_commands), 1,
                             f'{root} is missing from required Web race')
         for root in ('TestWebPluginSearchActualTaskUpgradeRetainedRollbackAndDisable',
                      'TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable',
