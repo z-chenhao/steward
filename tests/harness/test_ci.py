@@ -14,7 +14,7 @@ import verify_channels
 import verify_connected_apps_plugins
 import verify_intelligent_ui
 from runner import CORE, EXTENDED_GATE_ARGS, parse_shard
-from go_domains import matches as go_recipe_matches, recipes as go_recipes
+from go_domains import REQUIRED_RACE_PATTERNS, delegated_roots, matches as go_recipe_matches, recipes as go_recipes
 
 
 class CIChecksTests(unittest.TestCase):
@@ -677,6 +677,16 @@ class CIChecksTests(unittest.TestCase):
                        for row in recipes if '-run' in row)
 
         sqlite = root / 'internal/agent/sqlite'
+        sqlite_roots = {name for source in sqlite.glob('*_test.go')
+                        for name in re.findall(r'^func (Test\w+)\(', source.read_text(), re.MULTILINE)}
+        web_races = [command for command in ci_commands if './internal/agent/sqlite' in command]
+        self.assertTrue(all('-race' in command for command in web_races))
+        other_races = {name for name in sqlite_roots
+                       if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS['sqlite'])}
+        web_coverage = {name for name in sqlite_roots if selected(name, web_races)}
+        self.assertIn('TestWebPluginExtractActualHTMLPDFUpgradeRetainedResourcesRollbackAndDisable',
+                      web_coverage - other_races)
+        self.assertEqual(delegated_roots('sqlite', sqlite_roots), other_races | web_coverage)
         for folder in ('cmd', 'internal', 'pkg'):
             for source in (root / folder).rglob('*_test.go'):
                 for name in re.findall(r'^func (TestWebPlugin\w+)\(', source.read_text(), re.MULTILINE):

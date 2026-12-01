@@ -214,9 +214,10 @@ GitHub controls when each job starts.
   Connected Apps uses one account race job and four App race shards. The
   App domain job delegates the overlapping roots to those required race shards.
   The SQLite jobs delegate overlapping roots to the required Connected Apps,
-  Memory, Artifact, Capabilities, GitHub, and MCP race checks. The ordinary lanes record
-  delegated roots alongside their results. Local `make test-go` still runs
-  the full ordinary Go inventory.
+  Memory, Artifact, Capabilities, GitHub, MCP, and Web race checks. The Web
+  overlap follows the SQLite selectors in `make test-web-access`. The ordinary
+  lanes record delegated roots alongside their results. Local `make test-go`
+  still runs the full ordinary Go inventory.
   The `browser-infra`, `browser-apps`, and `lint` jobs partition `make test-browser`.
   App browser recipes run two at a time in each job with their original Go
   test deadlines. The managed Interface browser lifecycle has a separate

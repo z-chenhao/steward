@@ -54,6 +54,34 @@ def matches(name, selector):
     return re.search(selector[1], name) and (len(selector) == 2 or not re.search(selector[3], name))
 
 
+def web_sqlite_race_recipes():
+    # The required Web jobs split this Make target. Its Memory exclusions
+    # already have an owner in REQUIRED_RACE_PATTERNS.
+    output = subprocess.check_output(['make', '--no-print-directory', '-n',
+                                      'test-web-access', 'WEB_MEMORY_RACE_SKIP='], cwd=ROOT, text=True)
+    selectors = []
+    for line in output.splitlines():
+        if not line.startswith('go test '):
+            continue
+        command = shlex.split(line)
+        if './internal/agent/sqlite' not in command:
+            continue
+        if command[:3] != ['go', 'test', '-race'] or '-run' not in command or command[-1] != '-count=1':
+            raise ValueError('unsupported Web SQLite race recipe: ' + line)
+        selector = command[command.index('-run'):-1]
+        if len(selector) % 2 or selector[::2] not in (['-run'], ['-run', '-skip']):
+            raise ValueError('unsupported Web SQLite race selector: ' + line)
+        selectors.append(selector)
+    return selectors
+
+
+def delegated_roots(part, names):
+    patterns = REQUIRED_RACE_PATTERNS[part]
+    web = web_sqlite_race_recipes() if part == 'sqlite' else ()
+    return {name for name in names if any(re.search(pattern, name) for pattern in patterns)
+            or any(matches(name, selector) for selector in web)}
+
+
 def json_events(log):
     return (json.loads(row) for row in log.read_text().splitlines())
 
@@ -180,8 +208,7 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
             package, = packages
             names = [name for selected in selections for name in selected[package]]
             if exclude_required_races:
-                delegated = {name for name in names
-                             if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS[part])}
+                delegated = delegated_roots(part, names)
                 required_race_roots = sorted(delegated)
                 names = [name for name in names if name not in delegated]
             budget = cpu_budget()
