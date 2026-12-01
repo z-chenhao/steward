@@ -80,7 +80,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(dry_run('test-go-core', 'test-go-domains'), partitions)
         self.assertEqual(go_recipes('core') + go_recipes('domains'), [recipe[6:-1] for recipe in partitions])
         domain_lanes = [lane for lane in lanes if lane.startswith('go-domains')]
-        domain_commands = [shlex.split(line) for lane in domain_lanes for line in ci.command(lane).splitlines()]
+        domain_commands = [shlex.split(line) for lane in domain_lanes for line in ci.command(lane).splitlines()
+                           if not line.startswith('exec python3 tests/system/race.py ')]
         self.assertCountEqual([args[args.index('--package') + 1] for args in domain_commands],
                               ('app', 'sqlite', 'web', 'other'))
         self.assertTrue(all(args[:2] == ['python3', 'tests/system/go_domains.py'] for args in domain_commands))
@@ -549,8 +550,12 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(lanes['memory-context']['browser'], 'false')
         self.assertEqual(lanes['memory-race']['browser'], 'false')
         command = ci.command('memory-context')
-        self.assertIn("make test-memory MEMORY_RACE_ARGS='--shard 1/2' build", command)
-        self.assertEqual(ci.command('memory-race'), 'python3 tests/system/race.py --part memory --shard 2/2')
+        self.assertIn("make test-memory MEMORY_RACE_ARGS='--shard 3/3' build", command)
+        self.assertEqual(ci.command('memory-race'), 'python3 tests/system/race.py --part memory --shard 2/3')
+        self.assertTrue(any(lane['lane'] == 'go-domains-app' and lane['sqlite_race_cache'] == 'true'
+                            for lane in ci.plan('software')['include']))
+        self.assertEqual(ci.command('go-domains-app').splitlines()[1:],
+                         ['exec python3 tests/system/race.py --part memory --shard 1/3'])
         self.assertEqual(ci.MEMORY_GATES, ('memory-maintenance', 'recall'))
         for gate in ci.MEMORY_GATES:
             self.assertEqual(command.count('--gate ' + gate), 1)

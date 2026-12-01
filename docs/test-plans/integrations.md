@@ -324,7 +324,7 @@ Apps 图标与目录：`TestAppLogosBundledForEverySuggestedApp` 检查每个推
 
 `TestWebPluginResearchLateForgetAndGuardianAtPublicationBoundary` 在实际方法返回后和原 Tool 提交前分别触发 Forget／原图隔离，无成功私密结果或 Artifact。`TestWebPluginResearchBudgetApprovalBeforeAuxiliaryModel` 核对原审批回执、model_generation 的预算拒绝与模型调用为零；不把既有公开通用错误标签误当作预算绕过。`TestWebPluginResearchPendingModelCannotPublishOrRepeat` 的供应方返回正文但不完成原模型回执，结果必须 unknown、无 Artifact，真实 release／claim 后也不能重新调用模型。
 
-`TestWebPluginResearchLargeCompleteEvidenceDoesNotUsePureResultLimit` 通过八个原 URL 保存超过 20 MiB 的完整文档；每页原文与 URL 必须相等，预览保持 4096 字节，不能因为纯输入／结果上限裁短全文。直接 Tool 长用例按生产 Actor 的同一租约机制续租，不修改生产超时。`make test-web-access` 在本地运行全部 Web 竞态用例。必需 CI 将同时匹配 Memory 选择器的 SQLite Web 用例交给现有两个 Memory 分片，其余用例由 Web 作业执行。
+`TestWebPluginResearchLargeCompleteEvidenceDoesNotUsePureResultLimit` 通过八个原 URL 保存超过 20 MiB 的完整文档；每页原文与 URL 必须相等，预览保持 4096 字节，不能因为纯输入／结果上限裁短全文。直接 Tool 长用例按生产 Actor 的同一租约机制续租，不修改生产超时。`make test-web-access` 在本地运行全部 Web 竞态用例。必需 CI 将同时匹配 Memory 选择器的 SQLite Web 用例交给三个 Memory 分片，其余用例由 Web 作业执行。
 
 这些证明研究／搜索／读取真实接入，不代表旧 fetch、解析／规范化、完整 Child／媒体资源和默认分发已接纳；整体还需完成迁移后运行固定源码完整软件、适用 prompt、memory／system 及默认分发门禁。
 

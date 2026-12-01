@@ -230,12 +230,13 @@ GitHub controls when each job starts.
   The App race shards and Connected Apps lifecycle checks share the cache
   populated by their instrumented App builds.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
-  plugin and race lanes (`memory-context` / `memory-race` sharding the memory
-  SQLite race inventory 1/2 and 2/2 and running roots shared with dedicated
-  SQLite races; `web-access-race` / `web-plugins`
+  plugin and race lanes. The SQLite Memory races run in `go-domains-app` (1/3),
+  `memory-race` (2/3), and `memory-context` (3/3). The first shard reuses the App
+  runner after its ordinary checks. The Memory shards also run roots shared
+  with dedicated SQLite races. Other lanes include `web-access-race` / `web-plugins`
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
   `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
-  `coding-development`). The MCP, Computer, and tool-discovery product gates
+  and `coding-development`. The MCP, Computer, and tool-discovery product gates
   use the same build in `plugin-contracts`. The channel lanes run transport
   and four disjoint Web shards. Each Web job keeps the verified browser
   concurrency for its CPU budget. The first Web shard shares its build with

@@ -14,11 +14,13 @@ from verify_intelligent_ui import MANAGED_SHARDS
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
 APPS_RACE_SHARDS = 4
+MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3 --exclude-required-races',
-    'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races',
+    'go-domains-app': ('python3 tests/system/go_domains.py --package app --workers 4 --exclude-required-races\n'
+                       f'exec python3 tests/system/race.py --part memory --shard 1/{MEMORY_RACE_SHARDS}'),
     'go-domains': ('python3 tests/system/go_domains.py --package other\n'
                    'python3 tests/system/go_domains.py --package web'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3 --exclude-required-races',
@@ -69,7 +71,7 @@ MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
 SQLITE_RACE_CACHE_LANES = {
-    'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
+    'go-domains-app', 'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
     'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
     'coding-development',
     *ARTIFACT_RACE_LANES,
@@ -161,9 +163,9 @@ def command(lane):
                 'make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
     if lane == 'memory-context':
         gates = ' '.join('--gate ' + gate for gate in MEMORY_GATES)
-        return f"make test-memory MEMORY_RACE_ARGS='--shard 1/2' build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}"
+        return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}' build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}"
     if lane == 'memory-race':
-        return 'python3 tests/system/race.py --part memory --shard 2/2'
+        return f'python3 tests/system/race.py --part memory --shard 2/{MEMORY_RACE_SHARDS}'
     if lane == 'capabilities-race':
         commands = ['make build', RACE,
                     "go test -race ./internal/observability/sqlite ./internal/rsi -run '^TestTrace(ManagedHistoryWithoutCatalog|ColdMissingCatalog|PartialActivationSchema)' -count=1"]
