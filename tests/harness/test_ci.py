@@ -549,16 +549,19 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('memory-race', lanes)
         self.assertEqual(lanes['memory-context']['browser'], 'false')
         self.assertEqual(lanes['memory-race']['browser'], 'false')
-        command = ci.command('memory-context')
-        self.assertIn("make test-memory MEMORY_RACE_ARGS='--shard 3/3' build", command)
+        self.assertEqual(ci.command('memory-context'), "make test-memory MEMORY_RACE_ARGS='--shard 3/3'")
         self.assertEqual(ci.command('memory-race'), 'python3 tests/system/race.py --part memory --shard 2/3')
         self.assertTrue(any(lane['lane'] == 'go-domains-app' and lane['sqlite_race_cache'] == 'true'
                             for lane in ci.plan('software')['include']))
         self.assertEqual(ci.command('go-domains-app').splitlines()[1:],
                          ['exec python3 tests/system/race.py --part memory --shard 1/3'])
         self.assertEqual(ci.MEMORY_GATES, ('memory-maintenance', 'recall'))
+        command = ci.command('channels-web-4')
+        self.assertEqual(command.count('make build'), 1)
         for gate in ci.MEMORY_GATES:
-            self.assertEqual(command.count('--gate ' + gate), 1)
+            flag = '--gate ' + gate
+            self.assertIn(flag, command)
+            self.assertEqual(sum(ci.command(lane).count(flag) for lane in lanes), 1)
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
 

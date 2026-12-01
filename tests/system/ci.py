@@ -112,11 +112,11 @@ def plan(kind):
     ) for name in names])
 
 
-def product_checks(lane):
-    gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
+def product_checks(lane, gates):
+    selection = ' '.join('--gate ' + gate for gate in gates)
     if lane in ('startup-ui', 'tools-provider'):
-        gates += ' --split-product-gates'
-    return f'python3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
+        selection += ' --split-product-gates'
+    return f'python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
 
 
 def channel_checks(lane):
@@ -128,13 +128,15 @@ def command(lane):
     if lane in SOFTWARE:
         return SOFTWARE[lane]
     if lane in CHANNEL_LANES:
-        return f'{channel_checks(lane)}\n{product_checks(lane)}' if lane in SYSTEM else channel_checks(lane)
+        preparation = channel_checks(lane)
+        gates = MEMORY_GATES if lane == 'channels-web-4' else SYSTEM.get(lane)
+        return f'{preparation}\n{product_checks(lane, gates)}' if gates else preparation
     if lane == 'connected-apps-plugins':
         return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
                 '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json\n'
-                + product_checks(lane))
+                + product_checks(lane, SYSTEM[lane]))
     if lane in SYSTEM or lane == 'plugin-contracts':
-        return 'make build\n' + product_checks(lane)
+        return 'make build\n' + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
     if lane == 'web-access-race':
         return f'make test-web-access-core {WEB_MEMORY_RACE_FLAG}'
     if lane == 'web-plugins':
@@ -162,8 +164,7 @@ def command(lane):
         return ('make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment\n'
                 'make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
     if lane == 'memory-context':
-        gates = ' '.join('--gate ' + gate for gate in MEMORY_GATES)
-        return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}' build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}"
+        return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}'"
     if lane == 'memory-race':
         return f'python3 tests/system/race.py --part memory --shard 2/{MEMORY_RACE_SHARDS}'
     if lane == 'capabilities-race':

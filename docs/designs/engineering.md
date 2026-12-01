@@ -242,9 +242,11 @@ GitHub controls when each job starts.
   use the same build in `plugin-contracts`. The channel lanes run transport
   and four disjoint Web shards. Each Web job keeps the verified browser
   concurrency for its CPU budget. The first Web shard shares its build with
-  the Feishu product gate. Connected Apps bootstrap shares its build with
-  the local provider and account product gates. The Feishu and local provider
-  fixtures run serially to preserve their existing CLI command deadlines.
+  the Feishu product gate. The fourth Web shard shares its build with the
+  Memory maintenance and recall product gates. Connected Apps bootstrap
+  shares its build with the local provider and account product gates.
+  The Feishu and local provider fixtures run serially to preserve their
+  existing CLI command deadlines.
   Four lifecycle jobs each share one build
   across their Connected Apps and managed Intelligent UI checks. Connected Apps
   runs its CLI and meeting checks separately. Intelligent UI keeps its complete
