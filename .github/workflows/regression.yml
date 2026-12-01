@@ -44,12 +44,40 @@ jobs:
       - name: Extended product flows
         env:
           FULL_TEST_SHARD: ${{ matrix.shard }}
+          FULL_TEST_CHANNELS_TRANSPORT_ONLY: 'true'
         run: exec python3 tests/system/process_step.py --name "full-${FULL_TEST_SHARD//\//-}" --phase test -- make test-full
       - name: Retain results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extended-full-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  channels-web:
+    name: Extended Web channels / ${{ matrix.shard }}/4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-inputs
+        with:
+          browser: 'true'
+      - name: Extended Web channel actions
+        env:
+          CI_LANE: channels-web-${{ matrix.shard }}
+        run: exec python3 tests/system/ci.py --lane "$CI_LANE"
+      - name: Retain results, including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extended-channels-web-${{ matrix.shard }}-${{ github.sha }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: warn
           retention-days: 14

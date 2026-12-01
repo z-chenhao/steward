@@ -7,7 +7,6 @@ import sys
 
 from runner import CORE
 from race import CAPABILITIES_SQLITE_PATTERN
-from verify_channels import CHANNEL_GROUPS
 
 # Keep the public local Make targets intact. CI partitions their existing work
 # across isolated runners (ordered longest-first so runner capacity favors the
@@ -34,6 +33,10 @@ SYSTEM = {
     'main-tasks': ('main', 'tasks', 'children'),
 }
 PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
+CHANNEL_WEB_SHARDS = 4
+CHANNEL_LANES = {f'channels-web-{index}': f'--web-shard {index}/{CHANNEL_WEB_SHARDS}'
+                 for index in range(1, CHANNEL_WEB_SHARDS + 1)}
+CHANNEL_LANES['channels-transport'] = '--group transport'
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
 RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/computer/projectcontainer ./internal/config/setup ./internal/interaction/web ./internal/interaction/feishu ./internal/llm/bridge ./internal/app ./internal/llm/secret ./internal/tui -run '" + CAPABILITIES_SQLITE_PATTERN + "' -count=1"
@@ -43,7 +46,6 @@ def plan(kind):
     if kind == 'software':
         names = tuple(SOFTWARE)
     else:
-        channel_lanes = tuple('channels-' + group for group in sorted(CHANNEL_GROUPS, key=lambda g: g != 'web'))
         names = (
             'memory-context',
             'memory-race',
@@ -58,7 +60,7 @@ def plan(kind):
             'startup-ui',
             'coding-development',
             'tools-provider',
-            *channel_lanes,
+            *CHANNEL_LANES,
             'main-tasks',
         )
     return dict(include=[dict(
@@ -76,10 +78,9 @@ def command(lane):
     if lane in SYSTEM or lane == 'plugin-contracts':
         gates = ' '.join('--gate ' + gate for gate in SYSTEM.get(lane, PLUGIN_CONTRACTS))
         return f'make build\npython3 tests/system/runner.py {gates} --binary bin/steward --evidence evidence/e2e-{lane}'
-    if lane.startswith('channels-') and lane.removeprefix('channels-') in CHANNEL_GROUPS:
-        group = lane.removeprefix('channels-')
+    if lane in CHANNEL_LANES:
         return (f'make build\nexec python3 tests/system/entrypoint.py tests/system/verify_channels.py '
-                f'--group {group} --binary bin/steward --evidence evidence/{lane}/report.json')
+                f'{CHANNEL_LANES[lane]} --binary bin/steward --evidence evidence/{lane}/report.json')
     if lane == 'web-access-race':
         return 'make test-web-access-core'
     if lane == 'web-plugins':

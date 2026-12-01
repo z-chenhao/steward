@@ -220,7 +220,9 @@ delay on the critical path, described by the private [CI partition](../../tests/
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
   `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
   `coding-development`). The MCP, Computer, and tool-discovery product gates
-  use the same build in `plugin-contracts`. The memory shards own the SQLite
+  use the same build in `plugin-contracts`. The channel lanes run transport
+  and four disjoint Web shards. Each Web job keeps the verified browser
+  concurrency for its CPU budget. The memory shards own the SQLite
   race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
@@ -296,8 +298,11 @@ validation rather than treated as guaranteed by job timeouts.
 ### Extended regression
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
-manual dispatch. Three parallel Ubuntu jobs cover the full product suite
-(`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`). Other
+manual dispatch. Three parallel Ubuntu jobs run the product gates and channel
+transport (`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`).
+Four Web jobs run the same complete channel action inventory as the required
+workflow. The local `make test-full` command still runs both channel groups.
+Other
 Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)

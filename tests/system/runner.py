@@ -196,11 +196,15 @@ def main(argv=None):
     selection.add_argument('--gate', action='append')
     selection.add_argument('--journey', choices=JOURNEYS, help='run the gates for a documented user journey')
     parser.add_argument('--shard', help='Optional K/N shard (1-indexed) for the full suite')
+    parser.add_argument('--channels-transport-only', action='store_true',
+                        help='Run only the channel transport in a full-suite shard with separate Web jobs')
     parser.add_argument('--repeat', type=int, choices=range(1, 6), default=1)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--binary', type=Path, default=Path('bin/steward'))
     parser.add_argument('--evidence', type=Path, default=Path('evidence/e2e'))
     args = parser.parse_args(argv)
+    if args.channels_transport_only and (args.suite != 'full' or args.shard is None):
+        parser.error('--channels-transport-only requires a full-suite shard')
     if args.journey:
         names = JOURNEYS[args.journey]
     else:
@@ -241,6 +245,8 @@ def main(argv=None):
                 command = [sys.executable, str(ROOT / 'tests/system/entrypoint.py'),
                            str(ROOT / 'tests/system' / REGISTRY[name]),
                            '--binary', str(binary), '--evidence', str(report)]
+                if name == 'channels' and args.channels_transport_only:
+                    command.extend(('--group', 'transport'))
                 metrics = {}
                 tick = time.monotonic()
                 try:

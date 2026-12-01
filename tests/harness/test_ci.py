@@ -11,7 +11,7 @@ from unittest.mock import DEFAULT, patch
 import ci
 import race
 import verify_channels
-from runner import CORE
+from runner import CORE, parse_shard
 from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
 
@@ -148,9 +148,11 @@ class CIChecksTests(unittest.TestCase):
                      'page_transitions', 'model_connections', 'task_control_components',
                      'browser_demonstration')
         lanes = {row['lane']: row for row in ci.plan('system')['include']}
-        self.assertEqual(lanes['channels-web']['browser'], 'true')
-        self.assertIn('entrypoint.py tests/system/verify_channels.py', ci.command('channels-web'))
-        self.assertIn('--group web', ci.command('channels-web'))
+        web_lanes = [lane for name, lane in lanes.items() if name.startswith('channels-web-')]
+        self.assertEqual(len(web_lanes), ci.CHANNEL_WEB_SHARDS)
+        for lane in web_lanes:
+            self.assertEqual(lane['browser'], 'true')
+            self.assertIn('entrypoint.py tests/system/verify_channels.py', ci.command(lane['lane']))
         report = dict(checks=[], scenarios={})
         binary = Path('/unused/steward')
         with tempfile.TemporaryDirectory() as temporary, \
@@ -158,7 +160,7 @@ class CIChecksTests(unittest.TestCase):
             evidence = Path(temporary) / 'report.json'
             for name, check in checks.items():
                 check.__name__ = name
-            ci.CHANNEL_GROUPS['web'](binary, evidence, report)
+            verify_channels.CHANNEL_GROUPS['web'](binary, evidence, report)
         for name in scenarios:
             checks[name].assert_called_once()
         for name in ('preference_settings', 'page_transitions', 'model_connections',
@@ -333,12 +335,30 @@ class CIChecksTests(unittest.TestCase):
             for lane in ci.plan(kind)['include']:
                 self.assertTrue(ci.command(lane['lane']))
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
-        self.assertEqual({name.removeprefix('channels-') for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_GROUPS))
+        self.assertEqual({name for name in lanes if name.startswith('channels-')}, set(ci.CHANNEL_LANES))
+
+    def test_required_and_extended_web_channels_execute_the_same_disjoint_actions(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/regression.yml').read_text()
+        full_job, _, remainder = workflow.partition('  channels-web:\n')
+        web_job = remainder.split('  race-packages:\n', 1)[0]
+        self.assertIn("FULL_TEST_CHANNELS_TRANSPORT_ONLY: 'true'", full_job)
+        self.assertIn('CI_LANE: channels-web-${{ matrix.shard }}', web_job)
+        matrix = re.search(r'\bshard: \[([0-9, ]+)\]', web_job)
+        shards = [int(value) for value in matrix[1].split(',')]
+        self.assertEqual(shards, list(range(1, ci.CHANNEL_WEB_SHARDS + 1)))
+        selected = []
+        for index in shards:
+            command = ci.command(f'channels-web-{index}')
+            spec = re.search(r'--web-shard (\d+/\d+)', command)[1]
+            selected.extend(verify_channels.web_actions(parse_shard(spec)))
+        self.assertCountEqual(selected, verify_channels.web_actions())
+        self.assertEqual(len(set(selected)), len(selected))
+        self.assertIn('--group transport', ci.command('channels-transport'))
 
     def test_extended_product_jobs_cover_every_full_gate_once(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / '.github/workflows/regression.yml').read_text()
-        full_job = workflow.split('  full:\n', 1)[1].split('  race-packages:\n', 1)[0]
+        full_job = workflow.split('  full:\n', 1)[1].split('  channels-web:\n', 1)[0]
         shards = re.findall(r"'([1-9][0-9]*/[1-9][0-9]*)'", full_job)
         command = ['python3', 'tests/system/runner.py', '--suite', 'full', '--list']
         entire = json.loads(subprocess.check_output(command, cwd=root))
