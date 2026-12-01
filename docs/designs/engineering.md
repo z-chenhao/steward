@@ -200,8 +200,8 @@ are test levels; using CI does not turn a unit test into an end-to-end test.
 
 [CI](../../.github/workflows/ci.yml) preserves `Ubuntu checks` as the sole required
 aggregate status. A scope job selects documentation-only checks or the full code
-path. Code runs in isolated Ubuntu lanes ordered longest-first to minimize queue
-delay on the critical path, described by the private [CI partition](../../tests/system/ci.py):
+path. The [CI partition](../../tests/system/ci.py) defines isolated Ubuntu jobs.
+GitHub controls when each job starts.
 
 - Software lanes run all `make test lint` work. The Go partitions cover the
   prompt test roots, and `make test-prompts` runs them locally as a focused check.
@@ -302,8 +302,7 @@ manual dispatch. Three parallel Ubuntu jobs run the product gates and channel
 transport (`make test-full` with `FULL_TEST_SHARD` set to `1/3`, `2/3`, or `3/3`).
 Four Web jobs run the same complete channel action inventory as the required
 workflow. The local `make test-full` command still runs both channel groups.
-Other
-Ubuntu jobs cover the full Go race inventory across the App package
+Other Ubuntu jobs cover the full Go race inventory across the App package
 (`race.py --part app`), the other packages (`race.py --part other-packages`), and the
 eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`)
 and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).

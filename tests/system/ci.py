@@ -8,9 +8,8 @@ import sys
 from runner import CORE
 from race import CAPABILITIES_SQLITE_PATTERN
 
-# Keep the public local Make targets intact. CI partitions their existing work
-# across isolated runners (ordered longest-first so runner capacity favors the
-# critical path) rather than rebuilding a shared, mutable worktree.
+# Keep the public local Make targets intact. CI gives each partition its own
+# checkout and runner. GitHub controls when each partition starts.
 SOFTWARE = {
     'go-domains-sqlite': 'python3 tests/system/go_domains.py --package sqlite --workers 3',
     'go-domains-app': 'python3 tests/system/go_domains.py --package app --workers 3',
