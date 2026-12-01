@@ -17,6 +17,7 @@ APPS_RACE_SHARDS = 4
 MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
+WEB_EXTRACT_RACE_LANES = {f'web-extract-race-{index}': f'{index}/2' for index in range(1, 3)}
 WEB_BOOTSTRAP_RACE_SKIP = (
     '^Test(ConnectedAppsBootstrapVerifiesOfflineAndPreservesOwnerSelection|'
     'AppsBootstrapIndependentOwnerResourcesAndColdSelection|'
@@ -80,7 +81,7 @@ SQLITE_RACE_CACHE_LANES = {
     'go-domains-app', 'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
     'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
     'coding-development',
-    *ARTIFACT_RACE_LANES,
+    *ARTIFACT_RACE_LANES, *WEB_EXTRACT_RACE_LANES,
 }
 
 
@@ -95,6 +96,8 @@ def plan(kind):
             *ARTIFACT_RACE_LANES,
             'capabilities-race',
             'web-plugins',
+            'web-bootstrap-race',
+            *WEB_EXTRACT_RACE_LANES,
             'web-access-race',
             'mcp-race',
             'plugin-contracts',
@@ -150,9 +153,13 @@ def command(lane):
                 'GOMAXPROCS=2 make -j2 test-web-core-contracts test-web-core-fetch '
                 f'test-web-core-research test-web-core-html {WEB_MEMORY_RACE_FLAG}')
     if lane == 'web-plugins':
-        return (f'make build\nmake -j2 test-web-access-extract {WEB_MEMORY_RACE_FLAG} '
-                f'WEB_BOOTSTRAP_RACE_SKIP={shlex.quote(WEB_BOOTSTRAP_RACE_SKIP)}\n'
+        return (f'make build\nmake test-web-extract-image {WEB_MEMORY_RACE_FLAG}\n'
                 'python3 tests/system/runner.py --gate web-plugins --binary bin/steward --evidence evidence/e2e-web-plugins')
+    if lane == 'web-bootstrap-race':
+        return f'make test-web-extract-bootstrap WEB_BOOTSTRAP_RACE_SKIP={shlex.quote(WEB_BOOTSTRAP_RACE_SKIP)}'
+    if lane in WEB_EXTRACT_RACE_LANES:
+        return (f'python3 tests/system/race.py --part web-extract-sqlite --shard {WEB_EXTRACT_RACE_LANES[lane]} '
+                '--exclude-part memory')
     if lane == 'mcp-race':
         return ("go test -race -p 1 -timeout=15m ./internal/tool/mcp/... ./internal/plugin/mcpbridge/... -run '^Test(MCP|ToolUnknown|ArtifactQueryRecovery|TaskControlCancelTreeAndInvocationOutcomes)' -count=1\n"
                 'python3 tests/system/race.py --part mcp-sqlite --exclude-part memory')

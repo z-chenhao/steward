@@ -673,15 +673,24 @@ class CIChecksTests(unittest.TestCase):
     def test_web_plugin_business_roots_are_in_required_race_recipe(self):
         root = Path(__file__).resolve().parents[2]
         lanes = {lane['lane'] for lane in ci.plan('system')['include']}
-        self.assertTrue({'web-access-race', 'web-plugins'} <= lanes)
+        self.assertTrue({'web-access-race', 'web-plugins', 'web-bootstrap-race', *ci.WEB_EXTRACT_RACE_LANES} <= lanes)
         core = ci.command('web-access-race').splitlines()
         self.assertEqual(len(core), 2, 'give Web Search and Read a separate full-budget stage')
         search_read, other_web_core = map(shlex.split, core)
-        extract = shlex.split(ci.command('web-plugins').splitlines()[1])
+        image = shlex.split(ci.command('web-plugins').splitlines()[1])
+        bootstrap = shlex.split(ci.command('web-bootstrap-race'))
         self.assertEqual(search_read[:2], ['make', 'test-web-core-search-read'])
         self.assertEqual(other_web_core[:-1], ['GOMAXPROCS=2', 'make', '-j2', 'test-web-core-contracts',
                                              'test-web-core-fetch', 'test-web-core-research', 'test-web-core-html'])
-        self.assertEqual(extract[:3], ['make', '-j2', 'test-web-access-extract'])
+        self.assertEqual(image[:2], ['make', 'test-web-extract-image'])
+        self.assertEqual(bootstrap[:2], ['make', 'test-web-extract-bootstrap'])
+        extract_shards = []
+        for lane in ci.WEB_EXTRACT_RACE_LANES:
+            argv = shlex.split(ci.command(lane))
+            self.assertEqual(argv[:5], ['python3', 'tests/system/race.py', '--part', 'web-extract-sqlite', '--shard'])
+            self.assertEqual(argv[6:], ['--exclude-part', 'memory'])
+            extract_shards.append(parse_shard(argv[5]))
+        self.assertCountEqual(extract_shards, [(1, 2), (2, 2)])
         self.assertEqual(
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access-core', 'test-web-access-extract'], cwd=root, text=True),
             subprocess.check_output(['make', '--no-print-directory', '-n', 'test-web-access'], cwd=root, text=True),
@@ -691,7 +700,7 @@ class CIChecksTests(unittest.TestCase):
         commands = [shlex.split(line) for line in dry_run.splitlines()]
         ci_commands = [
             shlex.split(line)
-            for command in (search_read, other_web_core[1:], extract)
+            for command in (search_read, other_web_core[1:], image, bootstrap)
             for line in subprocess.check_output(
                 ['make', '--no-print-directory', '-n', *command[1:]], cwd=root, text=True).splitlines()
         ]
@@ -704,6 +713,14 @@ class CIChecksTests(unittest.TestCase):
         sqlite = root / 'internal/agent/sqlite'
         sqlite_roots = {name for source in sqlite.glob('*_test.go')
                         for name in re.findall(r'^func (Test\w+)\(', source.read_text(), re.MULTILINE)}
+        extract_pattern = race.SQLITE_PATTERNS['web-extract-sqlite']
+        extract_roots = sorted(name for name in sqlite_roots
+                               if re.search(extract_pattern, name) and not re.search(race.MEMORY_PATTERN, name))
+        self.assertGreater(len(extract_roots), 2)
+        planned = [race.shard_names(extract_roots, selection, race.timing_hints()) for selection in extract_shards]
+        self.assertCountEqual([name for shard in planned for name in shard], extract_roots)
+        ci_commands.extend(['go', 'test', '-race', './internal/agent/sqlite',
+                            '-run', '^(' + '|'.join(shard) + ')$'] for shard in planned)
         web_races = [command for command in ci_commands if './internal/agent/sqlite' in command]
         self.assertTrue(all('-race' in command for command in web_races))
         other_races = {name for name in sqlite_roots

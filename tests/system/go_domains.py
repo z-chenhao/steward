@@ -78,8 +78,7 @@ def sqlite_make_race_recipes():
 
 
 def web_bootstrap_race():
-    steps = (shlex.split(line) for line in ci_command('web-plugins').splitlines())
-    recipe, = (tokens for tokens in steps if 'test-web-access-extract' in tokens)
+    recipe = shlex.split(ci_command('web-bootstrap-race'))
     output = subprocess.check_output([recipe[0], '--no-print-directory', '-n', *recipe[1:]],
                                      cwd=ROOT, text=True)
     tests = (shlex.split(line) for line in output.splitlines() if line.startswith('go test '))

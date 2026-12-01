@@ -34,9 +34,11 @@ GITHUB_SQLITE_PATTERN = r'^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHub
 MCP_SQLITE_PATTERN = r'^Test(MCP|ToolUnknown|TaskControlCancelTreeAndInvocationOutcomes)'
 ARTIFACT_SQLITE_PATTERN = r'^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$'
 CAPABILITIES_SQLITE_PATTERN = 'Test(MainQueuesSecondRequest|SerialMain|Recall.*|ConversationalRecall.*|.*UI.*|ReplyStream.*|InboundAdmission|Files|AccountFiles|.*Refresh.*|.*ModelMenu.*|Capability.*|Guided.*|FeishuStatus.*|FeedbackProjection.*|FeedbackUnavailableProjection.*|DeliveryProjection.*|FrozenDelivery.*|ManagedCard.*|CardPresentation.*|TerminalInterface.*|ModelPicker.*|ModelConnection.*|ModelSettings.*|SettingsDraft.*|Coding(Check|Project|Environment|Container|Architecture|Development).*|TaskCode.*|TaskChildInheritsWorkScopeAndOwnerReportIsTaskBound|CodingPluginActualImportAndReportPreserveSourceAndOriginalFacts|CandidateSnapshot.*|ReviewSnapshot.*)'
+WEB_EXTRACT_SQLITE_PATTERN = r'WebPlugin(Extract|Route)'
 SQLITE_PATTERNS = {'apps-sqlite': APPS_SQLITE_PATTERN, 'github-sqlite': GITHUB_SQLITE_PATTERN,
                    'mcp-sqlite': MCP_SQLITE_PATTERN, 'artifact-sqlite': ARTIFACT_SQLITE_PATTERN,
-                   'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN}
+                   'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN,
+                   'web-extract-sqlite': WEB_EXTRACT_SQLITE_PATTERN}
 PACKAGE_BATCH_SIZE = 12
 RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
@@ -297,8 +299,9 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     budget = cpu_budget()
     # Artifact used one process with native Go parallelism. Keep that
     # CPU budget while giving each sequential batch its own package alarm.
-    sqlite_workers = 1 if serial_batches else max(1, min(3, budget - 1))
-    worker_cpus = None if serial_batches else 1
+    native_parallelism = serial_batches or pattern == WEB_EXTRACT_SQLITE_PATTERN
+    sqlite_workers = 1 if native_parallelism else max(1, min(3, budget - 1))
+    worker_cpus = None if native_parallelism else 1
     history = [SQLITE_MIGRATION_HISTORY] if SQLITE_MIGRATION_HISTORY in names else []
     remaining = [n for n in names if n not in serial and n not in history]
     if not remaining:
