@@ -569,7 +569,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = [lane for kind in ('software', 'system') for lane in ci.plan(kind)['include']]
         selected = {lane['lane'] for lane in lanes if lane['sqlite_race_cache'] == 'true'}
         self.assertEqual(selected, ci.SQLITE_RACE_CACHE_LANES)
-        self.assertTrue({'mcp-race', 'memory-race', 'connected-apps'} <= selected)
+        self.assertTrue({'mcp-race', 'memory-race', 'connected-apps', 'coding-development'} <= selected)
         self.assertFalse({'go', 'lint', 'provider', 'channels-web-1'} & selected)
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         self.assertIn("inputs.sqlite-race-cache == 'true' && 'go.mod'", action)

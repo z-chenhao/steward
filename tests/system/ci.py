@@ -64,6 +64,7 @@ RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/compute
 SQLITE_RACE_CACHE_LANES = {
     'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
     'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
+    'coding-development',
     *ARTIFACT_RACE_LANES,
 }
 
