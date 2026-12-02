@@ -36,7 +36,7 @@ SOFTWARE = {
        for index in range(1, APPS_RACE_SHARDS + 1)},
     'browser-apps': ('make -j2 test-browser-apps-owner-http test-browser-apps-pages '
                      'test-browser-apps-directory-controls test-browser-apps-memory-inspector'),
-    'tool-discovery': 'make test-tool-discovery',
+    'tool-discovery': "make test-tool-discovery TOOL_DISCOVERY_RACE_ARGS='--exclude-part memory'",
     'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
                        "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'"),
     'browser-infra': 'GOMAXPROCS=2 make -j3 test-browser-web test-infra WEB_BROWSER_GO_CPUS=1',

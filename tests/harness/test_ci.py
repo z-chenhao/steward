@@ -384,10 +384,19 @@ class CIChecksTests(unittest.TestCase):
         self.assertNotIn('|| true', command)
 
     def test_tool_discovery_requires_owned_races_and_forward_schema_catalog(self):
-        self.assertEqual(ci.command('tool-discovery'), 'make test-tool-discovery')
-        recipe = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-tool-discovery'],
-            cwd=Path(__file__).resolve().parents[2], text=True)
-        self.assertEqual(shlex.split(recipe), ['python3', 'tests/system/race.py', '--part', 'tool-discovery'])
+        root = Path(__file__).resolve().parents[2]
+        command = shlex.split(ci.command('tool-discovery'))
+        self.assertEqual(command, ['make', 'test-tool-discovery', 'TOOL_DISCOVERY_RACE_ARGS=--exclude-part memory'])
+        make = ['make', '--no-print-directory', '-n']
+        local_recipe = shlex.split(subprocess.check_output([*make, command[1]], cwd=root, text=True))
+        ci_recipe = shlex.split(subprocess.check_output([*make, *command[1:]], cwd=root, text=True))
+        self.assertEqual(local_recipe, ['python3', 'tests/system/race.py', '--part', 'tool-discovery'])
+        self.assertEqual(ci_recipe, [*local_recipe, '--exclude-part', 'memory'])
+        for name in ('TestSkillPluginPrivateResourceBinaryAndLateForget',
+                     'TestToolDiscoveryLateForgetRejectsReplyWithoutHoldingSQLiteWriter',
+                     'TestToolDiscoveryNativeLateForgetRejectsStreamedReply'):
+            self.assertIsNotNone(re.fullmatch(race.TOOL_DISCOVERY_PATTERN, name))
+            self.assertIsNotNone(re.search(race.MEMORY_PATTERN, name))
         self.assertIn('TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit', race.SERIAL_SQLITE)
         pattern = race.TOOL_DISCOVERY_PATTERN
         for name in ('TestToolDiscoveryOriginal288FrozenRankings',

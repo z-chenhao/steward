@@ -62,7 +62,7 @@ test-go-domains:
 
 # Both real discovery entry points keep their own frozen authority and replay.
 test-tool-discovery:
-	python3 tests/system/race.py --part tool-discovery
+	python3 tests/system/race.py --part tool-discovery $(TOOL_DISCOVERY_RACE_ARGS)
 
 # Deterministic connector contracts; live network checks are explicitly opt-in.
 test-web-access: test-web-access-core test-web-access-extract
