@@ -11,6 +11,25 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
+// EnqueueHook stores an admitted lifecycle hook in the same transaction as
+// its source outcome. The durable identity collapses repeated admissions.
+func EnqueueHook(ctx context.Context, tx *sql.Tx, input rsiplugin.HookInput, version int64) error {
+	key, err := rsiplugin.Digest("steward.rsi.event/1", struct {
+		Run       string
+		Stage     rsiplugin.Stage
+		Version   int64
+		Reference string
+	}{input.Execution.RunID, input.Stage, version, input.Reference})
+	if err != nil {
+		return err
+	}
+	if input.Reference == "" {
+		input.Reference = key
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO rsi_event(event_id,run_id,stage,step,reference,source_status,reason,input_json,status) VALUES(?,?,?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING`, key, input.Execution.RunID, string(input.Stage), input.Execution.Step, input.Reference, input.Status, input.Reason, raw(input))
+	return err
+}
+
 // Work consumes committed lifecycle events with a separate durable lease. It
 // never borrows a released Run claim or executes a second agent loop.
 func (s *Store) Work(ctx context.Context, host rsi.Host) (int, error) {

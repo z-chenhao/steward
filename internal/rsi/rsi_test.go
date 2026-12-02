@@ -742,6 +742,23 @@ func TestLoopAdmitsTransformedToolArgumentsAndProjectsReply(t *testing.T) {
 	if !strings.Contains(string(raw), "formatted:observed:") || !strings.Contains(string(raw), "changed-service") {
 		t.Fatal("reply projection missing", string(raw))
 	}
+	var eventID, eventReference, eventStatus, eventPayload string
+	var runVersion int64
+	if err = f.db.QueryRow(`SELECT e.event_id,e.reference,e.status,e.input_json,r.version FROM rsi_event e JOIN run r USING(run_id) WHERE e.run_id=?`, receipt.RunID).Scan(&eventID, &eventReference, &eventStatus, &eventPayload, &runVersion); err != nil {
+		t.Fatal(err)
+	}
+	expectedID, err := rsiplugin.Digest("steward.rsi.event/1", struct {
+		Run       string
+		Stage     rsiplugin.Stage
+		Version   int64
+		Reference string
+	}{Run: receipt.RunID, Stage: rsiplugin.RunSettled, Version: runVersion})
+	var input rsiplugin.HookInput
+	if err != nil || eventID != expectedID || eventReference != eventID || eventStatus != "pending" ||
+		json.Unmarshal([]byte(eventPayload), &input) != nil || input.Reference != eventID ||
+		input.Stage != rsiplugin.RunSettled || input.Execution.RunID != receipt.RunID || input.Execution.Role != "main" || input.Status != "completed" {
+		t.Fatal("persisted settled hook lost its original identity or admission facts", err)
+	}
 	processed, err := f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 1 {
 		t.Fatal("durable settled hook", processed, err)

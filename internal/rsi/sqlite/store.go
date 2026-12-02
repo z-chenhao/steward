@@ -479,6 +479,21 @@ func (s *Store) Audit(ctx context.Context) ([]rsi.Audit, error) {
 	return out, rows.Err()
 }
 
+// FreezeRunBinding records the selected plugin graph in the Host's admission
+// transaction. A parent binding wins even when it predates managed plugins.
+func FreezeRunBinding(ctx context.Context, tx *sql.Tx, run string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO rsi_run(run_id,graph_revision,managed_services_json)
+ SELECT run_id,
+ CASE WHEN parent_run_id IS NOT NULL THEN (SELECT graph_revision FROM rsi_run b WHERE b.run_id=run.parent_run_id) ELSE (SELECT active_graph FROM rsi_control WHERE singleton=1) END,
+ CASE WHEN parent_run_id IS NOT NULL THEN COALESCE((SELECT managed_services_json FROM rsi_run b WHERE b.run_id=run.parent_run_id),'[]') ELSE (
+ SELECT json_group_array(contract) FROM (
+ SELECT DISTINCT json_extract(s.value,'$.contract') AS contract FROM rsi_activation a
+ JOIN rsi_graph g ON g.revision=json_extract(a.receipt_json,'$.graph_revision'),json_each(g.graph_json,'$.bindings') b
+ JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s ORDER BY contract)) END
+ FROM run WHERE run_id=?`, run)
+	return err
+}
+
 func binding(ctx context.Context, tx *sql.Tx, run string) (string, error) {
 	var revision string
 	var stopped, bad bool

@@ -14,11 +14,10 @@ import (
 
 const sqlSchema = `(?:(?:\w+|"[^"]+"|\x60[^\x60]+\x60|\[[^\]]+\])\s*\.\s*)?`
 
-var rsiLedgerMutation = regexp.MustCompile(`(?i)\b(?:(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO|DELETE\s+FROM)\s+` +
-	sqlSchema + `["\x60\[]?rsi_(?:call|state)\b|\bUPDATE(?:\s+OR\s+\w+)?\s+` +
-	sqlSchema + `["\x60\[]?rsi_(?:call|state|event)\b`)
+var rsiMutation = regexp.MustCompile(`(?i)\b(?:(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\s+` +
+	sqlSchema + `["\x60\[]?rsi_\w+\b`)
 
-func TestRSILedgerUpdatesUseTheOwningStore(t *testing.T) {
+func TestRSIWritesUseTheOwningStore(t *testing.T) {
 	source := os.DirFS("../../../internal")
 	files := token.NewFileSet()
 	err := fs.WalkDir(source, ".", func(path string, entry fs.DirEntry, err error) error {
@@ -43,8 +42,8 @@ func TestRSILedgerUpdatesUseTheOwningStore(t *testing.T) {
 			literal, ok := node.(*ast.BasicLit)
 			if ok && literal.Kind == token.STRING {
 				sql, err := strconv.Unquote(literal.Value)
-				if err == nil && rsiLedgerMutation.MatchString(sql) {
-					t.Errorf("internal/%s changes the RSI ledger; use internal/rsi/sqlite with the Host transaction", files.Position(literal.Pos()))
+				if err == nil && rsiMutation.MatchString(sql) {
+					t.Errorf("internal/%s writes RSI state; use internal/rsi/sqlite with the Host transaction", files.Position(literal.Pos()))
 				}
 			}
 			return true
