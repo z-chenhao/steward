@@ -81,6 +81,8 @@ flowchart TD
 
 Computer 的 Begin 拆为已接纳计划读取、当前实例决策和原子计划写入；Task helper 不调用 BeginTx/Commit，继续与 receipt/epoch/Root 一次提交。JSON canonical encoding、冻结请求、SQL/schema 与模型可见工具定义不变，内部类型改名不改变序列化。
 
+插件调用与状态的 Go 字面写入，以及已接纳事件的字面 `UPDATE`，归 `internal/rsi/sqlite`。跨领域操作使用 Host 已开启的事务。Host 继续接纳新事件和冻结 Run 绑定。 [存储归属检查](../../tests/harness/testdeps/rsi_sqlite_test.go)
+
 保留的边界：Run、Tool、Task 的多表变更仍集中在权威事务适配器，不能为了减少文件长度而独立提交。`agent/sqlite` 因此仍不是一个很小的包；这部分是事务一致性边界。Provider 协议、沙箱与系统验证脚本不因 Go 拆包而重设计。不建立通用 service/repository/ports 框架替代领域职责。
 
 ## 当前流程
