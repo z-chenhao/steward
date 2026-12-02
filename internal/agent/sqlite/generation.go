@@ -459,7 +459,7 @@ func (r *Runs) Trace(ctx context.Context, c agent.RunClaim, e agent.Event) (agen
 		// agent_end is emitted after the terminal commit and no longer has a
 		// lease. It is intentionally best-effort like other trace-only updates.
 		if e.Kind != "agent_end" {
-			if err := fence(ctx, tx, c); err != nil {
+			if err := checkRunClaim(ctx, tx, c, r.host.stateClaimFence); err != nil {
 				return err
 			}
 		} else {

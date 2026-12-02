@@ -39,6 +39,7 @@ type Store struct {
 	nextRun             *sql.Stmt
 	activeRun           *sql.Stmt
 	loadRun             *sql.Stmt
+	stateClaimFence     *sql.Stmt
 	db                  *sql.DB
 	reader              *sql.DB
 	path                string
@@ -112,6 +113,9 @@ func Open(ctx context.Context, dataRoot string) (*Store, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	if s.activeRun, err = db.PrepareContext(ctx, activeRunSQL); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if s.stateClaimFence, err = db.PrepareContext(ctx, claimFenceSQL); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	if _, err := s.Diagnostics(ctx); err != nil {

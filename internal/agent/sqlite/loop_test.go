@@ -561,6 +561,9 @@ func TestLoopOldClaimsFenceEveryMutationAndModelAcceptance(t *testing.T) {
 	if got, err := r.Load(ctx, old); !errors.Is(err, agent.ErrClaimLost) || got.ID != "" {
 		t.Fatal("expired claim loaded the current Run", got.ID, err)
 	}
+	if _, err := r.Trace(ctx, old, agent.Event{Kind: "agent_start", OccurredAt: time.Now()}); !errors.Is(err, agent.ErrClaimLost) {
+		t.Fatal("expired claim wrote a Run trace", err)
+	}
 	checks := []func() error{
 		func() error { _, err := r.StopRequested(ctx, old); return err },
 		func() error { _, err := r.SettleStop(ctx, old); return err },

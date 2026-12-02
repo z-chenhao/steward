@@ -202,13 +202,26 @@ func (r *Runs) read(ctx context.Context, fn func(*sql.Tx) error) error {
 
 const runClaimFence = `c.run_id=? AND c.token=? AND c.epoch=? AND c.expires_at>? AND r.status='running' AND coalesce((SELECT epoch FROM run_memory_epoch WHERE run_id=r.run_id),0)=coalesce((SELECT epoch FROM memory_privacy WHERE agent_id=r.agent_id),0) AND (r.kind='main' OR EXISTS(SELECT 1 FROM task t WHERE t.task_id=r.task_id AND t.agent_id=r.agent_id AND t.task_epoch=r.task_epoch AND t.status='active')) AND ` + currentGitHubCause
 
+const claimFenceSQL = `SELECT count(*) FROM run_claim c JOIN run r USING(run_id) WHERE ` + runClaimFence
+
 func fence(ctx context.Context, tx *sql.Tx, c agent.RunClaim) error {
+	return checkRunClaim(ctx, tx, c, nil)
+}
+
+func checkRunClaim(ctx context.Context, tx *sql.Tx, c agent.RunClaim, stmt *sql.Stmt) error {
 	owner, ok := c.(*claim)
 	if !ok {
 		return agent.ErrClaimLost
 	}
+	args := []any{owner.id, owner.token, owner.epoch, time.Now().UnixMicro()}
+	var row *sql.Row
+	if stmt == nil {
+		row = tx.QueryRowContext(ctx, claimFenceSQL, args...)
+	} else {
+		row = tx.StmtContext(ctx, stmt).QueryRowContext(ctx, args...)
+	}
 	var valid int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM run_claim c JOIN run r USING(run_id) WHERE `+runClaimFence, owner.id, owner.token, owner.epoch, time.Now().UnixMicro()).Scan(&valid); err != nil {
+	if err := row.Scan(&valid); err != nil {
 		return agent.ErrStorage
 	}
 	if valid != 1 {

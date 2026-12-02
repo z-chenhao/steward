@@ -19,7 +19,9 @@ func (r *Runs) ConfigurePlugins(c rsi.Catalog) {
 	r.plugins = &rsi.Host{Catalog: c, Store: r.host.Plugins()}
 }
 func (r *Runs) pluginHost(c agent.RunClaim) rsi.Host {
-	return r.pluginHostWithFence(func(ctx context.Context, tx *sql.Tx) error { return fence(ctx, tx, c) })
+	return r.pluginHostWithFence(func(ctx context.Context, tx *sql.Tx) error {
+		return checkRunClaim(ctx, tx, c, r.host.stateClaimFence)
+	})
 }
 func (r *Runs) pluginHostWithFence(guard func(context.Context, *sql.Tx) error) rsi.Host {
 	h := *r.plugins
