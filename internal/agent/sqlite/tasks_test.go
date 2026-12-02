@@ -611,6 +611,11 @@ func TestFollowupBatchWaitsForMainAndUserSteeringWins(t *testing.T) {
 
 func executeTaskRun(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c agent.RunClaim) error {
 	t.Helper()
+	return executeTaskRunWithToolEvents(t, a, r, ctx, c, nil)
+}
+
+func executeTaskRunWithToolEvents(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c agent.RunClaim, sink func(tool.Event)) error {
+	t.Helper()
 	defer keepRunClaim(r, c)()
 	if err := r.Initialize(ctx, c); err != nil {
 		return err
@@ -629,7 +634,7 @@ func executeTaskRun(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c
 	if err != nil {
 		return err
 	}
-	err = agent.RunAgentLoop(ctx, c, agent.LoopOptions{Store: r, Provider: a.Provider, Tools: tool.Executor{Registry: registry, Store: r.ToolStore(c)}})
+	err = agent.RunAgentLoop(ctx, c, agent.LoopOptions{Store: r, Provider: a.Provider, Tools: tool.Executor{Registry: registry, Store: r.ToolStore(c), Sink: sink}})
 	release := r.Release(ctx, c)
 	if err != nil {
 		return err
