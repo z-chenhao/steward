@@ -403,16 +403,63 @@ func TestLoopSteeringAtBoundaryAndProfileSwitchOnlyNewRuns(t *testing.T) {
 	s, r, h, a, p := loopFixture(t)
 	first := mustSubmit(t, a, "first", "original")
 	legacyMainInputs(t, r, first.RunID)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	entered, release := make(chan struct{}), make(chan struct{})
+	firstToolFinished := make(chan struct{})
+	var finishFirst sync.Once
+	a.Sink = func(event agent.Event) {
+		if event.Kind == "tool_execution_end" {
+			finishFirst.Do(func() { close(firstToolFinished) })
+		}
+	}
 	original := p.respond
 	once := sync.Once{}
+	var lastInputRef string
 	p.respond = func(request llm.GenerationRequest) (llm.GenerationResult, error) {
-		once.Do(func() { close(entered); <-release })
+		once.Do(func() {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		})
+		for i := len(request.Messages) - 1; i >= 0; i-- {
+			message := request.Messages[i]
+			if !contextbuilder.IsInput(message) {
+				continue
+			}
+			if message.Source == nil || message.Source.Ref == "" {
+				return llm.GenerationResult{}, llm.InvalidProviderResponse
+			}
+			if message.Source.Ref != lastInputRef {
+				lastInputRef = message.Source.Ref
+				if message.Text == "steer two" {
+					select {
+					case <-firstToolFinished:
+					case <-ctx.Done():
+						return llm.GenerationResult{}, ctx.Err()
+					}
+				}
+				return echoLoopInput(message.Text), nil
+			}
+			break
+		}
 		return original(request)
 	}
 	done := make(chan error, 1)
-	go func() { done <- a.Drain(context.Background()) }()
-	<-entered
+	go func() {
+		defer close(done)
+		done <- a.Drain(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	second := mustSubmit(t, a, "second", "steer one")
 	third := mustSubmit(t, a, "third", "steer two")
 	if second.RunID != first.RunID || third.RunID != first.RunID {
@@ -437,9 +484,14 @@ func TestLoopSteeringAtBoundaryAndProfileSwitchOnlyNewRuns(t *testing.T) {
 			t.Fatal("active Run switched model")
 		}
 	}
-	last := p.requests[1].Messages
-	if last[len(last)-2].Text != "steer one" || last[len(last)-1].Text != "steer two" {
-		t.Fatal("steering joined, reordered or lost")
+	var inputs []string
+	for _, message := range p.requests[1].Messages {
+		if contextbuilder.IsInput(message) {
+			inputs = append(inputs, message.Text)
+		}
+	}
+	if len(inputs) != 3 || inputs[0] != "original" || inputs[1] != "steer one" || inputs[2] != "steer two" {
+		t.Fatal("steering joined, reordered or lost", inputs)
 	}
 	if scalar(t, s, `SELECT count(*) FROM delivery_request`) != 1 {
 		t.Fatal("stale generation delivered")
