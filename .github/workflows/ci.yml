@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
-      software: ${{ steps.partitions.outputs.software }}
-      system: ${{ steps.partitions.outputs.system }}
+      priority: ${{ steps.partitions.outputs.priority }}
+      standard: ${{ steps.partitions.outputs.standard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,35 +46,35 @@ jobs:
         id: partitions
         shell: bash
         run: |
-          software=$(python3 tests/system/ci.py --plan software)
-          system=$(python3 tests/system/ci.py --plan system)
-          printf 'software=%s\nsystem=%s\n' "$software" "$system" >> "$GITHUB_OUTPUT"
+          priority=$(python3 tests/system/ci.py --plan priority)
+          standard=$(python3 tests/system/ci.py --plan standard)
+          printf 'priority=%s\nstandard=%s\n' "$priority" "$standard" >> "$GITHUB_OUTPUT"
       - name: Documentation links
         if: steps.scope.outputs.docs_only == 'true'
         run: python3 scripts/check_docs.py
-  software:
-    name: Software / ${{ matrix.lane }}
+  priority:
+    name: ${{ matrix.name }}
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.software) }}
-    steps:
+      matrix: ${{ fromJSON(needs.scope.outputs.priority) }}
+    steps: &lane_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: startsWith(matrix.lane, 'connected-apps-app-')
+      - if: matrix.app_race
         uses: ./.github/actions/app-race-go
       - uses: ./.github/actions/ci-inputs
         with:
-          go: ${{ startsWith(matrix.lane, 'connected-apps-app-') && 'false' || 'true' }}
+          go: ${{ matrix.app_race && 'false' || 'true' }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
           ocr: ${{ matrix.ocr }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
-      - name: Run existing software checks
+      - name: Run existing ${{ matrix.kind == 'software' && 'software' || 'deterministic system' }} checks
         env:
           CI_LANE: ${{ matrix.lane }}
         run: exec python3 tests/system/ci.py --lane "$CI_LANE"
@@ -82,50 +82,33 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: software-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: evidence/
+          name: ${{ matrix.kind }}-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ matrix.evidence }}
           if-no-files-found: warn
           retention-days: 7
-  system:
-    name: System / ${{ matrix.lane }}
+  release:
+    # Give the priority matrix time to request runners without waiting for tests.
+    name: Release remaining checks
     needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: 'true'
+  standard:
+    name: ${{ matrix.name }}
+    needs: [scope, release]
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.system) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - if: startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins'
-        uses: ./.github/actions/app-race-go
-      - uses: ./.github/actions/ci-inputs
-        with:
-          go: ${{ (startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins') && 'false' || 'true' }}
-          sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
-          ocr: ${{ matrix.ocr }}
-          frontend: ${{ matrix.frontend }}
-          browser: ${{ matrix.browser }}
-      - name: Run existing deterministic system checks
-        env:
-          CI_LANE: ${{ matrix.lane }}
-        run: exec python3 tests/system/ci.py --lane "$CI_LANE"
-      - name: Retain results, including failures
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: system-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            evidence/
-            !evidence/coding-image-inputs/**
-          if-no-files-found: warn
-          retention-days: 7
+      matrix: ${{ fromJSON(needs.scope.outputs.standard) }}
+    steps: *lane_steps
   checks:
     # Branch protection continues to require this exact status.
     name: Ubuntu checks
-    needs: [scope, software, system]
+    needs: [scope, priority, release, standard]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -142,13 +125,13 @@ jobs:
           def passed(needs):
               # A missing/cancelled matrix is never green. Only the explicit docs path may
               # skip code, and scope must itself have completed successfully.
-              if set(needs) != {'scope', 'software', 'system'} or needs['scope'].get('result') != 'success':
+              if set(needs) != {'scope', 'priority', 'release', 'standard'} or needs['scope'].get('result') != 'success':
                   return False
               docs = needs['scope'].get('outputs', {}).get('docs_only')
               if docs not in ('true', 'false'):
                   return False
               expected = 'skipped' if docs == 'true' else 'success'
-              return all(needs[name].get('result') == expected for name in ('software', 'system'))
+              return all(needs[name].get('result') == expected for name in ('priority', 'release', 'standard'))
 
 
           raise SystemExit(0 if passed(json.loads(os.environ['CI_NEEDS'])) else 1)

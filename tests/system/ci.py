@@ -17,6 +17,22 @@ from verify_intelligent_ui import MANAGED_SHARDS
 APPS_RACE_SHARDS = 3
 APPS_RACE_LANES = {f'connected-apps-app-{index}': f'{index}/{APPS_RACE_SHARDS}'
                    for index in range(1, APPS_RACE_SHARDS + 1)}
+# Longer lanes can request a runner while the rest of the matrix is released.
+PRIORITY_LANES = {
+    'github-plugins',
+    'browser-apps',
+    'startup-ui',
+    'plugin-lifecycle-2',
+    'channels-web-1',
+    'connected-apps-app-2',
+    'lint',
+    'go-domains-sqlite',
+    'artifact-plugins',
+    'plugin-lifecycle-3',
+    'channels-web-4',
+    'plugin-lifecycle-1',
+    'tools-provider',
+}
 MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
@@ -136,6 +152,21 @@ def plan(kind):
     ) for name in names])
 
 
+def schedule():
+    rows = []
+    for kind in ('software', 'system'):
+        for entry in plan(kind)['include']:
+            lane = entry['lane']
+            app_race = lane.startswith(('connected-apps-app-', 'plugin-lifecycle-')) or lane == 'connected-apps-plugins'
+            evidence = 'evidence/\n!evidence/coding-image-inputs/**\n' if kind == 'system' else 'evidence/'
+            rows.append(dict(entry, kind=kind, name=f'{kind.title()} / {lane}', app_race=app_race, evidence=evidence))
+    names = {row['lane'] for row in rows}
+    if len(names) != len(rows) or not PRIORITY_LANES or not PRIORITY_LANES < names:
+        raise ValueError('CI schedule must partition all required lanes exactly once')
+    return {group: {'include': [row for row in rows if (row['lane'] in PRIORITY_LANES) == (group == 'priority')]}
+            for group in ('priority', 'standard')}
+
+
 def product_checks(lane, gates):
     selection = ' '.join('--gate ' + gate for gate in gates)
     if lane in ('startup-ui', 'tools-provider'):
@@ -243,7 +274,7 @@ def extended_product_command(lane):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument('--plan', choices=('software', 'system'))
+    action.add_argument('--plan', choices=('software', 'system', 'priority', 'standard'))
     action.add_argument('--lane')
     action.add_argument('--extended-product', choices=EXTENDED_PRODUCT_GATES)
     args = parser.parse_args()
@@ -253,7 +284,8 @@ def main():
     if len(PLUGIN_LIFECYCLE_LANES) != MANAGED_SHARDS:
         parser.error('CI must have one lifecycle job per Connected Apps pair and managed UI shard')
     if args.plan:
-        print(json.dumps(plan(args.plan)))
+        selected = schedule()[args.plan] if args.plan in ('priority', 'standard') else plan(args.plan)
+        print(json.dumps(selected))
         return 0
     lane = args.extended_product or args.lane
     shell = extended_product_command(lane) if args.extended_product else command(lane)

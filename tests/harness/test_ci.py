@@ -682,7 +682,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertRegex(action.split('runs:', 1)[0], r"(?m)^  ocr:\n    description: [^\n]+\n    default: 'true'$")
         ci_workflow = (root / '.github/workflows/ci.yml').read_text()
         self.assertEqual(re.findall(r'(?m)^          ocr: (.+)$', ci_workflow),
-                         ['${{ matrix.ocr }}', '${{ matrix.ocr }}'])
+                         ['${{ matrix.ocr }}'])
         for kind, exempt in (('software', {f'connected-apps-app-{index}' for index in (1, 2, 3)}),
                              ('system', {'mcp-race', 'web-extract-race'} |
                               {f'artifact-race-{index}' for index in (1, 2, 3)})):
@@ -739,7 +739,7 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
             'go.mod', "${{ inputs.sqlite-race-cache == 'true' && 'go.sum' || '' }}",
         ])
         required = (root / '.github/workflows/ci.yml').read_text()
-        self.assertEqual(required.count('sqlite-race-cache: ${{ matrix.sqlite_race_cache }}'), 2)
+        self.assertEqual(required.count('sqlite-race-cache: ${{ matrix.sqlite_race_cache }}'), 1)
         extended = (root / '.github/workflows/regression.yml').read_text().split('  race-sqlite:\n', 1)[1]
         self.assertIn("sqlite-race-cache: 'true'", extended)
 
@@ -1219,7 +1219,7 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
                             "    raise SystemExit(2)\n"
                             "print(sys.argv[-1])\n")
             receipt = root / 'github-output'
-            for invalid in ('', 'software', 'system'):
+            for invalid in ('', 'priority', 'standard'):
                 with self.subTest(invalid=invalid):
                     env = {**os.environ, 'BAD_PLAN': invalid, 'GITHUB_OUTPUT': str(receipt)}
                     result = subprocess.run(['bash', '-eu', '-c', recipe], cwd=root, env=env,
@@ -1229,19 +1229,50 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
                         self.assertFalse(receipt.exists())
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertEqual(receipt.read_text(), 'software=software\nsystem=system\n')
+                        self.assertEqual(receipt.read_text(), 'priority=priority\nstandard=standard\n')
                         receipt.unlink()
+
+    def test_scheduled_lanes_keep_original_scope_and_setup(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/ci.yml').read_text()
+        priority, rest = workflow.split('  release:\n', 1)
+        release, standard = rest.split('  standard:\n', 1)
+        self.assertIn('steps: &lane_steps', priority)
+        self.assertIn('steps: *lane_steps', standard)
+        self.assertIn('needs: scope', release)
+        self.assertIn('needs: [scope, release]', standard)
+        for phase in ('priority', 'standard'):
+            self.assertIn(f'fromJSON(needs.scope.outputs.{phase})', workflow)
+        self.assertIn('if: matrix.app_race', priority)
+        self.assertIn('path: ${{ matrix.evidence }}', priority)
+        expected = {row['lane']: (kind, row) for kind in ('software', 'system') for row in ci.plan(kind)['include']}
+        schedule = ci.schedule()
+        priority_names = {row['lane'] for row in schedule['priority']['include']}
+        self.assertEqual(priority_names, ci.PRIORITY_LANES)
+        all_rows = schedule['priority']['include'] + schedule['standard']['include']
+        self.assertCountEqual([row['lane'] for row in all_rows], expected.keys())
+        for row in all_rows:
+            kind, original = expected[row['lane']]
+            self.assertEqual({key: row[key] for key in original}, original)
+            self.assertEqual(row['kind'], kind)
+            self.assertEqual(row['name'], f"{kind.title()} / {row['lane']}")
+            app_race = row['lane'].startswith('connected-apps-app-') if kind == 'software' else (
+                row['lane'].startswith('plugin-lifecycle-') or row['lane'] == 'connected-apps-plugins')
+            self.assertEqual(row['app_race'], app_race)
+            evidence = 'evidence/\n!evidence/coding-image-inputs/**\n' if kind == 'system' else 'evidence/'
+            self.assertEqual(row['evidence'], evidence)
+        with patch.object(ci, 'PRIORITY_LANES', {'unknown-lane'}), self.assertRaises(ValueError):
+            ci.schedule()
 
     def test_required_check_rejects_missing_failed_and_cancelled_work(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/ci.yml').read_text()
         scope, aggregate = workflow.split('  checks:\n', 1)
         self.assertIn('name: Ubuntu checks', aggregate)
-        self.assertIn('needs: [scope, software, system]', aggregate)
+        self.assertIn('needs: [scope, priority, release, standard]', aggregate)
         self.assertIn('if: always()', aggregate)
         self.assertIn('CI_NEEDS: ${{ toJSON(needs) }}', aggregate)
         self.assertNotIn('actions/checkout', aggregate)
-        self.assertIn('python3 tests/system/ci.py --plan software', scope)
-        self.assertIn('python3 tests/system/ci.py --plan system', scope)
+        self.assertIn('python3 tests/system/ci.py --plan priority', scope)
+        self.assertIn('python3 tests/system/ci.py --plan standard', scope)
         recipe = dedent(aggregate.split('        run: |\n', 1)[1])
 
         def passes(needs):
@@ -1255,7 +1286,7 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
         for docs in ('true', 'false'):
             selected = 'skipped' if docs == 'true' else 'success'
             valid = dict(scope=dict(result='success', outputs=dict(docs_only=docs)),
-                         software=dict(result=selected), system=dict(result=selected))
+                         priority=dict(result=selected), release=dict(result=selected), standard=dict(result=selected))
             self.assertTrue(passes(valid))
             for name in valid:
                 with self.subTest(docs=docs, job=name):
@@ -1263,7 +1294,8 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
                     for status in ('failure', 'cancelled', 'skipped' if selected == 'success' else 'success'):
                         self.assertFalse(passes({**valid, name: dict(result=status)}))
         self.assertFalse(passes(dict(scope=dict(result='success', outputs={}),
-                                       software=dict(result='success'), system=dict(result='success'))))
+                                       priority=dict(result='success'), release=dict(result='success'),
+                                       standard=dict(result='success'))))
 
     def test_model_menu_actual_lifecycle_is_required(self):
         from runner import REGISTRY

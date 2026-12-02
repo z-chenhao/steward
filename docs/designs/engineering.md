@@ -201,7 +201,10 @@ are test levels; using CI does not turn a unit test into an end-to-end test.
 [CI](../../.github/workflows/ci.yml) preserves `Ubuntu checks` as the sole required
 aggregate status. A scope job selects documentation-only checks or the full code
 path. The [CI partition](../../tests/system/ci.py) defines isolated Ubuntu jobs.
-GitHub controls when each job starts.
+The lanes with longer measured durations can request runners as soon as scope
+succeeds. A short release job opens the remaining matrix while those checks
+run. Both matrices use the same setup and evidence rules. GitHub controls when
+each runner starts.
 
 - Software lanes run all `make test lint` work. The Go partitions cover the
   prompt test roots, and `make test-prompts` runs them locally as a focused check.
