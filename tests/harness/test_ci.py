@@ -31,8 +31,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = {row['lane'] for row in ci.plan('system')['include']}
         self.assertIn('coding-development', lanes)
         self.assertEqual(shlex.split(ci.command('coding-development')), [
-            'GOMAXPROCS=2', 'make', '-j2', 'test-coding-environment', 'test-coding-development',
-            'CODING_ENV_EVIDENCE=evidence/coding-environment',
+            'GOMAXPROCS=2', 'make', 'test-coding-development',
             'CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development',
         ])
         dry = subprocess.check_output(['make', '-n', 'test-coding-development'], cwd=root, text=True)
@@ -46,7 +45,12 @@ class CIChecksTests(unittest.TestCase):
 
     def test_coding_container_gate_is_real_required_and_digest_pinned(self):
         root = Path(__file__).resolve().parents[2]
-        self.assertIn('test-coding-environment', shlex.split(ci.command('coding-development')))
+        lanes = {row['lane'] for row in ci.plan('system')['include']}
+        self.assertIn('coding-environment', lanes)
+        self.assertEqual(shlex.split(ci.command('coding-environment')), [
+            'GOMAXPROCS=2', 'make', 'test-coding-environment',
+            'CODING_ENV_EVIDENCE=evidence/coding-environment',
+        ])
         dry = subprocess.check_output(['make', '-n', 'test-coding-environment'], cwd=root, text=True)
         self.assertIn('tests/system/entrypoint.py tests/system/verify_coding_container.py', dry)
         script = (root / 'tests/system/verify_coding_container.py').read_text()
@@ -700,7 +704,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = [lane for kind in ('software', 'system') for lane in ci.plan(kind)['include']]
         selected = {lane['lane'] for lane in lanes if lane['sqlite_race_cache'] == 'true'}
         self.assertEqual(selected, ci.SQLITE_RACE_CACHE_LANES)
-        self.assertTrue({'mcp-race', 'memory-race', 'connected-apps', 'coding-development'} <= selected)
+        self.assertTrue({'mcp-race', 'memory-race', 'connected-apps', 'coding-environment', 'coding-development'} <= selected)
         self.assertFalse({'go', 'lint', 'provider', 'channels-web-1'} & selected)
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         cache_paths = action.split('        cache-dependency-path: |\n', 1)[1].split('    - uses:', 1)[0]

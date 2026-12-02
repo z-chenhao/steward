@@ -81,7 +81,7 @@ RACE = "go test -race -p 1 ./internal/agent ./internal/coding ./internal/compute
 SQLITE_RACE_CACHE_LANES = {
     'go-domains-app', 'connected-apps', 'tool-discovery', 'memory-context', 'memory-race', 'capabilities-race',
     'mcp-race', 'artifact-plugins', 'github-plugins', 'web-access-race', 'web-plugins',
-    'coding-development',
+    'coding-environment', 'coding-development',
     *ARTIFACT_RACE_LANES, 'web-extract-race',
 }
 
@@ -91,6 +91,8 @@ def plan(kind):
         names = tuple(SOFTWARE)
     else:
         names = (
+            'coding-environment',
+            'coding-development',
             'memory-context',
             'memory-race',
             'artifact-plugins',
@@ -106,7 +108,6 @@ def plan(kind):
             'connected-apps-plugins',
             *PLUGIN_LIFECYCLE_LANES,
             'startup-ui',
-            'coding-development',
             'tools-provider',
             *CHANNEL_LANES,
             'main-tasks',
@@ -189,10 +190,10 @@ def command(lane):
         shard = ARTIFACT_RACE_LANES[lane]
         return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory\n'
                 f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {shard} --exclude-part memory')
+    if lane == 'coding-environment':
+        return 'GOMAXPROCS=2 make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment'
     if lane == 'coding-development':
-        return ('GOMAXPROCS=2 make -j2 test-coding-environment test-coding-development '
-                'CODING_ENV_EVIDENCE=evidence/coding-environment '
-                'CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development')
+        return 'GOMAXPROCS=2 make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development'
     if lane == 'memory-context':
         return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}'"
     if lane == 'memory-race':
