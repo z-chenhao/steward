@@ -15,7 +15,20 @@ import (
 	"github.com/z-chenhao/assistant/internal/config"
 	"github.com/z-chenhao/assistant/internal/llm/bridge"
 	"github.com/z-chenhao/assistant/internal/media/ocr"
+	"github.com/z-chenhao/assistant/internal/startup"
 )
+
+func openStartupBroker(ctx context.Context, cfg *config.Config, configPath string) (func(), error) {
+	if _, external := os.LookupEnv("STEWARD_NATS_URL"); configPath != "" || external {
+		return func() {}, nil
+	}
+	broker, err := startup.OpenLocalBroker(ctx, cfg.App.DataRoot)
+	if err != nil {
+		return nil, err
+	}
+	cfg.NATS.URL = broker.URL()
+	return broker.Close, nil
+}
 
 // A source build and an installed bundle share the same relative layout. Use
 // the executable, never cwd: users can launch Steward from any working directory.

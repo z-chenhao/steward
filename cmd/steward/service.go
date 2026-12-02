@@ -17,7 +17,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/llm/secret"
 	"github.com/z-chenhao/assistant/internal/operations/service"
-	"github.com/z-chenhao/assistant/internal/startup"
 )
 
 func runService(ctx context.Context, options commandOptions, out io.Writer) error {
@@ -167,14 +166,11 @@ func runBackground(ctx context.Context, manager *service.Manager, root string, o
 		}
 		cfg.Web = &web.Config{Listen: "127.0.0.1:8787"}
 	}
-	if _, external := os.LookupEnv("STEWARD_NATS_URL"); configPath == "" && !external {
-		broker, e := startup.OpenLocalBroker(ctx, cfg.App.DataRoot)
-		if e != nil {
-			return e
-		}
-		defer broker.Close()
-		cfg.NATS.URL = broker.URL()
+	closeBroker, err := openStartupBroker(ctx, &cfg, configPath)
+	if err != nil {
+		return err
 	}
+	defer closeBroker()
 	application, err := app.OpenRuntime(ctx, cfg, options.testBridge, options.testSecrets)
 	if err != nil {
 		return err
