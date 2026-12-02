@@ -58,6 +58,36 @@ class CodingImageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prep.check_output_path(self.repo / '.git' / 'objects')
 
+    def test_locked_dependency_retry_only_for_idle_timeout_within_stage_budget(self):
+        command = ['npm', 'ci', '--ignore-scripts']
+        name = 'node-dependencies-1'
+        scenarios = (
+            ('clean', [], [(name, 600)], False, 30),
+            ('recovered', ['EIDLETIMEOUT'], [(name, 600), (name + '-retry', 570)], False, 30),
+            ('persistent', ['EIDLETIMEOUT', 'EIDLETIMEOUT'], [(name, 600), (name + '-retry', 570)], True, 30),
+            ('integrity', ['EINTEGRITY'], [(name, 600)], True, 30),
+            ('expired', ['EIDLETIMEOUT'], [(name, 600)], True, 600),
+        )
+        for label, failures, expected, raises, elapsed in scenarios:
+            with self.subTest(label=label):
+                attempts = []
+
+                def run(stage, args, timeout):
+                    self.assertEqual(args, command)
+                    attempts.append((stage, timeout))
+                    if len(attempts) <= len(failures):
+                        code = failures[len(attempts) - 1]
+                        (self.base / (stage + '.log')).write_text(f'npm error code {code}\n')
+                        raise prep.StageFailed(stage)
+
+                with patch.object(prep.time, 'monotonic', side_effect=[100, 100 + elapsed]):
+                    if raises:
+                        with self.assertRaises(prep.StageFailed):
+                            prep.install_locked_node_dependencies(run, self.base, name, command)
+                    else:
+                        prep.install_locked_node_dependencies(run, self.base, name, command)
+                self.assertEqual(attempts, expected)
+
     def test_ready_publication_follows_container_cleanup(self):
         artifacts = self.repo / 'scripts'
         artifacts.mkdir()
