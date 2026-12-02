@@ -123,7 +123,7 @@ def product_checks(lane, gates):
     selection = ' '.join('--gate ' + gate for gate in gates)
     if lane in ('startup-ui', 'tools-provider'):
         selection += ' --split-product-gates'
-    cap_gate_cpus = lane in ('tools-provider', 'startup-ui', 'channels-web-4')
+    cap_gate_cpus = lane in ('tools-provider', 'channels-web-4')
     if lane == 'main-tasks' or cap_gate_cpus:
         selection += ' --gate-jobs 2'
     cpu_limit = 'GOMAXPROCS=2 ' if cap_gate_cpus else ''
