@@ -770,6 +770,8 @@ func testDelegationOutOfOrderCompletionBeforeParentWaitKeepsCallOrder(t *testing
 		installDelegationPlugin(t, s, r)
 	}
 	c, run, gen, calls := childAdmission(t, s, r, a, p, `{"task":"first child result"}`, `{"task":"second child result"}`)
+	stopRenewing := keepRunClaim(r, c)
+	defer stopRenewing()
 	ctx := context.Background()
 	ts := r.ToolStore(c)
 	invs, err := ts.Accept(ctx, gen.Request.GenerationID, calls, run.Tools)
@@ -811,6 +813,7 @@ func testDelegationOutOfOrderCompletionBeforeParentWaitKeepsCallOrder(t *testing
 	if err != nil || !reflect.DeepEqual(results, again) {
 		t.Fatal("completed result was not reused", again, err)
 	}
+	stopRenewing()
 	if err = executeTaskRun(t, a, r, ctx, c); err != nil {
 		t.Fatal(err)
 	}
