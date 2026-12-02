@@ -23,6 +23,45 @@ def events(names, package=race.SQLITE):
 
 
 class SQLiteRaceInventoryTests(unittest.TestCase):
+    def test_tool_discovery_keeps_exact_package_trees_and_fails_on_missing_owner(self):
+        module = 'github.com/z-chenhao/assistant'
+        owned_paths = ('internal/plugin/tooldiscovery', 'internal/plugin/tooldiscovery/contract',
+                       'internal/plugin/skilllibrary', 'internal/plugin/skilllibrary/contract',
+                       'internal/skill', 'internal/tool')
+        owned = [f'{module}/{path}' for path in owned_paths]
+        packages = [race.BRIDGE, race.RECORDER, race.SQLITE, *owned, f'{module}/internal/tool/mcp',
+                    f'{module}/internal/plugin/skilllibrary_helpers']
+        self.assertEqual(race.groups(packages, 'tool-discovery'),
+                         [('remainder', [race.SQLITE]), ('tool-discovery-packages', owned)])
+        with self.assertRaisesRegex(ValueError, 'missing tool-discovery race package inventory'):
+            race.groups([package for package in packages if package != f'{module}/internal/tool'],
+                        'tool-discovery')
+
+    def test_tool_discovery_rejects_batches_over_the_original_package_timeout(self):
+        isolated = 'TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit'
+        names = set(race.SERIAL_SQLITE) | {'TestToolDiscoveryFirst', 'TestToolDiscoverySecond'}
+        for elapsed, code in ((299, 0), (301, 1), (None, 1)):
+            def execute(command, env, output, stopped, metrics, *, stderr_path=None):
+                metrics.update(owned_group_drained=True, cpu_seconds=.01)
+                if '-list' in command:
+                    output.write_text('\n'.join(sorted(names)) + '\nok\t' + race.SQLITE + '\t0.01s\n')
+                else:
+                    selected = command[command.index('-run') + 1][2:-2].split('|')
+                    rows = events(selected)
+                    self.assertIn('-timeout=15m', command)
+                    if elapsed is not None:
+                        rows[-1]['Elapsed'] = elapsed
+                    output.write_text('\n'.join(map(json.dumps, rows)))
+                return 0
+            with self.subTest(elapsed=elapsed), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(race, 'run_command', side_effect=execute), \
+                 patch.object(race, 'cpu_budget', return_value=4), patch.object(race.sys, 'stderr'):
+                result = race.run_remainder([race.SQLITE], Path(directory), threading.Event(),
+                                            pattern=race.TOOL_DISCOVERY_PATTERN)
+                self.assertEqual(result['returncode'], code)
+                self.assertEqual(result['isolated_tests'], [isolated])
+                self.assertTrue(result['selection_complete'])
+
     def test_migration_shards_require_every_upgrade_to_pass_once(self):
         root = race.SQLITE_MIGRATION_HISTORY
         catalog = Path(race.__file__).resolve().parents[2] / 'internal/agent/sqlite/migrations'
@@ -207,7 +246,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             path = Path(directory) / 'events.log'
             good = events(names)
             path.write_text('\n'.join(map(json.dumps, good)))
-            self.assertEqual(set(race.root_verdict(path, names, race.SQLITE)), set(names))
+            self.assertEqual(set(race.root_verdict(path, names, race.SQLITE)['tests']), set(names))
             broken = [good[1:], good + [good[0]], good[:-1],
                       good + [dict(Action='pass', Package=race.SQLITE, Test='TestUnexpected')],
                       [dict(good[0], Action='fail'), *good[1:]],

@@ -17,7 +17,7 @@ import time
 from ci import command as ci_command
 from race import (
     APP, APP_PATTERN, BRIDGE, MEMORY_PATTERN, RECORDER, SERIAL_SQLITE, SQLITE,
-    SQLITE_MIGRATION_HISTORY, SQLITE_PATTERNS, cpu_budget, partitions, timing_hints,
+    SQLITE_MIGRATION_HISTORY, SQLITE_PATTERNS, TOOL_DISCOVERY_PATTERN, cpu_budget, partitions, timing_hints,
 )
 from runner import parse_shard, run_command, source_state
 
@@ -27,7 +27,7 @@ OTHER_DEADLINE_PACKAGES = (BRIDGE, RECORDER, APP.rsplit('/', 1)[0] + '/computer/
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
 REQUIRED_RACE_PATTERNS = {
     'app': (APP_PATTERN,),
-    'sqlite': (MEMORY_PATTERN, *(SQLITE_PATTERNS[part] for part in
+    'sqlite': (MEMORY_PATTERN, TOOL_DISCOVERY_PATTERN, *(SQLITE_PATTERNS[part] for part in
                                 ('apps-sqlite', 'artifact-sqlite', 'capabilities-sqlite',
                                  'github-sqlite', 'mcp-sqlite'))),
 }
@@ -63,7 +63,7 @@ def sqlite_make_race_recipes():
     # The required Web jobs split test-web-access. Their Memory exclusions
     # already have an owner in REQUIRED_RACE_PATTERNS.
     output = subprocess.check_output(['make', '--no-print-directory', '-n',
-                                      'test-web-access', 'test-tool-discovery', 'WEB_MEMORY_RACE_SKIP='],
+                                      'test-web-access', 'WEB_MEMORY_RACE_SKIP='],
                                      cwd=ROOT, text=True)
     selectors = []
     for line in output.splitlines():

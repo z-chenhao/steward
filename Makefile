@@ -62,7 +62,7 @@ test-go-domains:
 
 # Both real discovery entry points keep their own frozen authority and replay.
 test-tool-discovery:
-	go test -race -p 1 -timeout=15m ./internal/plugin/tooldiscovery/... ./internal/plugin/skilllibrary/... ./internal/skill ./internal/tool ./internal/agent/sqlite -run '^Test(ToolDiscovery.*|ChildStorage.*|ToolSearch.*|LegacyMainLoadsOneOf500.*|LoadedToolSurvivesApproval.*|MigrationCatalogContainsEveryForwardSource|Skill.*)$$' -count=1
+	python3 tests/system/race.py --part tool-discovery
 
 # Deterministic connector contracts; live network checks are explicitly opt-in.
 test-web-access: test-web-access-core test-web-access-extract

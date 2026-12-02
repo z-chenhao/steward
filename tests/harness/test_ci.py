@@ -385,13 +385,11 @@ class CIChecksTests(unittest.TestCase):
 
     def test_tool_discovery_requires_owned_races_and_forward_schema_catalog(self):
         self.assertEqual(ci.command('tool-discovery'), 'make test-tool-discovery')
-        recipe = subprocess.check_output(['make', '-n', 'test-tool-discovery'],
+        recipe = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-tool-discovery'],
             cwd=Path(__file__).resolve().parents[2], text=True)
-        args = shlex.split(recipe)
-        for flag in ('-race', '-count=1', '-timeout=15m', './internal/agent/sqlite'):
-            self.assertIn(flag, args)
+        self.assertEqual(shlex.split(recipe), ['python3', 'tests/system/race.py', '--part', 'tool-discovery'])
         self.assertIn('TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit', race.SERIAL_SQLITE)
-        pattern = args[args.index('-run') + 1]
+        pattern = race.TOOL_DISCOVERY_PATTERN
         for name in ('TestToolDiscoveryOriginal288FrozenRankings',
                      'TestToolDiscoveryActualNative500AndWorkerCodeSearchWithoutGrantingAccess',
                      'TestToolDiscoveryAcceptedCacheQuarantineAndOldVMFences',
@@ -793,12 +791,10 @@ class CIChecksTests(unittest.TestCase):
         web_races = [command for command in ci_commands if './internal/agent/sqlite' in command]
         self.assertTrue(all('-race' in command for command in web_races))
         other_races = {name for name in sqlite_roots
-                       if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS['sqlite'])}
+                       if any(re.search(pattern, name) for pattern in REQUIRED_RACE_PATTERNS['sqlite']
+                              if pattern != race.TOOL_DISCOVERY_PATTERN)}
         web_coverage = {name for name in sqlite_roots if selected(name, web_races)}
-        discovery = shlex.split(ci.command('tool-discovery'))
-        discovery_recipe = shlex.split(subprocess.check_output(
-            [discovery[0], '--no-print-directory', '-n', *discovery[1:]], cwd=root, text=True))
-        discovery_coverage = {name for name in sqlite_roots if selected(name, [discovery_recipe])}
+        discovery_coverage = {name for name in sqlite_roots if re.fullmatch(race.TOOL_DISCOVERY_PATTERN, name)}
         self.assertIn('TestWebPluginExtractActualHTMLPDFUpgradeRetainedResourcesRollbackAndDisable',
                       web_coverage - other_races)
         self.assertIn('TestToolDiscoveryActualChildrenAndGrandchildrenKeepRootVersion',

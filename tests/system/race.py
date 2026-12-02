@@ -28,6 +28,12 @@ RECORDER = 'github.com/z-chenhao/assistant/internal/observability/sqlite'
 SQLITE = 'github.com/z-chenhao/assistant/internal/agent/sqlite'
 APP = 'github.com/z-chenhao/assistant/internal/app'
 RSI = 'github.com/z-chenhao/assistant/internal/rsi'
+TOOL_DISCOVERY_PATTERN = (
+    r'^Test(ToolDiscovery.*|ChildStorage.*|ToolSearch.*|LegacyMainLoadsOneOf500.*|'
+    r'LoadedToolSurvivesApproval.*|MigrationCatalogContainsEveryForwardSource|Skill.*)$'
+)
+TOOL_DISCOVERY_PACKAGE_TREES = ('internal/plugin/tooldiscovery', 'internal/plugin/skilllibrary')
+TOOL_DISCOVERY_PACKAGES = ('internal/skill', 'internal/tool')
 APP_PATTERN = '^Test(ConnectedApps|Apps)'
 APPS_SQLITE_PATTERN = r'^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)'
 GITHUB_SQLITE_PATTERN = r'^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$'
@@ -44,7 +50,8 @@ APP_DEADLINE_TESTS = {
     'TestAppsDirectoryActualSourcePolicyPagesVersionAndColdLifecycle',
     'TestGitHubDefaultProductionControlPollAndColdLifecycle',
 }
-RACE = ['go', 'test', '-race', '-count=1', '-timeout=15m']
+PACKAGE_TIMEOUT_MINUTES = 15
+RACE = ['go', 'test', '-race', '-count=1', f'-timeout={PACKAGE_TIMEOUT_MINUTES}m']
 MEMORY_PATTERN = 'Memory|Layered|Semantic|AutomaticRecall|Recall|Forget|Evidence|ObjectIDs|RootFailureNotice|ExperienceApproved'
 TEN_MINUTE_RACE = ['go', 'test', '-race', '-count=1', '-timeout=10m']
 # The approval roots share a five-second context across three Drain phases.
@@ -89,6 +96,15 @@ def groups(packages, part=None, *, exclude_rsi=False, include_rsi=False):
             any(not isinstance(p, str) or not p.startswith('github.com/z-chenhao/assistant/') or
                 any(c.isspace() for c in p) for p in packages)):
         raise ValueError('invalid or incomplete Go package inventory')
+    if part == 'tool-discovery':
+        module = SQLITE.removesuffix('/internal/agent/sqlite')
+        roots = tuple(f'{module}/{path}' for path in TOOL_DISCOVERY_PACKAGE_TREES)
+        exact = {f'{module}/{path}' for path in TOOL_DISCOVERY_PACKAGES}
+        if not (set(roots) | exact) <= set(packages):
+            raise ValueError('missing tool-discovery race package inventory')
+        related = [package for package in packages
+                   if package in exact or any(package == root or package.startswith(root + '/') for root in roots)]
+        return [('remainder', [SQLITE]), ('tool-discovery-packages', related)]
     if part in ('app', 'apps'):
         if APP not in packages:
             raise ValueError('missing App package inventory')
@@ -191,11 +207,11 @@ def root_verdict(path, expected, package):
             observed[name] += 1
             outcomes[name] = dict(outcome=action, elapsed_seconds=event.get('Elapsed'))
         elif not name and event.get('Package') == package and action in ('pass', 'skip', 'fail'):
-            packages.append(action)
-    if (observed != Counter(expected) or packages != ['pass'] or
+            packages.append(event)
+    if (observed != Counter(expected) or len(packages) != 1 or packages[0]['Action'] != 'pass' or
             any(row['outcome'] == 'fail' for row in outcomes.values())):
         raise ValueError('missing, duplicate, unexpected or failed Go roots')
-    return outcomes
+    return dict(tests=outcomes, package_test_seconds=packages[0].get('Elapsed'))
 
 
 def drive_batch(job, folder, stopped, package):
@@ -213,7 +229,7 @@ def drive_batch(job, folder, stopped, package):
         result['expected_tests'] = expected
         if code == 0:
             try:
-                result['tests'] = root_verdict(output, expected, package)
+                result.update(root_verdict(output, expected, package))
             except (ValueError, OSError, KeyError) as error:
                 result.update(returncode=125, evidence_error=str(error))
     if result['returncode']:
@@ -270,7 +286,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
     artifact = pattern == ARTIFACT_SQLITE_PATTERN
-    if artifact or pattern == MCP_SQLITE_PATTERN:
+    if artifact or pattern in (MCP_SQLITE_PATTERN, TOOL_DISCOVERY_PATTERN):
         flags = [*flags, '-p=1']
     discovery, metrics = flags + ['-list', '.', SQLITE], {}
     listing = folder / 'sqlite-list.log'
@@ -316,7 +332,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     if selected == [SQLITE] and (
             (memory and shard is not None)
             or (not memory and pattern is None and exclude_part == 'sqlite-history')
-            or (pattern == CAPABILITIES_SQLITE_PATTERN and shard is not None)):
+            or (pattern == CAPABILITIES_SQLITE_PATTERN and shard is not None)
+            or pattern == TOOL_DISCOVERY_PATTERN):
         sqlite_workers = budget
     worker_cpus = None if native_parallelism else 1
     if sharded_artifact:
@@ -359,9 +376,20 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     # wait4 in run_command measures each owned child independently, so summing
     # concurrent workers does not double-count global RUSAGE_CHILDREN deltas.
     costs = [metrics.get('cpu_seconds'), *[w.get('cpu_seconds') for w in workers]]
+    if pattern == TOOL_DISCOVERY_PATTERN and all(w['returncode'] == 0 for w in workers):
+        elapsed = [worker.get('package_test_seconds') for worker in workers]
+        if not all(type(seconds) in (float, int) and math.isfinite(seconds) and seconds >= 0 for seconds in elapsed):
+            row['evidence_error'] = 'missing tool-discovery package runtimes'
+        else:
+            row['package_test_seconds'] = sum(elapsed)
+            if row['package_test_seconds'] >= PACKAGE_TIMEOUT_MINUTES * 60:
+                row['evidence_error'] = 'combined tool-discovery tests exceeded the original package timeout'
+        if 'evidence_error' in row:
+            print(row['evidence_error'], file=sys.stderr, flush=True)
     return dict(row, expected_tests=names, isolated_tests=serial + history, cpu_budget=budget, workers=workers,
                 selection_complete=observed == Counter(names),
-                returncode=0 if drained and observed == Counter(names) and all(w['returncode'] == 0 for w in workers) else 1,
+                returncode=0 if (drained and 'evidence_error' not in row and observed == Counter(names)
+                                 and all(w['returncode'] == 0 for w in workers)) else 1,
                 owned_group_drained=drained,
                 cpu_seconds=sum(costs) if all(c is not None for c in costs) else None,
                 wall_seconds=time.monotonic() - started)
@@ -430,15 +458,18 @@ def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
     if parsed_shard is not None and part not in ('app', 'apps', 'sqlite', 'sqlite-history', 'memory', *SQLITE_PATTERNS):
         raise ValueError('sharding is only supported for App and SQLite race parts')
     source = source_state()
-    packages = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
+    list_command = ['go', 'list']
+    if part == 'tool-discovery':
+        list_command.append('-race')
+    packages = subprocess.check_output([*list_command, './...'], text=True).splitlines()
     plan = groups(packages, part, exclude_rsi=exclude_part == 'rsi', include_rsi=include_rsi)
     selected_packages = [p for _, selected in plan for p in selected]
     if parsed_shard is not None:
         folder = Path(f'evidence/race-{part}-shard-{parsed_shard[0]}-of-{parsed_shard[1]}')
     else:
-        folder = Path(f'evidence/race-{part}' if part in ('app', 'apps') else 'evidence/race')
+        folder = Path(f'evidence/race-{part}' if part in ('app', 'apps', 'tool-discovery') else 'evidence/race')
     folder.mkdir(parents=True, exist_ok=True)
-    for name in ('bridge', 'recorder', 'remainder', 'other-packages'):
+    for name in ('bridge', 'recorder', 'remainder', 'other-packages', 'tool-discovery-packages'):
         (folder / (name + '.log')).unlink(missing_ok=True)
     for pattern in ('sqlite-*.log', 'app-*.log', 'rsi-*.log'):
         for path in folder.glob(pattern):
@@ -462,14 +493,17 @@ def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
                 row = run_migration_history(folder, stopped, parsed_shard)
             elif name == 'remainder':
                 row = run_remainder(selected, folder, stopped, memory=part == 'memory',
-                                    pattern=SQLITE_PATTERNS.get(part), shard=parsed_shard,
+                                    pattern=(TOOL_DISCOVERY_PATTERN if part == 'tool-discovery' else SQLITE_PATTERNS.get(part)),
+                                    shard=parsed_shard,
                                     exclude_part=exclude_part)
             elif name in ('app', 'rsi'):
                 row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.',
                                           shard=parsed_shard)
             else:
                 command, metrics, env = RACE + selected, {}, os.environ.copy()
-                if name == 'other-packages':
+                if name == 'tool-discovery-packages':
+                    command = RACE + ['-json', '-p', '1', '-run', TOOL_DISCOVERY_PATTERN, *selected]
+                elif name == 'other-packages':
                     command.insert(len(RACE), f'-p={max(1, cpu_budget() - 1)}')
                     env['GOMAXPROCS'] = '1'
                 started = time.monotonic()
@@ -497,7 +531,7 @@ def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', *SQLITE_PATTERNS])
+    parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', 'tool-discovery', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for App and SQLite race parts')
     parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history', 'rsi'],
                         help='Omit roots covered by a separate required race part')
