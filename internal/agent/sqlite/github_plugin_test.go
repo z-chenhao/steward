@@ -184,7 +184,7 @@ func githubLongSource(t *testing.T, id *atomic.Int64, beforeIdentity func(http.R
 
 func TestGitHubPluginActualNativeInflightUpgradeRollbackDisableAndCold(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, t.TempDir())
+	s, err := Open(ctx, stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +510,7 @@ func TestGitHubV67SourceMethodMigrationKeepsOriginalPendingMainAndRows(t *testin
 
 func TestGitHubPluginLateForgetCannotAcceptSourceOrRecipe(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, t.TempDir())
+	s, err := Open(ctx, stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ func TestGitHubPluginPreservesOriginalRowAndQuotaFailureOrder(t *testing.T) {
 	for _, mode := range []string{"history-final-invalid-time", "quota-before-later-invalid-identity", "exactly-full", "one-over-limit", "lookahead-failed"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			s, err := Open(ctx, t.TempDir())
+			s, err := Open(ctx, stateFixtureRoot(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -739,7 +739,7 @@ func TestGitHubPluginRejectsOversizedPageAndRecoversAfterRestart(t *testing.T) {
 
 func TestGitHubPluginDefaultCadenceAndReadOnlyHealthUseAcceptedInterval(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, t.TempDir())
+	s, err := Open(ctx, stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -787,7 +787,7 @@ func TestGitHubPluginMechanicallyAcceptedBadPlansCannotCommitPartialOrEscape(t *
 	for _, fault := range []string{"duplicate", "foreign-row", "early-complete", "replay-page", "override-owner-interval"} {
 		t.Run(fault, func(t *testing.T) {
 			ctx := context.Background()
-			s, err := Open(ctx, t.TempDir())
+			s, err := Open(ctx, stateFixtureRoot(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -829,7 +829,7 @@ func TestGitHubPluginBadInitialPlanCannotReadCredentialOrSource(t *testing.T) {
 	for _, fault := range []string{"first-early-complete", "first-skip-page", "first-fabricated-count"} {
 		t.Run(fault, func(t *testing.T) {
 			ctx := context.Background()
-			s, err := Open(ctx, t.TempDir())
+			s, err := Open(ctx, stateFixtureRoot(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -870,7 +870,7 @@ func TestGitHubPluginLastStepGuardianAndActualStorageFailureStayDistinct(t *test
 	for _, mode := range []string{"quarantine", "storage"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			s, err := Open(ctx, t.TempDir())
+			s, err := Open(ctx, stateFixtureRoot(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -923,7 +923,7 @@ func TestGitHubPluginExpandedMethodSpendsOriginalScanBudget(t *testing.T) {
 	for _, mode := range []string{"default", "large-method"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			s, err := Open(ctx, t.TempDir())
+			s, err := Open(ctx, stateFixtureRoot(t))
 			if err != nil {
 				t.Fatal(err)
 			}

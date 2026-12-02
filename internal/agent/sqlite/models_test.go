@@ -24,7 +24,7 @@ func modelInput() llm.ProfileInput {
 		Compatibility: llm.Compatibility{ToolResultFormat: "openai"}, Capabilities: llm.Capabilities{TextInput: true}}
 }
 
-var modelFixtureSeed = sync.OnceValues(func() ([]byte, error) {
+var stateFixtureSeed = sync.OnceValues(func() ([]byte, error) {
 	root, err := os.MkdirTemp("", "steward-model-fixture-")
 	if err != nil {
 		return nil, err
@@ -45,11 +45,11 @@ var modelFixtureSeed = sync.OnceValues(func() ([]byte, error) {
 	return os.ReadFile(path)
 })
 
-func openModels(t *testing.T) *Store {
+func stateFixtureRoot(t *testing.T) string {
 	t.Helper()
 	// These fixtures exercise the stores after migration. Leave identity and
 	// initial event creation to Open on each independent clone.
-	seed, err := modelFixtureSeed()
+	seed, err := stateFixtureSeed()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,12 @@ func openModels(t *testing.T) *Store {
 	if err := errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(context.Background(), root)
+	return root
+}
+
+func openModels(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
