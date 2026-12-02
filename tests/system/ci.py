@@ -71,8 +71,8 @@ EXTENDED_PRODUCT_GATES = {
     'channels-web-4': ('channels', 'delivery', 'ui-interactions', 'terminal-input'),
     'plugin-lifecycle-1': ('children', 'foundation'),
     'plugin-lifecycle-2': ('computer', 'codemode'),
-    'plugin-lifecycle-3': ('model-menu-plugins', 'computer-use', 'github-plugins'),
-    'plugin-lifecycle-4': ('tui', 'code-recovery', 'scheduling'),
+    'plugin-lifecycle-3': ('model-menu-plugins', 'computer-use', 'github-plugins', 'tui'),
+    'plugin-lifecycle-4': ('code-recovery', 'scheduling'),
 }
 MEMORY_GATES = ('memory-maintenance', 'recall')
 CAPABILITIES = ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business')
