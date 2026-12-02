@@ -283,8 +283,12 @@ def main(argv=None):
         if args.gate_jobs == 1:
             rows = [row for name in names for row in drive(name)]
         else:
+            # Keep the terminal startup deadline independent of the browser workload.
+            remaining = [name for name in names if name != 'startup']
+            results = {'startup': drive('startup')} if 'startup' in names else {}
             with ThreadPoolExecutor(max_workers=args.gate_jobs) as pool:
-                rows = [row for result in pool.map(drive, names) for row in result]
+                results.update(zip(remaining, pool.map(drive, remaining)))
+            rows = [row for name in names for row in results[name]]
     finally:
         for sig, handler in handlers.items(): signal.signal(sig, handler)
     stable = before == source_state() and binary_hash == hashlib.sha256(binary.read_bytes()).hexdigest()

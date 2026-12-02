@@ -541,6 +541,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('--suite core --package other --exclude-required-races', ci.command('go'))
         self.assertIn('intelligent-ui', ci.SYSTEM['startup-ui'])
         self.assertIn('--split-product-gates', ci.command('startup-ui'))
+        self.assertIn('--gate-jobs 2', ci.command('startup-ui'))
         self.assertEqual(EXTENDED_GATE_ARGS['intelligent-ui'], ('--visual-only',))
         hosted = {lane: browser for lane, browser in self.extended_product_lanes()
                   if lane.startswith('plugin-lifecycle-')}
