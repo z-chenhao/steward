@@ -41,10 +41,23 @@ SOFTWARE = {
     'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
                        "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory --exclude-part capabilities-sqlite'"),
     'browser-infra': 'GOMAXPROCS=2 make -j3 test-browser-web test-infra WEB_BROWSER_GO_CPUS=1',
-    'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
-             'npm test --prefix runtime/javascript\n'
-             'make -j2 test-browser-apps-client test-browser-apps-composition test-browser-apps-resources '
-             'test-browser-apps-settings-view test-browser-apps-connect-view'),
+    'lint': """\
+(
+    export GOMAXPROCS=2
+    make lint
+    npm run check --prefix web
+    npm test --prefix web
+    npm test --prefix runtime/javascript
+) &
+software=$!
+GOMAXPROCS=2 make -j2 test-browser-apps-client test-browser-apps-composition test-browser-apps-resources \\
+    test-browser-apps-settings-view test-browser-apps-connect-view &
+browser=$!
+result=0
+wait "$software" || result=$?
+wait "$browser" || result=$?
+exit "$result"
+""",
 }
 SYSTEM = {
     'startup-ui': ('startup', 'intelligent-ui', 'ui-interactions', 'capability-form-plugins'),

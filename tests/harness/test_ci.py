@@ -233,8 +233,9 @@ class CIChecksTests(unittest.TestCase):
         selected = ['test-browser-web']
         for lane in ('browser-apps', 'lint'):
             self.assertEqual(lanes[lane]['browser'], 'true')
-            browser_job, = [shlex.split(line) for line in ci.command(lane).splitlines()
-                            if line.startswith('make -j2 test-browser-apps-')]
+            recipe = ci.command(lane).replace("\\\n", "").splitlines()
+            commands = [shlex.split(line.removeprefix('GOMAXPROCS=2 ').removesuffix(' &')) for line in recipe]
+            browser_job, = [args for args in commands if args[:2] == ['make', '-j2']]
             selected.extend(browser_job[2:])
         self.assertEqual(len(selected), len(set(selected)))
         self.assertCountEqual(
@@ -697,10 +698,33 @@ class CIChecksTests(unittest.TestCase):
     def test_lint_shares_frontend_setup_without_losing_checks(self):
         software = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(software['lint']['frontend'], 'true')
-        self.assertEqual(ci.command('lint').splitlines()[:-1], [
-            'make lint', 'npm run check --prefix web', 'npm test --prefix web',
-            'npm test --prefix runtime/javascript',
-        ])
+        browser = ('make:-j2 test-browser-apps-client test-browser-apps-composition '
+                   'test-browser-apps-resources test-browser-apps-settings-view test-browser-apps-connect-view')
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder)
+            for name in ('make', 'npm'):
+                stub = tools / name
+                stub.write_text("""#!/bin/sh
+set -eu
+[ "$GOMAXPROCS" = 2 ]
+name=${0##*/}
+printf '%s:%s\\n' "$name" "$*"
+if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
+""")
+                stub.chmod(0o700)
+            for failing, expected in (
+                ('', (0, 'make:lint', 'npm:run check --prefix web', 'npm:test --prefix web',
+                      'npm:test --prefix runtime/javascript', browser)),
+                ('make:lint', (17, 'make:lint', browser)),
+                ('make:-j2', (17, 'make:lint', 'npm:run check --prefix web', 'npm:test --prefix web',
+                              'npm:test --prefix runtime/javascript', browser)),
+            ):
+                with self.subTest(failing=failing):
+                    env = {**os.environ, 'PATH': folder + os.pathsep + os.environ['PATH'], 'FAIL_LINT_STEP': failing}
+                    result = subprocess.run(['bash', '-eu', '-c', ci.command('lint')], cwd=folder, env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, expected[0], result.stderr)
+                    self.assertCountEqual(result.stdout.splitlines(), expected[1:])
 
     def test_sqlite_race_builds_have_a_separate_go_cache(self):
         root = Path(__file__).resolve().parents[2]
