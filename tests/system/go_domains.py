@@ -120,7 +120,26 @@ def delegate_web_bootstrap(selected, selector, race_recipes):
     return ordinary, flags, delegated
 
 
+def connected_apps_web_race():
+    recipe = shlex.split(ci_command('connected-apps'))
+    output = subprocess.check_output([recipe[0], '--no-print-directory', '-n', *recipe[1:]],
+                                     cwd=ROOT, text=True)
+    commands = [shlex.split(line) for line in output.splitlines()]
+    command, = (args for args in commands if './internal/interaction/web' in args and '-race' in args)
+    go_index = command.index('go')
+    selector = command[command.index('-run'):-1]
+    if (command[go_index:go_index + 3] != ['go', 'test', '-race'] or command[-1] != '-count=1' or
+            len(selector) % 2 or selector[::2] not in (['-run'], ['-run', '-skip'])):
+        raise ValueError('unsupported required Connected Apps Web race: ' + shlex.join(command))
+    return selector
+
+
 def delegated_roots(part, names):
+    if part == 'web':
+        selector = connected_apps_web_race()
+        if any('/' in pattern for pattern in selector[1::2]):
+            return set()
+        return {name for name in names if matches(name, selector)}
     patterns = REQUIRED_RACE_PATTERNS[part]
     direct_races = sqlite_make_race_recipes() if part == 'sqlite' else ()
     return {name for name in names if any(re.search(pattern, name) for pattern in patterns)
@@ -184,8 +203,6 @@ def root_groups(names, shard, workers, isolated, costs):
 
 
 def main(part, shard, workers, folder, suite='domains', *, exclude_required_races=False):
-    if exclude_required_races and part not in (*REQUIRED_RACE_PATTERNS, 'other'):
-        raise ValueError('--exclude-required-races requires the App, SQLite or remaining packages check')
     try:
         folder.mkdir(parents=True)
     except FileExistsError:

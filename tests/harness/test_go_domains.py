@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 import go_domains
 
@@ -62,6 +63,19 @@ class GoDomainsTests(unittest.TestCase):
         self.assertFalse(go_domains.matches('TestMemoryRecall', flags))
         self.assertTrue(go_domains.matches(history, flags))
         self.assertTrue(go_domains.matches(fallback, flags))
+
+    def test_web_domains_delegate_only_roots_in_the_connected_apps_race(self):
+        from ci import command, plan
+
+        self.assertIn('connected-apps', {row['lane'] for row in plan('software')['include']})
+        self.assertIn('--package web --exclude-required-races', command('go-domains'))
+        apps = 'TestAppsLogoManagedOriginalHTTPBytesSourcesAndCache'
+        ui = 'TestUIFormViewRouteRetainsAuthOriginalReferenceAndPlainData'
+        self.assertEqual(go_domains.delegated_roots('web', [apps, ui]), {apps})
+        labels = 'TestAppsLabelsProjectBeforeCatalogueOrder'
+        filter_one_subtest = ['-run', '^TestApps', '-skip', f'^{labels}$/^empty$']
+        with patch.object(go_domains, 'connected_apps_web_race', return_value=filter_one_subtest):
+            self.assertEqual(go_domains.delegated_roots('web', [labels, ui]), set())
 
     def test_discovery_and_result_audit_cover_no_test_packages_and_skips(self):
         def event(action, package, **details):
