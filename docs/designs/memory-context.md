@@ -542,6 +542,10 @@ Run creation. Existing stop recovery joins live owners, stops descendants before
 parents, and preserves uncertain effects as `unknown`. Task status remains intact.
 The Host does not revive an old Run or retry an unknown effect.
 
+The [RSI store](../../internal/rsi/sqlite/privacy.go) clears plugin event inputs,
+call results and Run-scoped state in the Host's Forget transaction. Event and
+call identities remain available for audit.
+
 Provider dispatch holds a short state transaction while writing its request
 frame. Forget acceptance and request dispatch therefore have a serialized order
 across local processes. A request already dispatched cannot be withdrawn from a
