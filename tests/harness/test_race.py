@@ -395,6 +395,44 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             for required in ('-race', '-count=1', '-timeout=15m'):
                 self.assertIn(required, command)
 
+    def test_web_extract_keeps_both_race_groups_within_one_runner_budget(self):
+        owned_by_memory = 'TestWebPluginExtractLateForgetAndGuardianBeforePublication'
+        required = {'TestWebPluginExtractHTML', 'TestWebPluginRouteSource', 'TestWebPluginExtractPDF'}
+        names = sorted(set(race.SERIAL_SQLITE) | required | {owned_by_memory, 'TestUnrelated'})
+
+        for failed in (None, 'TestWebPluginExtractHTML'):
+            launched = []
+            stopped = threading.Event()
+
+            def execute(command, env, output, stopped, metrics, *, stderr_path=None):
+                metrics.update(owned_group_drained=True, cpu_seconds=.01)
+                self.assertIn('-race', command)
+                self.assertIn('-count=1', command)
+                self.assertIn('-timeout=15m', command)
+                if '-list' in command:
+                    output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
+                    return 0
+                self.assertEqual(env['GOMAXPROCS'], '2')
+                picked = command[command.index('-run') + 1][2:-2].split('|')
+                launched.extend(picked)
+                output.write_text('\n'.join(map(json.dumps, events(picked))))
+                return int(failed in picked)
+
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(race, 'run_command', side_effect=execute), \
+                 patch.object(race, 'cpu_budget', return_value=4):
+                report = race.run_remainder([race.SQLITE], Path(directory), stopped,
+                                            pattern=race.WEB_EXTRACT_SQLITE_PATTERN,
+                                            exclude_parts=('memory',))
+                self.assertEqual(report['selection_complete'], failed is None)
+                self.assertEqual(report['returncode'], int(failed is not None))
+                self.assertTrue(report['owned_group_drained'])
+                self.assertFalse(stopped.is_set())
+                self.assertEqual(report['excluded_tests'], [owned_by_memory])
+                self.assertEqual(report['sqlite_workers'], 2)
+                self.assertEqual(len(report['workers']), 2)
+                self.assertEqual(Counter(launched), Counter(required))
+
     def test_artifact_and_mcp_batches_keep_flags_and_cover_every_selected_root(self):
         cases = [(feature, inherited, None) for feature, inherited in product(('Artifact', 'MCP'), (None, '2'))]
         cases.append(('Artifact', None, (1, 1)))

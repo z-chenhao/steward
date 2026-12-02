@@ -280,10 +280,11 @@ GitHub controls when each job starts.
   The Web core race job gives Search and Read the full runner CPU budget.
   Its other four recipes run in pairs with two Go CPUs per recipe.
   Web plugin method and image races target the SQLite package that owns them.
-  The Web extraction job runs two independent Go race recipes at a time before
-  its stock CLI gate. The Connected Apps race job runs both Apps bootstrap
-  tests. The Artifact lifecycle job runs the shipped distribution check. The
-  Web extraction job skips those three repeat invocations.
+  The Web extraction race runs up to two SQLite batches together, with two Go
+  CPUs per batch on a four-core runner. The Web plugins job runs the SQLite
+  image race and stock CLI gate. The Connected Apps race job owns both Apps
+  bootstrap checks, and the Artifact lifecycle job owns the shipped
+  distribution check.
   The Main, Task and Child CI job runs up to two gates on its single build.
   Each gate owns its processes, data and evidence. The runner stops the remaining
   work if a gate fails and retains the results from any gates that started.

@@ -215,7 +215,7 @@ def root_verdict(path, expected, package):
     return dict(tests=outcomes, package_test_seconds=packages[0].get('Elapsed'))
 
 
-def drive_batch(job, folder, stopped, package):
+def drive_batch(job, folder, stopped, package, *, fail_fast=True):
     name, command, expected, cpus = job
     output, metrics = folder / (name + '.log'), {}
     diagnostics = folder / (name + '.stderr.log')
@@ -234,7 +234,8 @@ def drive_batch(job, folder, stopped, package):
             except (ValueError, OSError, KeyError) as error:
                 result.update(returncode=125, evidence_error=str(error))
     if result['returncode']:
-        stopped.set()
+        if fail_fast:
+            stopped.set()
         show_failure(output, result['returncode'])
         show_failure(diagnostics, result['returncode'])
     print(f"[race] {name}: {result['wall_seconds']:.2f}s (exit {result['returncode']})", flush=True)
@@ -336,7 +337,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
             or pattern == TOOL_DISCOVERY_PATTERN):
         sqlite_workers = budget
     worker_cpus = None if native_parallelism else 1
-    if sharded_artifact:
+    shared_web_extract = pattern == WEB_EXTRACT_SQLITE_PATTERN and shard is None
+    if sharded_artifact or shared_web_extract:
         sqlite_workers = min(2, budget)
         worker_cpus = budget // sqlite_workers
     history = [SQLITE_MIGRATION_HISTORY] if SQLITE_MIGRATION_HISTORY in names else []
@@ -359,7 +361,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     others = [p for p in selected if p != SQLITE]
     if others:
         jobs.append(('other-packages', flags + ['-p=1', *others], None, 1))
-    drive = partial(drive_batch, folder=folder, stopped=stopped, package=SQLITE)
+    drive = partial(drive_batch, folder=folder, stopped=stopped, package=SQLITE, fail_fast=not shared_web_extract)
     workers = []
     for name, roots in (('sqlite-serial', serial), ('sqlite-migrations', history)):
         if roots:
