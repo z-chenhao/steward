@@ -157,6 +157,7 @@ func TestReadRejectsPartialHistoryRedirectAndInvalidSource(t *testing.T) {
 
 func TestReadReviewIdentityIncludesBodyBeyondDisplayLimit(t *testing.T) {
 	var revision atomic.Int64
+	prefix := strings.Repeat("a", (16<<10)-1)
 	client := peerClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if basePeer(t, r, w) {
 			return
@@ -165,7 +166,7 @@ func TestReadReviewIdentityIncludesBodyBeyondDisplayLimit(t *testing.T) {
 		case "/repos/owner/repo/pulls/7/comments":
 			fmt.Fprint(w, `[]`)
 		case "/repos/owner/repo/pulls/7/reviews":
-			json.NewEncoder(w).Encode([]map[string]any{{"id": 500, "body": strings.Repeat("a", 16<<10) + fmt.Sprint(revision.Load()), "state": "COMMENTED", "submitted_at": "2026-11-01T00:00:00Z", "html_url": "https://github.com/owner/repo/pull/7#pullrequestreview-500", "user": map[string]any{"id": 2, "login": "reviewer"}}})
+			json.NewEncoder(w).Encode([]map[string]any{{"id": 500, "body": prefix + "字" + fmt.Sprint(revision.Load()), "state": "COMMENTED", "submitted_at": "2026-11-01T00:00:00Z", "html_url": "https://github.com/owner/repo/pull/7#pullrequestreview-500", "user": map[string]any{"id": 2, "login": "reviewer"}}})
 		default:
 			fmt.Fprint(w, `{"check_runs":[]}`)
 		}
@@ -173,6 +174,9 @@ func TestReadReviewIdentityIncludesBodyBeyondDisplayLimit(t *testing.T) {
 	first, err := client.readLegacyV1(context.Background(), testConfig())
 	if err != nil || len(first.Events) != 1 {
 		t.Fatal(first, err)
+	}
+	if first.Events[0].Body != prefix+"\n[truncated; open the source URL for full text]" {
+		t.Fatalf("review preview did not preserve the UTF-8 boundary: %d bytes", len(first.Events[0].Body))
 	}
 	repeated, err := client.readLegacyV1(context.Background(), testConfig())
 	if err != nil || repeated.Events[0].Key != first.Events[0].Key {

@@ -21,9 +21,9 @@ func ValidRecipe(r contract.Recipe) bool {
 		(r.Report == "" || r.Report == contract.ReportTaskAction)
 }
 
-// Preview is just UTF-8 byte projection. The owning version supplies the limits
-// and wording; identity/authority are never inferred from its returned text.
-func Preview(text string, limit int, suffix string) string {
+// ClipText keeps text that fits. On truncation it keeps whole UTF-8 characters
+// within the byte limit and adds the supplied suffix.
+func ClipText(text string, limit int, suffix string) string {
 	if len(text) <= limit {
 		return text
 	}
