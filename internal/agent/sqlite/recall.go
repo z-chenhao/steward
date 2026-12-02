@@ -16,6 +16,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/recall"
 	"github.com/z-chenhao/assistant/internal/recall/lexical"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
 
@@ -255,10 +256,10 @@ func conversationalRecallQuery(messages []llm.Message, latest string) string {
 			continue
 		}
 		if m.Role == "assistant" && answer == "" && m.Text != "" {
-			answer = lexical.ClipQueryPart(m.Text, 1800)
+			answer = textlimit.Prefix(m.Text, 1800)
 		}
 		if m.Role == "user" {
-			previous = lexical.ClipQueryPart(m.Text, 1000)
+			previous = textlimit.Prefix(m.Text, 1000)
 			break
 		}
 	}

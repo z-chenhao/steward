@@ -152,10 +152,10 @@ func TestComputerPluginBrowserProjectionIndependentUpgradeRetainedRollbackAndDis
 	}
 }
 func TestComputerPluginBrowserProjectionRejectsForgedRowsAndMissingSource(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, missing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "duplicate-rows", true: "missing-source"}[missing], func(t *testing.T) {
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
+			s, r, h := seed.restore(t)
 			selected, err := h.Store.Status(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -212,15 +212,15 @@ func TestComputerPluginBrowserProjectionUnknownResourceRefusesBeforeEnsure(t *te
 	}
 }
 func TestComputerPluginBrowserProjectionLateForgetGuardianAndAcceptanceFailure(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine", "write-fault"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
+			s, r, h := seed.restore(t)
 			p := &browserSurfaceProvider{}
 			p.Text = "PRIVATE_LIVE_BODY"
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
-			b := bridges[0]
+			b := newComputerPluginExecution(t, s, r)
 			token := bindBrowserFixture(t, b)
 			selected, err := h.Store.Status(ctx)
 			if err != nil {

@@ -18,9 +18,7 @@ import (
 func bootstrapPackage(t *testing.T, name string, module []byte) string {
 	t.Helper()
 	directory := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(directory, "plugin"), "../../cmd/plugins/"+name).CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, name, directory, "")
 	raw, err := os.ReadFile("../../plugins/" + name + "/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

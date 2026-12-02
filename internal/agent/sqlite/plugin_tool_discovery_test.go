@@ -404,7 +404,7 @@ wait:
 
 func TestToolDiscoveryActualFrozenRootUpgradeRollbackRetireAndDisable(t *testing.T) {
 	ctx := context.Background()
-	s, r, a, p := childFixture(t, largeToolCatalog()...)
+	s, r, a, p := childFixture(t, versionedToolCatalog()...)
 	r.ConfigurePlugins(rsi.NewCatalog(filepath.Dir(s.path)))
 	r.ConfigureJavaScript(realCodeRuntime(t))
 	p.respond = delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
@@ -514,6 +514,8 @@ func TestToolDiscoveryRealVMRepliesStayByteStableAcrossNestedSuspension(t *testi
 func TestToolDiscoveryActualColdVMRecoversFrozenReplyAndOriginalRankVersion(t *testing.T) {
 	ctx := context.Background()
 	s, r, b, inv, h := toolDiscoveryCodeFixture(t)
+	stopRenewal := keepRunClaim(r, b.t.claim)
+	defer stopRenewal()
 	m := codeMessage(b)
 	m.ToolName = "searchTools"
 	m.Arguments = json.RawMessage(`["catalog",{"limit":1}]`)
@@ -540,6 +542,10 @@ func TestToolDiscoveryActualColdVMRecoversFrozenReplyAndOriginalRankVersion(t *t
 	}
 	data := filepath.Dir(s.path)
 	catalog := h.Catalog
+	stopRenewal()
+	if err := r.Renew(ctx, b.t.claim); err != nil {
+		t.Fatal("renew the live Run before reopening the store", err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -550,6 +556,7 @@ func TestToolDiscoveryActualColdVMRecoversFrozenReplyAndOriginalRankVersion(t *t
 	defer next.Close()
 	r.host = next
 	r.ConfigurePlugins(catalog)
+	defer keepRunClaim(r, b.t.claim)()
 	if err := b.t.Start(ctx, inv.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -570,9 +577,12 @@ func TestToolDiscoveryActualColdVMRecoversFrozenReplyAndOriginalRankVersion(t *t
 	replay.Sequence++
 	replay.Arguments = json.RawMessage(`["record",{"limit":1}]`)
 	original, err := restored.Handle(ctx, "host.discover", replay)
+	if err != nil {
+		t.Fatal("cold uncached discovery failed", err)
+	}
 	raw, _ := encoded(original)
-	if err != nil || original.Error != nil || !strings.Contains(raw, "mcp__catalog__lookup_000") {
-		t.Fatal("cold uncached query used current1.1 instead of original1.0", original, err)
+	if original.Error != nil || !strings.Contains(raw, "mcp__catalog__lookup_000") {
+		t.Fatal("cold uncached query lost frozen rank version 1.0", original)
 	}
 	var unchanged string
 	if err := next.db.QueryRow(`SELECT request_json FROM code_manifest WHERE execution_id=?`, b.req.ExecutionID).Scan(&unchanged); err != nil || unchanged != manifest {

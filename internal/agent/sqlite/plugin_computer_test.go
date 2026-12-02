@@ -46,6 +46,41 @@ func installComputerPlugin(t *testing.T, s *Store, r *Runs) rsi.Host {
 	return installRuntimeFeature(t, s, r, "computer-use", computerOwnerPolicy(t), computerBrowserFixtureConfig())
 }
 
+// Each copy starts from a real installed graph before any Run or Computer state exists.
+type computerPluginSeed string
+
+func prepareComputerPluginSeed(t *testing.T, version string) computerPluginSeed {
+	t.Helper()
+	source, runs, _, _, _ := loopFixture(t)
+	host := installComputerPlugin(t, source, runs)
+	if version != "" {
+		selected, err := host.Store.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		selectComputerVersion(t, host, selected.Revision, version)
+	}
+	seed := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(host.Catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	return computerPluginSeed(seed)
+}
+
+func (seed computerPluginSeed) restore(t *testing.T) (*Store, *Runs, rsi.Host) {
+	t.Helper()
+	store, history := restoreLoopStores(t, string(seed))
+	registry, err := tool.NewRegistry(append(computer.Definitions("pinned-test"), codemode.Definition()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := store.Runs(history, registry)
+	catalog := rsi.NewCatalog(store.DataRoot())
+	catalog.Launcher = runtimeFeatureHost(t)
+	runs.ConfigurePlugins(catalog)
+	return store, runs, rsi.Host{Catalog: catalog, Store: store.Plugins()}
+}
+
 func computerOwnerPolicy(t *testing.T) rsi.Policy {
 	t.Helper()
 	golden, err := os.ReadFile("../../rsi/builtin/computer-policy.json")
@@ -806,12 +841,12 @@ func TestComputerPluginMechanicalGateCannotAuthorizeIncompleteObservation(t *tes
 }
 
 func TestComputerPluginLateForgetAndGuardianRejectObservationCommit(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var host rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
-			b := bridges[0]
+			s, r, host := seed.restore(t)
+			b := newComputerPluginExecution(t, s, r)
 			p := &surfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			token := computerPluginBind(t, b)
@@ -863,6 +898,7 @@ func TestComputerPluginLateForgetAndGuardianRejectObservationCommit(t *testing.T
 }
 
 func TestComputerPluginLateForgetRejectsPrivateProjectionAtGuardAndTransport(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "1.3.0")
 	for _, resume := range []bool{true, false} {
 		name := "end-guard"
 		if !resume {
@@ -871,15 +907,8 @@ func TestComputerPluginLateForgetRejectsPrivateProjectionAtGuardAndTransport(t *
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) {
-				h := installComputerPlugin(t, s, r)
-				first, err := h.Store.Status(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				selectComputerVersion(t, h, first.Revision, "1.3.0")
-			})
-			b := bridges[0]
+			s, r, _ := seed.restore(t)
+			b := newComputerPluginExecution(t, s, r)
 			p := &surfaceProvider{}
 			p.Text = "PRIVATE_LIVE"
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
@@ -1170,12 +1199,12 @@ func TestComputerPluginDocumentationMechanicalGateCannotExpandHostByteLimit(t *t
 }
 
 func TestComputerPluginDocumentationLateForgetAndGuardianRejectCommit(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var host rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
-			b := bridges[0]
+			s, r, host := seed.restore(t)
+			b := newComputerPluginExecution(t, s, r)
 			r.ConfigureComputer(&surfaceProvider{}, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			token := computerPluginBind(t, b)
 			selected, err := host.Store.Status(ctx)

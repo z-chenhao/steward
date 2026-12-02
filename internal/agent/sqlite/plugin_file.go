@@ -325,7 +325,7 @@ func (t *tools) readFileMethod(ctx context.Context, h rsi.Host, revision string,
 func validFileWindow(data []byte, f contract.WindowFacts, p contract.Window) bool {
 	start, line := 0, 1
 	for line < f.Offset && start < len(data) {
-		start = hostFileLineEnd(data, start)
+		start = contract.LineEnd(data, start)
 		line++
 	}
 	if p.Start != start || p.End < start || p.End > len(data) || p.End-start > f.OutputBytes || !utf8.Valid(data[start:p.End]) {
@@ -339,7 +339,7 @@ func validFileWindow(data []byte, f contract.WindowFacts, p contract.Window) boo
 	}
 	position, count := start, 0
 	for position < p.End {
-		end := hostFileLineEnd(data, position)
+		end := contract.LineEnd(data, position)
 		count++
 		if end > p.End {
 			if count != 1 || end-start <= f.OutputBytes {
@@ -358,21 +358,4 @@ func validFileWindow(data []byte, f contract.WindowFacts, p contract.Window) boo
 		}
 	}
 	return count <= f.Limit && p.NextOffset == f.Offset+count
-}
-
-func hostFileLineEnd(data []byte, start int) int {
-	for p := start; p < len(data); {
-		r, size := utf8.DecodeRune(data[p:])
-		p += size
-		switch r {
-		case '\r':
-			if p < len(data) && data[p] == '\n' {
-				p++
-			}
-			return p
-		case '\n', '\v', '\f', '\x1c', '\x1d', '\x1e', '\u0085', '\u2028', '\u2029':
-			return p
-		}
-	}
-	return len(data)
 }

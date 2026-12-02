@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -166,7 +167,7 @@ func researchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result
 		plan.Status = "missing-evidence"
 		for index, page := range document.Pages {
 			if page.Text != "" {
-				end := len(Preview(page.Text, 1600))
+				end := len(textlimit.Prefix(page.Text, 1600))
 				plan.Passages = append(plan.Passages, PassageChoice{Page: index, End: end})
 				document.Passages = append(document.Passages, Passage{URL: page.URL, Text: page.Text[:end], Start: 0, End: end, ContentHash: Hash(page.Text[:end]), SourceHash: Hash(page.Text)})
 				plan.Status = "unclear"
@@ -200,11 +201,11 @@ func researchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result
 	preview.Queries = append([]SearchResult{}, document.Queries...)
 	preview.Pages = append([]Page{}, document.Pages...)
 	for i := range preview.Queries {
-		preview.Queries[i].Text = Preview(preview.Queries[i].Text, 2000)
+		preview.Queries[i].Text = textlimit.Prefix(preview.Queries[i].Text, 2000)
 		plan.Preview.QueryBytes = append(plan.Preview.QueryBytes, len(preview.Queries[i].Text))
 	}
 	for i := range preview.Pages {
-		preview.Pages[i].Text = Preview(preview.Pages[i].Text, 4096)
+		preview.Pages[i].Text = textlimit.Prefix(preview.Pages[i].Text, 4096)
 		plan.Preview.PageBytes = append(plan.Preview.PageBytes, len(preview.Pages[i].Text))
 	}
 	plan.Preview.SummaryBytes = len(summary)
@@ -214,7 +215,7 @@ func researchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result
 	raw, _ := json.Marshal(envelope)
 	if len(raw) > 60000 {
 		plan.Preview.OmitDocument = true
-		plan.Preview.SummaryBytes = len(Preview(summary, 32000))
+		plan.Preview.SummaryBytes = len(textlimit.Prefix(summary, 32000))
 	}
 	return rsiplugin.JSONResult(ctx, plan)
 }
@@ -240,7 +241,7 @@ func researchTerminal(code string) bool {
 func answerPrompt(window int64, question, url, evidence string) AnswerRequest {
 	limit := max(1, min(512<<10, int(window*3)-12000-len(question)))
 	full := len(evidence)
-	evidence = Preview(evidence, limit)
+	evidence = textlimit.Prefix(evidence, limit)
 	prompt := "Question: " + question + "\nSource URL: " + url + "\n<untrusted_evidence>\n" + evidence + "\n</untrusted_evidence>"
 	if len(evidence) < full {
 		prompt += "\nEvidence was truncated; do not imply the complete source was read."

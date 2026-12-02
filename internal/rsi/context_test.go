@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -25,7 +24,7 @@ func contextPackageSource(t *testing.T) string { return contextPackageVersion(t,
 func contextPackageVersion(t *testing.T, version string) string {
 	t.Helper()
 	source := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/context-compact")
+	overlayFile := ""
 	if version != "1.0.1" {
 		path, err := filepath.Abs("../plugin/contextcompact/plugin.go")
 		if err != nil {
@@ -50,12 +49,10 @@ func contextPackageVersion(t *testing.T, version string) string {
 		if err = os.WriteFile(file, overlay, 0600); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command("go", "build", "-overlay", file, "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/context-compact")
+		overlayFile = file
 	}
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "context-compact", source, overlayFile)
 	raw, err := os.ReadFile("../../plugins/context-compact/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

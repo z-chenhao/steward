@@ -431,20 +431,39 @@ func TestConnectedAppsPluginActualApprovalAndUnknownNeverRepeats(t *testing.T) {
 }
 
 func TestConnectedAppsPluginLateForgetAndGuardianCannotPublishPrivateResult(t *testing.T) {
+	configureModel := func(f appsPluginFixture) {
+		f.peer.tool.Description = "PRIVATE_APP_ORIGINAL_DESCRIPTION"
+		f.provider.respond = delegateToolWork(func(request llm.GenerationRequest) (llm.GenerationResult, error) {
+			if request.Messages[len(request.Messages)-1].Role == "tool" {
+				return llm.GenerationResult{Text: "App result observed."}, nil
+			}
+			args, _ := json.Marshal(map[string]string{"source": `return await tools.` + f.prefix + `search_tools({query:"send email"});`})
+			return calls(codemode.ToolName, string(args)), nil
+		})
+	}
+	initial := newAppsPluginFixture(t)
+	revision, _ := selectAppsVersion(t, initial.host, "", "1.1.0")
+	configureModel(initial)
+	var preparedSources atomic.Int32
+	initial.store.MainBoundary = func(point string) {
+		if point == "after_apps_source" {
+			preparedSources.Add(1)
+		}
+	}
+	receipt := mustSubmit(t, initial.actor, "apps-private", "Discover the authorized original app catalogue")
+	if err := executeTaskRunID(t, initial.actor, initial.runs, receipt.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if preparedSources.Load() != 0 || scalar(t, initial.store, `SELECT count(*) FROM run WHERE worker_position='root' AND status='queued'`) != 1 {
+		t.Fatal("setup must leave one original Root queued before app source access")
+	}
+	seed := snapshotAppsPluginFixture(t, initial, revision)
 	for _, point := range []string{"after_apps_source", "after_apps_method", "before_apps_method_commit"} {
 		for _, mode := range []string{"forget", "quarantine"} {
 			t.Run(point+"/"+mode, func(t *testing.T) {
 				ctx := context.Background()
-				f := newAppsPluginFixture(t)
-				f.peer.tool.Description = "PRIVATE_APP_ORIGINAL_DESCRIPTION"
-				revision, _ := selectAppsVersion(t, f.host, "", "1.1.0")
-				f.provider.respond = delegateToolWork(func(request llm.GenerationRequest) (llm.GenerationResult, error) {
-					if request.Messages[len(request.Messages)-1].Role == "tool" {
-						return llm.GenerationResult{Text: "App result observed."}, nil
-					}
-					args, _ := json.Marshal(map[string]string{"source": `return await tools.` + f.prefix + `search_tools({query:"send email"});`})
-					return calls(codemode.ToolName, string(args)), nil
-				})
+				f := seed.restore(t)
+				configureModel(f)
 				var sources atomic.Int32
 				var fired atomic.Bool
 				owner := idAgent(t, f.store)
@@ -463,7 +482,6 @@ func TestConnectedAppsPluginLateForgetAndGuardianCannotPublishPrivateResult(t *t
 						t.Fatal(err)
 					}
 				}
-				mustSubmit(t, f.actor, "apps-private", "Discover the authorized original app catalogue")
 				if err := f.actor.Drain(ctx); err != nil && !errors.Is(err, agent.ErrClaimLost) && !errors.Is(err, rsi.ErrRevoked) {
 					t.Fatal("unexpected failure instead of the original revocation fence", err)
 				}
@@ -569,7 +587,7 @@ func TestConnectedAppsPluginActualChildRetainsMethodAndPrivateScopeAfterRetireme
 
 func TestConnectedAppsPluginRealReleaseRecoveryKeepsOriginalNeverCallAndGraph(t *testing.T) {
 	ctx := context.Background()
-	initial := openAppsStore(t)
+	initial := openStateFixture(t)
 	peer := newAppsPeer(t, initial)
 	connection := connectTestApp(t, peer, "personal")
 	definitions, err := appstools.Definitions(ctx, peer.service)
@@ -722,22 +740,78 @@ func TestConnectedAppsPluginOriginalEightMiBResponseKeepsCompleteExpandedArtifac
 	}
 }
 
+func configureAppsCurrentAccountModel(f appsPluginFixture) {
+	f.provider.respond = delegateToolWork(func(request llm.GenerationRequest) (llm.GenerationResult, error) {
+		if request.Messages[len(request.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "Original app operation outcome reported."}, nil
+		}
+		source := `return await tools.` + f.prefix + `execute({tool_slug:"` + f.peer.tool.Slug + `",version:"` + f.peer.tool.Version + `",descriptor_hash:"` + connectedapps.ToolHash(f.peer.tool) + `",arguments_json:JSON.stringify({to:"friend@example.test"})});`
+		args, _ := json.Marshal(map[string]string{"source": source})
+		return calls(codemode.ToolName, string(args)), nil
+	})
+}
+
+type appsPluginSeed struct {
+	root       string
+	revision   string
+	connection connectedapps.Connection
+	prefix     string
+}
+
+func prepareAppsCurrentAccountSeed(t *testing.T) (appsPluginSeed, int32) {
+	t.Helper()
+	f := newAppsPluginFixture(t)
+	revision, _ := selectAppsVersion(t, f.host, "", "1.1.0")
+	configureAppsCurrentAccountModel(f)
+	var sources atomic.Int32
+	f.store.MainBoundary = func(point string) {
+		if point == "after_apps_source" {
+			sources.Add(1)
+		}
+		if point == "before_apps_method_commit" || sources.Load() >= 3 {
+			t.Fatal("authority boundary was reached before approval", point, sources.Load())
+		}
+	}
+	mustSubmit(t, f.actor, "apps-current-account", "Execute the exact requested operation on the original account")
+	mustDrain(t, f.actor)
+	if f.peer.executions.Load() != 0 || scalar(t, f.store, `SELECT count(*) FROM approval WHERE status='pending'`) != 1 {
+		t.Fatal("original input did not suspend before dispatch for a pending approval")
+	}
+	return snapshotAppsPluginFixture(t, f, revision), sources.Load()
+}
+
+func snapshotAppsPluginFixture(t *testing.T, f appsPluginFixture, revision string) appsPluginSeed {
+	t.Helper()
+	root := snapshotLoopDatabases(t, f.store)
+	if err := os.CopyFS(rsi.NewCatalog(root).Root, os.DirFS(f.host.Catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	return appsPluginSeed{root, revision, f.connection, f.prefix}
+}
+
+func (seed appsPluginSeed) restore(t *testing.T) appsPluginFixture {
+	t.Helper()
+	store, history := restoreLoopStores(t, seed.root)
+	registry := childFixtureRegistry(t, taskFixtureRegistry(t), codemode.Definition())
+	runs := store.Runs(history, registry)
+	p := &loopProvider{store: store}
+	actor := agent.Actor{Store: runs, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
+	peer := newAppsPeer(t, store)
+	actor, host := appsPluginRuntime(t, store, runs, actor, peer.service)
+	return appsPluginFixture{store, runs, actor, p, peer, seed.connection, host, seed.prefix}
+}
+
 func TestConnectedAppsPluginCurrentAccountFencesDispatchReleaseAndCommit(t *testing.T) {
+	seed, preparedSources := prepareAppsCurrentAccountSeed(t)
 	for _, stage := range []string{"before-effect", "after-effect", "before-commit"} {
 		for _, mode := range []string{"disconnect", "replace-account", "quarantine", "stop", "display-name"} {
 			t.Run(stage+"/"+mode, func(t *testing.T) {
 				ctx := context.Background()
-				f := newAppsPluginFixture(t)
-				revision, _ := selectAppsVersion(t, f.host, "", "1.1.0")
-				f.provider.respond = delegateToolWork(func(request llm.GenerationRequest) (llm.GenerationResult, error) {
-					if request.Messages[len(request.Messages)-1].Role == "tool" {
-						return llm.GenerationResult{Text: "Original app operation outcome reported."}, nil
-					}
-					source := `return await tools.` + f.prefix + `execute({tool_slug:"` + f.peer.tool.Slug + `",version:"` + f.peer.tool.Version + `",descriptor_hash:"` + connectedapps.ToolHash(f.peer.tool) + `",arguments_json:JSON.stringify({to:"friend@example.test"})});`
-					args, _ := json.Marshal(map[string]string{"source": source})
-					return calls(codemode.ToolName, string(args)), nil
-				})
+				f := seed.restore(t)
+				configureAppsCurrentAccountModel(f)
+				revision := seed.revision
 				var sources atomic.Int32
+				sources.Store(preparedSources)
 				var fired atomic.Bool
 				f.store.MainBoundary = func(point string) {
 					if point == "after_apps_source" {
@@ -795,11 +869,6 @@ func TestConnectedAppsPluginCurrentAccountFencesDispatchReleaseAndCommit(t *test
 							t.Fatal(err)
 						}
 					}
-				}
-				mustSubmit(t, f.actor, "apps-current-account", "Execute the exact requested operation on the original account")
-				mustDrain(t, f.actor)
-				if f.peer.executions.Load() != 0 {
-					t.Fatal("effect ran before exact approval")
 				}
 				var approval, hash string
 				if err := f.store.db.QueryRow(`SELECT approval_id,frozen_arguments_hash FROM approval WHERE status='pending'`).Scan(&approval, &hash); err != nil {

@@ -44,6 +44,7 @@ func testComputerApprovalControlledLeaseResumeAndUnknownNeverDispatchesAgain(t *
 			}
 			s, r, bridges, parents := computerClaims(t, configure...)
 			b := bridges[0]
+			defer keepRunClaim(r, b.t.claim)()
 			provider := &surfaceProvider{unknown: unknown}
 			r.ConfigureComputer(provider, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			executor := func(bridge *codeBridge) tool.Executor {

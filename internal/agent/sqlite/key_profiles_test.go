@@ -22,7 +22,7 @@ func (s *trackedKeySecrets) Put(ctx context.Context, ref string, key []byte) err
 
 func TestKeyProfileCommitsMetadataAtomicallyAndCleansRejectedSecret(t *testing.T) {
 	ctx := context.Background()
-	store := openModels(t)
+	store := openStateFixture(t)
 	secrets := &trackedKeySecrets{SecretStore: memory.New()}
 	key := []byte("fixture-api-key-private")
 	p, err := store.Models().AddKeyProfile(ctx, modelInput(), secrets, key)
@@ -63,7 +63,7 @@ func TestKeyProfileCommitsMetadataAtomicallyAndCleansRejectedSecret(t *testing.T
 
 func TestDisconnectKeyProfileChecksBothRevisionsAndRevokesLiveUse(t *testing.T) {
 	ctx := context.Background()
-	store := openModels(t)
+	store := openStateFixture(t)
 	secrets := memory.New()
 	p, err := store.Models().AddKeyProfile(ctx, modelInput(), secrets, []byte("fixture-private"))
 	if err != nil {

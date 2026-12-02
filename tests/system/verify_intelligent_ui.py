@@ -16,25 +16,43 @@ from codemode_peer import MAIN_DIRECT
 from feishu_sandbox import Sandbox
 from fixture_pool import run_cases
 from provider_endpoint import Endpoint
+from race import cpu_budget
 from verify_channels import ChannelHarness, require
 
+MANAGED_SHARDS = 4
 
-def run(binary, evidence):
+
+def run(binary, evidence, visual_only=False, managed_shard=None):
     from verify_ui_cards_plugins import run as run_managed_cards
-    managed_cards = run_managed_cards(binary, evidence.parent / 'managed-cards')
     from verify_ui_plan_plugins import run as run_managed_plan
-    managed_plan = run_managed_plan(binary, evidence.parent / 'managed-plan' / 'report.json')
     from verify_ui_table_plugins import run as run_managed_table
-    managed_table = run_managed_table(binary, evidence.parent / 'managed-table' / 'report.json')
     from verify_ui_charts_plugins import run as run_managed_charts
-    managed_charts = run_managed_charts(binary, evidence.parent / 'managed-charts' / 'report.json')
     from verify_ui_forms_plugins import run as run_managed_forms
-    managed_forms = run_managed_forms(binary, evidence.parent / 'managed-forms' / 'report.json')
     from verify_ui_meetings_plugins import run as run_managed_meetings
-    managed_meetings = run_managed_meetings(binary, evidence.parent / 'managed-meetings' / 'report.json')
     from verify_ui_actions_plugins import run as run_managed_actions
-    managed_actions = run_managed_actions(binary, evidence.parent / 'managed-actions' / 'report.json')
-    return dict(managed_cards=managed_cards, managed_plan=managed_plan, managed_table=managed_table, managed_charts=managed_charts, managed_forms=managed_forms, managed_meetings=managed_meetings, managed_actions=managed_actions, **_run_visual_flow(binary, evidence))
+
+    cases = (
+        ('managed_cards', run_managed_cards, evidence.parent / 'managed-cards'),
+        ('managed_plan', run_managed_plan, evidence.parent / 'managed-plan' / 'report.json'),
+        ('managed_table', run_managed_table, evidence.parent / 'managed-table' / 'report.json'),
+        ('managed_charts', run_managed_charts, evidence.parent / 'managed-charts' / 'report.json'),
+        ('managed_forms', run_managed_forms, evidence.parent / 'managed-forms' / 'report.json'),
+        ('managed_meetings', run_managed_meetings, evidence.parent / 'managed-meetings' / 'report.json'),
+        ('managed_actions', run_managed_actions, evidence.parent / 'managed-actions' / 'report.json'),
+        ('visual', _run_visual_flow, evidence),
+    )
+    if visual_only:
+        cases = cases[-1:]
+    elif managed_shard is not None:
+        cases = cases[managed_shard - 1:-1:MANAGED_SHARDS]
+
+    def drive(case):
+        name, action, output = case
+        return name, action(binary, output)
+
+    reports = dict(run_cases(cases, drive, jobs=min(2, cpu_budget())))
+    visual = reports.pop('visual', {})
+    return dict(**reports, **visual)
 
 
 def _run_visual_flow(binary, evidence):
@@ -182,8 +200,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--evidence', type=Path, required=True)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--visual-only', action='store_true', help='Run the full visual widget flow')
+    selection.add_argument('--managed-shard', type=int, choices=range(1, MANAGED_SHARDS + 1),
+                           help='Run a shard of the managed component flows')
     args = parser.parse_args()
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
-    report = run_cases([0], lambda _: run(args.binary.resolve(), args.evidence.resolve()), 1)[0]
+    report = run(args.binary.resolve(), args.evidence.resolve(), args.visual_only, args.managed_shard)
     args.evidence.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    print(json.dumps(dict(checks=report['checks'], evidence=str(args.evidence))))
+    print(json.dumps(dict(checks=report.get('checks', []), evidence=str(args.evidence))))

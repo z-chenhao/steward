@@ -75,19 +75,28 @@ func TestConnectedAppsPluginActualPagePolicyUpgradeKeepsOpaqueCursorWithoutDropO
 	t.Cleanup(server.Close)
 	f.peer.service.Client.Endpoint = server.URL
 	var currentCursor string
+	var pageCount int
 	f.provider.respond = delegateToolWork(func(request llm.GenerationRequest) (llm.GenerationResult, error) {
 		if request.Messages[len(request.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "Original catalogue page observed."}, nil
 		}
 		arguments, _ := json.Marshal(map[string]string{"query": query, "cursor": currentCursor})
-		args, _ := json.Marshal(map[string]string{"source": `return await tools.` + f.prefix + `search_tools(` + string(arguments) + `);`})
+		source := fmt.Sprintf(`
+const args = %s;
+for (let index = 0; index < %d; index++) {
+    const page = await tools.%ssearch_tools(args);
+    args.cursor = page.next_cursor;
+}
+return args.cursor;`, arguments, pageCount, f.prefix)
+		args, _ := json.Marshal(map[string]string{"source": source})
 		return calls(codemode.ToolName, string(args)), nil
 	})
 	sequence := 0
-	queue := func(cursor string) string {
+	queue := func(cursor string, count int) string {
 		t.Helper()
 		sequence++
 		currentCursor = cursor
+		pageCount = count
 		receipt := mustSubmit(t, f.actor, fmt.Sprintf("apps-page-%d", sequence), "Read the next page of the original connected account")
 		if err := executeTaskRunID(t, f.actor, f.runs, receipt.RunID); err != nil {
 			t.Fatal(err)
@@ -106,45 +115,70 @@ func TestConnectedAppsPluginActualPagePolicyUpgradeKeepsOpaqueCursorWithoutDropO
 		Items []item `json:"items"`
 		Next  string `json:"next_cursor"`
 	}
-	read := func(id, graph string, wantCount int) page {
+	read := func(id, graph string, wantCounts ...int) []page {
 		t.Helper()
 		mustDrain(t, f.actor)
-		var raw, selected string
-		if err := f.store.db.QueryRow(`SELECT i.result_json,p.graph_revision FROM tool_invocation i JOIN rsi_run p USING(run_id) WHERE i.run_id=? AND i.tool_name=? AND i.parent_invocation_id IS NOT NULL`, id, f.prefix+"search_tools").Scan(&raw, &selected); err != nil {
+		rows, err := f.store.db.Query(`
+SELECT i.arguments_json, i.result_json, p.graph_revision
+FROM tool_invocation i JOIN rsi_run p USING(run_id)
+WHERE i.run_id=? AND i.tool_name=? AND i.parent_invocation_id IS NOT NULL
+ORDER BY i.created_at, i.invocation_id`, id, f.prefix+"search_tools")
+		if err != nil {
 			t.Fatal(err)
 		}
-		var result tool.Result
-		var found page
-		if json.Unmarshal([]byte(raw), &result) != nil || result.Error != nil || json.Unmarshal([]byte(result.Text), &found) != nil || len(found.Items) != wantCount || selected != graph {
-			t.Fatal("actual nested page lost its frozen graph or complete original result", raw, selected, graph)
-		}
-		for _, item := range found.Items {
-			original := f.peer.tool
-			original.Slug = item.Slug
-			if !reflect.DeepEqual(item.Tool, original) || item.Hash == "" {
-				t.Fatal("page recipe altered an original descriptor", item)
+		defer rows.Close()
+		var pages []page
+		for rows.Next() {
+			var args, raw, selected string
+			if err := rows.Scan(&args, &raw, &selected); err != nil {
+				t.Fatal(err)
 			}
+			index := len(pages)
+			if index > 0 {
+				var arguments struct {
+					Cursor string `json:"cursor"`
+				}
+				if prev := pages[index-1].Next; json.Unmarshal([]byte(args), &arguments) != nil || prev == "" || arguments.Cursor != prev {
+					t.Fatal("continuation did not use the cursor from the previous durable result", index, arguments.Cursor, prev)
+				}
+			}
+			var result tool.Result
+			var found page
+			if json.Unmarshal([]byte(raw), &result) != nil || result.Error != nil || json.Unmarshal([]byte(result.Text), &found) != nil || index >= len(wantCounts) || len(found.Items) != wantCounts[index] || selected != graph {
+				t.Fatal("actual nested page lost its frozen graph or complete original result", raw, selected, graph)
+			}
+			for _, item := range found.Items {
+				original := f.peer.tool
+				original.Slug = item.Slug
+				if !reflect.DeepEqual(item.Tool, original) || item.Hash == "" {
+					t.Fatal("page recipe altered an original descriptor", item)
+				}
+			}
+			pages = append(pages, found)
 		}
-		return found
+		if err := rows.Err(); err != nil || len(pages) != len(wantCounts) {
+			t.Fatal("missing actual nested page receipts", len(pages), wantCounts, err)
+		}
+		return pages
 	}
 	first, _ := selectAppsVersion(t, f.host, "", "1.0.0")
-	queued := queue("")
+	queued := queue("", 1)
 	second, _ := selectAppsVersion(t, f.host, first, "1.6.0")
-	old := read(queued, first, 8)
+	old := read(queued, first, 8)[0]
 	allOld := append([]item{}, old.Items...)
-	for _, wantCount := range []int{8, 3} {
-		old = read(queue(old.Next), second, wantCount)
-		allOld = append(allOld, old.Items...)
+	for _, continuation := range read(queue(old.Next, 2), second, 8, 3) {
+		allOld = append(allOld, continuation.Items...)
+		old = continuation
 	}
 	if old.Next != "" {
 		t.Fatal("old cursor did not complete on the exact last page", old.Next)
 	}
-	fresh := read(queue(""), second, 4)
+	fresh := read(queue("", 1), second, 4)[0]
 	allNew := append([]item{}, fresh.Items...)
 	activateDelegation(t, f.host, "apps-page-rollback", second, first, "apps-owner-1.0.0")
-	for _, wantCount := range []int{4, 4, 4, 3} {
-		fresh = read(queue(fresh.Next), first, wantCount)
-		allNew = append(allNew, fresh.Items...)
+	for _, continuation := range read(queue(fresh.Next, 4), first, 4, 4, 4, 3) {
+		allNew = append(allNew, continuation.Items...)
+		fresh = continuation
 	}
 	if fresh.Next != "" || !reflect.DeepEqual(allOld, allNew) || len(allOld) != 19 {
 		t.Fatal("opaque continuation dropped, replayed or reordered a descriptor", len(allOld), len(allNew), fresh.Next)

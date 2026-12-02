@@ -2,8 +2,17 @@ import {formViewSchema,type FormView} from './form-schema';
 export type {FormView} from './form-schema';
 // Private Host transport for the existing state and action consumers. These
 // fixed endpoints are not a renderer SDK or a general HTTP/plugin capability.
-import type {SavedView} from './state';
-import type {ActionReceipt} from './actions';
+export type SavedView = {
+  state: Record<string, unknown>;
+  model_context: Record<string, unknown>;
+  version: number;
+};
+export type ActionReceipt = {
+  status: string;
+  message_id?: string;
+  invocation_id?: string;
+  result?: {text: string; artifact_refs?: string[]; error?: {code: string; message: string}};
+};
 
 export async function readSavedView(ref:string):Promise<SavedView>{
  const result=await fetch('/api/ui/state?ref='+encodeURIComponent(ref),{signal:AbortSignal.timeout(10000)});

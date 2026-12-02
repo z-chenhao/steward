@@ -3,6 +3,8 @@ package lexical
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 // ExcerptWindow locates a bounded contiguous byte window in the original text.
@@ -39,23 +41,13 @@ func ExcerptWindow(text, query string, limit int) (int, int) {
 	return start, end - start
 }
 
-// ClipQueryPart preserves the original bounded UTF-8 prefix of a query fragment.
-func ClipQueryPart(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
-}
-
 // FollowUpQuery reserves room for the latest request, then appends prior context.
 func FollowUpQuery(latest, previous, answer string) string {
 	if previous == "" && answer == "" {
 		return latest
 	}
-	latest = ClipQueryPart(latest, 2048)
-	return latest + ClipQueryPart("\nRecent conversation:\n"+ClipQueryPart(previous, 1000)+"\n"+ClipQueryPart(answer, 1800), 4096-len(latest))
+	latest = textlimit.Prefix(latest, 2048)
+	previous = textlimit.Prefix(previous, 1000)
+	answer = textlimit.Prefix(answer, 1800)
+	return latest + textlimit.Prefix("\nRecent conversation:\n"+previous+"\n"+answer, 4096-len(latest))
 }

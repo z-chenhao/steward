@@ -46,7 +46,7 @@ func driveDiscoveryRun(t *testing.T, a agent.Actor, r *Runs, id string) {
 // real JavaScript and both accepted replies prove inheritance beyond the Root.
 func TestToolDiscoveryActualChildrenAndGrandchildrenKeepRootVersion(t *testing.T) {
 	ctx := context.Background()
-	s, r, a, p := childFixture(t, largeToolCatalog()...)
+	s, r, a, p := childFixture(t, versionedToolCatalog()...)
 	r.ConfigurePlugins(rsi.NewCatalog(filepath.Dir(s.path)))
 	r.ConfigureJavaScript(realCodeRuntime(t))
 	code := func(id string) llm.GenerationResult {

@@ -11,6 +11,8 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
+const PackageVersion = "1.0.5"
+
 // These are repository-private, experimental consumer DTOs. They project only
 // existing public search arguments/source facts, not Config, credential refs,
 // generation state, Run/Tool identity or a general provider/model interface.
@@ -97,7 +99,7 @@ func SourceFailure(code string) error {
 }
 
 func Handlers() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: "steward.web-access", Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){SearchContract: searchService, ReadContract: readService, ResearchContract: researchService, FetchContract: fetchService, NormalizeContract: normalizeService, webhtml.Contract: webhtml.Service, webimage.Contract: webimage.Service, RouteContract: routeService, TavilyExtractContract: tavilyExtractService}}
+	return rsiplugin.Handlers{PluginID: "steward.web-access", Version: PackageVersion, Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){SearchContract: searchService, ReadContract: readService, ResearchContract: researchService, FetchContract: fetchService, NormalizeContract: normalizeService, webhtml.Contract: webhtml.Service, webimage.Contract: webimage.Service, RouteContract: routeService, TavilyExtractContract: tavilyExtractService}}
 }
 func searchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	var input SearchRequest

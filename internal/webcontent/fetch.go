@@ -160,13 +160,3 @@ func fetch(ctx context.Context, raw string, client *http.Client) (Page, error) {
 	p.RetrievedAt = time.Now().UTC().Format(time.RFC3339)
 	return p, nil
 }
-
-func Preview(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.ValidString(s[:n]) {
-		n--
-	}
-	return s[:n]
-}

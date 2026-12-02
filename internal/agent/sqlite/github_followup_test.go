@@ -57,18 +57,7 @@ func continuationFixture(t *testing.T, policy string) (*Store, *Runs, agent.Acto
 	t.Helper()
 	s, r, a, p := taskFixture(t)
 	var ref string
-	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-		if isRoot(req) {
-			return llm.GenerationResult{Text: "Worker completed original scoped work"}, nil
-		}
-		if isGitHubFollowup(req) && !githubToolReturned(req) {
-			return calls(task.ManageName, `{"operation":"append","taskRef":"`+ref+`","instruction":"Address the linked review within the original Task."}`), nil
-		}
-		if isFollowup(req) || githubToolReturned(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
-			return llm.GenerationResult{Text: "Scoped work delivered"}, nil
-		}
-		return calls(task.ManageName, `{"operation":"create","task":"Review this exact repository PR within the requested scope.","completionPolicy":"`+policy+`"}`), nil
-	}
+	p.respond = githubContinuationResponse(&ref, policy)
 	mustSubmit(t, a, "original", "work on the exact PR")
 	mustDrain(t, a)
 	if err := s.db.QueryRow(`SELECT task_ref FROM task`).Scan(&ref); err != nil {
@@ -79,6 +68,54 @@ func continuationFixture(t *testing.T, policy string) (*Store, *Runs, agent.Acto
 		t.Fatal(err)
 	}
 	return s, r, a, p, cfg, ref
+}
+
+func githubContinuationResponse(ref *string, policy string) func(llm.GenerationRequest) (llm.GenerationResult, error) {
+	return func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if isRoot(req) {
+			return llm.GenerationResult{Text: "Worker completed original scoped work"}, nil
+		}
+		if isGitHubFollowup(req) && !githubToolReturned(req) {
+			return calls(task.ManageName, `{"operation":"append","taskRef":"`+*ref+`","instruction":"Address the linked review within the original Task."}`), nil
+		}
+		if isFollowup(req) || githubToolReturned(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "Scoped work delivered"}, nil
+		}
+		return calls(task.ManageName, `{"operation":"create","task":"Review this exact repository PR within the requested scope.","completionPolicy":"`+policy+`"}`), nil
+	}
+}
+
+type githubFollowupSeed struct {
+	root    string
+	taskRef string
+	config  github.Config
+	scopes  gitHubScopeSet
+}
+
+func prepareGitHubFollowupSeed(t *testing.T, event string, assigned bool) githubFollowupSeed {
+	t.Helper()
+	source, runs, _, _, config, ref := continuationFixture(t, "once")
+	watchBatch(t, source, config, "")
+	bindTask(t, source, config, ref)
+	watchBatch(t, source, config, event)
+	if assigned {
+		if err := runs.recoverGitHubFollowups(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return githubFollowupSeed{snapshotLoopDatabases(t, source), ref, config, source.currentGitHubScopes()}
+}
+
+func (seed githubFollowupSeed) restore(t *testing.T) (*Store, *Runs, agent.Actor, *loopProvider) {
+	t.Helper()
+	store, history := restoreLoopStores(t, seed.root)
+	// Restore the process configuration without reconciling the persisted watches.
+	store.githubScopes.Store(&seed.scopes)
+	registry := taskFixtureRegistry(t)
+	runs := store.Runs(history, registry)
+	provider := &loopProvider{store: store, respond: githubContinuationResponse(&seed.taskRef, "once")}
+	actor := agent.Actor{Store: runs, Provider: provider, Registry: registry, Ready: func(context.Context) bool { return true }}
+	return store, runs, actor, provider
 }
 
 func watchBatch(t *testing.T, s *Store, cfg github.Config, key string) {
@@ -510,14 +547,13 @@ func TestGitHubDuplicateAppendReusesReceiptButDifferentActionIsRejected(t *testi
 }
 
 func TestGitHubConfigurationRevokesPendingAndLateCausesWithoutRevival(t *testing.T) {
+	seed := prepareGitHubFollowupSeed(t, "saved-before-config-change", false)
+	cfg := seed.config
 	for _, config := range []string{"absent", "different"} {
 		for _, boundary := range []string{"pending", "model", "tool"} {
 			t.Run(config+"/"+boundary, func(t *testing.T) {
 				ctx := context.Background()
-				s, r, a, p, cfg, ref := continuationFixture(t, "once")
-				watchBatch(t, s, cfg, "")
-				bindTask(t, s, cfg, ref)
-				watchBatch(t, s, cfg, "saved-before-config-change")
+				s, r, a, p := seed.restore(t)
 				var claim agent.RunClaim
 				var generation agent.Generation
 				var response llm.GenerationResult
@@ -599,16 +635,12 @@ func TestGitHubConfigurationRevokesPendingAndLateCausesWithoutRevival(t *testing
 }
 
 func TestGitHubAssignedObservationSurvivesPollInterruptionAndRestart(t *testing.T) {
+	seed := prepareGitHubFollowupSeed(t, "one-assigned-review", true)
+	cfg := seed.config
 	for _, failure := range []string{"UNAVAILABLE", "ACCESS_DENIED_OR_RATE_LIMITED", "SOURCE_UNAVAILABLE", "SOURCE_MOVED", "INVALID_RESPONSE", "CREDENTIAL_MISSING"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
-			s, r, a, p, cfg, ref := continuationFixture(t, "once")
-			watchBatch(t, s, cfg, "")
-			bindTask(t, s, cfg, ref)
-			watchBatch(t, s, cfg, "one-assigned-review")
-			if err := r.recoverGitHubFollowups(ctx); err != nil {
-				t.Fatal(err)
-			}
+			s, r, a, p := seed.restore(t)
 			ticket, err := s.BeginGitHubPoll(ctx, cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -642,13 +674,12 @@ func TestGitHubAssignedObservationSurvivesPollInterruptionAndRestart(t *testing.
 }
 
 func TestGitHubUnhealthyWatchBlocksNewPromotionAndExplicitRejectionRevokes(t *testing.T) {
+	seed := prepareGitHubFollowupSeed(t, "one-pending-review", false)
+	cfg := seed.config
 	for _, failure := range []string{"UNAVAILABLE", "CREDENTIAL_REJECTED", "REPOSITORY_IDENTITY_CHANGED"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
-			s, r, a, _, cfg, ref := continuationFixture(t, "once")
-			watchBatch(t, s, cfg, "")
-			bindTask(t, s, cfg, ref)
-			watchBatch(t, s, cfg, "one-pending-review")
+			s, r, a, _ := seed.restore(t)
 			ticket, err := s.BeginGitHubPoll(ctx, cfg)
 			if err != nil {
 				t.Fatal(err)

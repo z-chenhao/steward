@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import shutil
 import signal
 from contextlib import closing
 import sqlite3
@@ -289,11 +290,13 @@ def run(binary):
                 receipts = list(executor.map(lambda i: h.send(f"input-{i}", f"message {i}"), range(16)))
             require(len({r["run_id"] for r in receipts}) == 1, "concurrent ingress created multiple Main Runs")
             require(h.send("input-0", "message 0") == receipts[0], "ingress retry not idempotent")
-            # This first ordinary restart also verifies the full default bundle.
-            # Use the existing command deadline, while still requiring the
-            # missing explicitly configured Bridge to fail closed below.
-            unconfigured = subprocess.run([str(h.binary), "chat", "work"], text=True, capture_output=True,
-                                          env=h.env, cwd=h.root, timeout=20)
+            # The startup gate verifies the installed bundle. Exercise the
+            # same CLI without bundled plugins against this pending Run.
+            standalone = h.root / "standalone" / h.binary.name
+            standalone.parent.mkdir()
+            shutil.copy2(h.binary, standalone)
+            unconfigured = (h.processes or Scope()).run([str(standalone), "chat", "work"], text=True,
+                                                        capture_output=True, env=h.env, cwd=h.root, timeout=20)
             require(unconfigured.returncode != 0 and "setup_required" in unconfigured.stderr and "panic" not in unconfigured.stderr,
                     "restart without the explicitly configured Bridge must fail closed")
             drift = h.command("chat", "send", "input-0", text="changed", ok=False)

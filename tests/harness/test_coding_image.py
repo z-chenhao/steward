@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import prepare_coding_image as prep
+from verify_coding_container import clean_owned_project_containers
 
 
 class CodingImageTests(unittest.TestCase):
@@ -24,6 +25,30 @@ class CodingImageTests(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
+    def test_cleanup_tolerates_a_peer_removing_its_container(self):
+        work = self.base / 'own'
+        invocation = 'fixture-invocation'
+        name = '/steward-project-' + hashlib.sha256(invocation.encode()).hexdigest()[:32]
+
+        def container(identity, source):
+            return json.dumps([{'Id': identity, 'Name': name,
+                'Config': {'Labels': {'ai.steward.project.invocation': invocation}},
+                'Mounts': [{'Destination': '/workspace', 'Source': str(source)}]}])
+
+        inspect_failed = subprocess.CalledProcessError(1, ['docker', 'inspect', 'leaving'])
+        with patch.object(subprocess, 'check_output', side_effect=[
+            'leaving\npeer\nown\n', inspect_failed, 'peer\nown\n',
+            container('peer', self.base / 'peer' / 'space'), container('own', work / 'space'),
+        ]), patch.object(subprocess, 'run') as remove:
+            clean_owned_project_containers(['docker'], work)
+        remove.assert_called_once_with(['docker', 'rm', '--force', 'own'],
+                                       check=True, timeout=10, stdout=subprocess.DEVNULL)
+        with (patch.object(subprocess, 'check_output', side_effect=['leaving\n', inspect_failed, 'leaving\n']),
+              patch.object(subprocess, 'run') as remove):
+            with self.assertRaises(subprocess.CalledProcessError):
+                clean_owned_project_containers(['docker'], work)
+        remove.assert_not_called()
+
     def test_unignored_outputs_are_rejected_before_preparation(self):
         with self.assertRaisesRegex(ValueError, 'ignored output'):
             prep.prepare(self.repo / 'ordinary/output', self.base / 'cache', '/tmp/socket')
@@ -32,6 +57,36 @@ class CodingImageTests(unittest.TestCase):
         prep.check_output_path(self.base / 'cache')
         with self.assertRaises(ValueError):
             prep.check_output_path(self.repo / '.git' / 'objects')
+
+    def test_locked_dependency_retry_only_for_idle_timeout_within_stage_budget(self):
+        command = ['npm', 'ci', '--ignore-scripts']
+        name = 'node-dependencies-1'
+        scenarios = (
+            ('clean', [], [(name, 600)], False, 30),
+            ('recovered', ['EIDLETIMEOUT'], [(name, 600), (name + '-retry', 570)], False, 30),
+            ('persistent', ['EIDLETIMEOUT', 'EIDLETIMEOUT'], [(name, 600), (name + '-retry', 570)], True, 30),
+            ('integrity', ['EINTEGRITY'], [(name, 600)], True, 30),
+            ('expired', ['EIDLETIMEOUT'], [(name, 600)], True, 600),
+        )
+        for label, failures, expected, raises, elapsed in scenarios:
+            with self.subTest(label=label):
+                attempts = []
+
+                def run(stage, args, timeout):
+                    self.assertEqual(args, command)
+                    attempts.append((stage, timeout))
+                    if len(attempts) <= len(failures):
+                        code = failures[len(attempts) - 1]
+                        (self.base / (stage + '.log')).write_text(f'npm error code {code}\n')
+                        raise prep.StageFailed(stage)
+
+                with patch.object(prep.time, 'monotonic', side_effect=[100, 100 + elapsed]):
+                    if raises:
+                        with self.assertRaises(prep.StageFailed):
+                            prep.install_locked_node_dependencies(run, self.base, name, command)
+                    else:
+                        prep.install_locked_node_dependencies(run, self.base, name, command)
+                self.assertEqual(attempts, expected)
 
     def test_ready_publication_follows_container_cleanup(self):
         artifacts = self.repo / 'scripts'

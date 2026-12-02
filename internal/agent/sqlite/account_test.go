@@ -56,7 +56,7 @@ func (s *trackedSecrets) Delete(ctx context.Context, ref string) error {
 func TestAccountRegistrationFailureAndLogoutCleanupRecovery(t *testing.T) {
 	for _, mode := range []string{"commit", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
-			s := openModels(t)
+			s := openStateFixture(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			base := memory.New()
@@ -173,7 +173,7 @@ func (*accountPeer) AccountLogout(context.Context, string, *llm.OAuthCredential)
 }
 func accountManager(t *testing.T) (*Store, *account.Manager, *accountPeer, *memory.SecretStore, llm.AuthConnection) {
 	t.Helper()
-	s := openModels(t)
+	s := openStateFixture(t)
 	secrets := memory.New()
 	peer := &accountPeer{}
 	m := &account.Manager{Store: s.Models(), Secrets: secrets, Provider: peer, LockRoot: filepath.Join(filepath.Dir(s.path), "locks")}

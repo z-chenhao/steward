@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -169,10 +170,21 @@ func testUIManagedFormAdmissionRollbackRetryAndOfflineRestore(t *testing.T, form
 }
 
 func TestUIManagedFormRevocationBeforePolicyAndAdmission(t *testing.T) {
+	source, _, originalHost, m, c := managedFormFixture(t)
+	seed := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(originalHost.Catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
 	for _, boundary := range []string{"before_ui_form_policy", "before_ui_form_admission"} {
 		for _, kind := range []string{"forget", "guardian-stop"} {
 			t.Run(boundary+"/"+kind, func(t *testing.T) {
-				s, r, host, m, c := managedFormFixture(t)
+				s, history := restoreLoopStores(t, seed)
+				registry := childFixtureRegistry(t, taskFixtureRegistry(t), ui.ShowDefinition())
+				r := s.Runs(history, registry)
+				catalog := rsi.NewCatalog(s.DataRoot())
+				catalog.Launcher = runtimeFeatureHost(t)
+				r.ConfigurePlugins(catalog)
+				host := rsi.Host{Catalog: catalog, Store: s.Plugins()}
 				ctx := context.Background()
 				before := scalar(t, s, `SELECT count(*) FROM main_input`)
 				fired := false

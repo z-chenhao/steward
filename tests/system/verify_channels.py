@@ -26,16 +26,19 @@ from urllib.request import Request, urlopen
 
 from feishu_sandbox import Sandbox
 from event_broker import Broker
-from fixture_pool import run_cases
+from fixture_pool import run as run_fixture_process, run_cases
+from race import cpu_budget, partitions
+from runner import parse_shard
 from verify_main import MainHarness, require
 from terminal_driver import Terminal
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = 'sandbox-web-owner-token-at-least-24-bytes'
+COLD_STARTUP_TIMEOUT = 60
 
 
 class ChannelHarness(MainHarness):
-    def __init__(self, binary, root, platform, fixture='main'):
+    def __init__(self, binary, root, platform, fixture='main', *, selected_data=None):
         self.production_events = False
         self.platform = platform
         super().__init__(binary, root, fixture)
@@ -49,7 +52,13 @@ class ChannelHarness(MainHarness):
             self.config.write_text(self.config.read_text() + runtime_yaml())
         self.env.update(STEWARD_WEB_TEST_TOKEN=TOKEN, STEWARD_FEISHU_VERIFY='sandbox-verify-token',
                         STEWARD_FEISHU_ENCRYPT='sandbox-encrypt-key', STEWARD_FEISHU_ACCESS='sandbox-access-token')
-        self.bind = self.command('channel','manage',text=json.dumps(dict(op='bind',channel='feishu',subject='sandbox-tenant:sandbox-app:owner',destination='bound-chat',enabled=True,version=0)))
+        if selected_data is None:
+            # Opening a fresh runtime can verify and activate the shipped plugins.
+            self.command('channel', 'manage', timeout=COLD_STARTUP_TIMEOUT,
+                         text=json.dumps(dict(op='bind', channel='feishu', subject='sandbox-tenant:sandbox-app:owner',
+                                              destination='bound-chat', enabled=True, version=0)))
+        else:
+            shutil.copytree(selected_data, root / 'data')
         self.process = None
 
     def enable_default_plugins(self):
@@ -60,7 +69,7 @@ class ChannelHarness(MainHarness):
         try:
             self.fixture=''
             self.production_events=False
-            self.command('channel','status')
+            self.command('channel', 'status', timeout=COLD_STARTUP_TIMEOUT)
         finally:
             self.fixture=fixture
             self.production_events=events
@@ -86,7 +95,7 @@ class ChannelHarness(MainHarness):
         # Cold startup independently verifies the entire shipped composition.
         # This harness deadline is separate from Run leases and tool budgets.
         self.wait_state(lambda status: status['readiness'] == 'ready', description,
-                        reader=lambda _: self.http('/api/status'), timeout=60)
+                        reader=lambda _: self.http('/api/status'), timeout=COLD_STARTUP_TIMEOUT)
 
     def stop(self, kill=False):
         if self.process and self.process.poll() is None:
@@ -168,9 +177,8 @@ class ChannelHarness(MainHarness):
         executable=Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
         if executable.exists():env['STEWARD_BROWSER_EXECUTABLE']=str(executable)
         run=self.processes.run if self.processes is not None else subprocess.run
-        # Page transitions drive 36 model layouts plus Apps, persisted navigation,
-        # and delayed-bundle cases in a single browser launch.
-        long_phase=phase in ('capability-setup', 'model-connections', 'page-transitions', 'ui-interactions') or phase.startswith('intelligent-ui-preview-')
+        long_phase=phase in ('capability-setup', 'model-connections', 'page-transition-layouts',
+                             'page-transition-controls', 'ui-interactions') or phase.startswith('intelligent-ui-preview-')
         timeout=90 if long_phase else 45
         result=run(['node',str(ROOT/'tests/system/channels_browser.mjs'),self.url,str(evidence),phase],env=env,capture_output=True,text=True,timeout=timeout)
         require(result.returncode==0,'browser drive failed: '+result.stderr)
@@ -321,13 +329,11 @@ def attention_workspace(binary, evidence, report):
         finally: h.cleanup()
 
 
-def feishu_topic_delivery(binary, report, managed=False):
+def feishu_topic_delivery(binary, report, *, selected_data=None):
     """Signed source -> real Actor -> frozen reply -> actual HTTP peer."""
     from urllib.parse import urlsplit
     with tempfile.TemporaryDirectory(prefix='steward-feishu-topics-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
         try:
             h.config.write_text(h.config.read_text() + '  workspace_url: https://owner-workspace.example.test\n')
             require(h.command('channel', 'status').get('workspace_link_scope') == 'configured_https',
@@ -398,12 +404,10 @@ def feishu_topic_delivery(binary, report, managed=False):
             h.cleanup()
 
 
-def feishu_task_questions(binary, report, managed=False):
+def feishu_task_questions(binary, report, *, selected_data=None):
     """Signed Card 2.0 input, real reply receipt, and the existing Main path."""
     with tempfile.TemporaryDirectory(prefix='steward-feishu-questions-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
         state = h.root / 'data/state.db'
 
         def rows(query, args=()):
@@ -575,13 +579,11 @@ def feishu_task_questions(binary, report, managed=False):
             h.cleanup()
 
 
-def feishu_artifact_reviews(binary, report, managed=False, mobile=False):
+def feishu_artifact_reviews(binary, report, *, mobile=False, selected_data=None):
     """Authenticated Workspace link and the exact review revision round trip."""
     from urllib.parse import urlsplit
     with tempfile.TemporaryDirectory(prefix='steward-feishu-reviews-') as temp, Sandbox() as platform:
-        h = ChannelHarness(binary, Path(temp), platform, 'tasks')
-        if managed:
-            h.enable_default_plugins()
+        h = ChannelHarness(binary, Path(temp), platform, 'tasks', selected_data=selected_data)
 
         def rows(query, args=()):
             with closing(sqlite3.connect(h.root / 'data/state.db')) as db, db:
@@ -861,38 +863,86 @@ def transport_channels(binary, evidence, report):
     delivery_leases(binary, report)
 
 
-def web_channels(binary, evidence, report):
-    preference_settings(binary,evidence,report)
-    memory_inspection(binary,evidence,report)
-    attention_workspace(binary,evidence,report)
-    sending_feedback(binary,evidence,report)
-    live_updates(binary,evidence,report)
-    streaming_replies(binary,evidence,report)
+def web_actions(shard=None):
+    # Whole-second elapsed hints from the 17-case serial run with four CPUs.
+    actions = (
+        (preference_settings, 34), (memory_inspection, 12), (attention_workspace, 9),
+        (sending_feedback, 3), (live_updates, 8), (streaming_replies, 17),
+        (inspection_relationships, 13), (capability_settings, 26), (dependency_recovery, 2),
+        (browser_demonstration, 10), (native_components, 4), (rich_replies, 20),
+        (account_presentation, 28), (native_trace_inspection, 88), (page_transitions, 63),
+        (model_connections, 20), (task_control_components, 14),
+    )
+    if shard is None:
+        return [action for action, _ in actions]
+    index, total = shard
+    if total > len(actions):
+        raise ValueError('cannot create more Web shards than actions')
+    by_name = {action.__name__: action for action, _ in actions}
+    costs = {action.__name__: seconds for action, seconds in actions}
+    selected = partitions(list(by_name), total, costs)[index - 1]
+    return [by_name[name] for name in selected]
 
-    inspection_relationships(binary,evidence,report)
 
-    capability_settings(binary,evidence,report)
-    dependency_recovery(binary,report)
-    browser_demonstration(binary, evidence, report)
-    native_components(binary, evidence, report)
-    rich_replies(binary, evidence, report)
-    account_presentation(binary, evidence.parent/'account-ui', report)
-    native_trace_inspection(binary,evidence,report)
-    page_transitions(binary,evidence,report)
-    model_connections(binary,evidence,report)
-    task_control_components(binary,evidence,report)
+def web_channels(binary, evidence, report, shard=None):
+    actions = web_actions(shard)
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix='web-scenarios-', dir=evidence.parent))
+
+    def drive(check):
+        folder = staging / check.__name__
+        folder.mkdir()
+        result = dict(checks=[], scenarios={})
+        if check is account_presentation:
+            check(binary, folder / 'account-ui', result)
+        elif check is dependency_recovery:
+            check(binary, result)
+        else:
+            check(binary, folder / evidence.name, result)
+        return folder, result
+
+    files = {}
+    scenarios = dict(report['scenarios'])
+    checks = list(report['checks'])
+    # Keep browser scenarios serial below the verified four-worker CPU budget.
+    jobs = 4 if cpu_budget(ceiling=16) == 16 else 1
+    for folder, result in run_cases(actions, drive, jobs):
+        overlap = scenarios.keys() & result['scenarios'].keys()
+        require(not overlap, f'duplicate Web scenarios: {sorted(overlap)}')
+        scenarios.update(result['scenarios'])
+        checks.extend(result['checks'])
+        for path in folder.rglob('*'):
+            if not path.is_file():
+                continue
+            target = evidence.parent / path.relative_to(folder)
+            require(target not in files, f'duplicate Web evidence: {target}')
+            files[target] = path
+    for target, source in files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+    shutil.rmtree(staging)
+    report.update(checks=checks, scenarios=scenarios, web_actions=[action.__name__ for action in actions])
 
 
 CHANNEL_GROUPS = dict(transport=transport_channels, web=web_channels)
 
 
-def run(binary, evidence, group='all'):
+def run(binary, evidence, group='all', web_shard=None):
     report = dict(checks=[], scenarios={})
     selected = CHANNEL_GROUPS if group == 'all' else {group: CHANNEL_GROUPS[group]}
-    for check in selected.values():
-        check(binary, evidence, report)
+    for name, check in selected.items():
+        if name == 'transport':
+            run_cases([check], lambda action: action(binary, evidence, report), 1)
+        else:
+            check(binary, evidence, report, web_shard)
     report['checks'].append('Cleanup: Web/Bridge/browser children joined, sandbox HTTP servers stopped, disposable roots removed')
     return report
+
+
+def write_report(path, report, binary_sha256):
+    report['binary_sha256'] = binary_sha256
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps(dict(evidence=str(path), checks=report['checks'])))
 
 
 def model_connections(binary,evidence,report):
@@ -931,8 +981,12 @@ def page_transitions(binary, evidence, report):
             h.command('model', 'add', 'http://127.0.0.1:1/v1', 'candidate-model')
             h.start()
             output = evidence.parent / 'page-transitions-ui'
-            h.browser(output, 'page-transitions')
-            report['scenarios']['page-transitions'] = json.loads((output / 'page-transitions.json').read_text())
+            transitions = {}
+            for phase in ('page-transition-layouts', 'page-transition-controls'):
+                h.browser(output, phase)
+                transitions.update(json.loads((output / (phase + '.json')).read_text()))
+            (output / 'page-transitions.json').write_text(json.dumps(transitions, indent=2))
+            report['scenarios']['page-transitions'] = transitions
             consistency=evidence.parent/'settings-consistency-ui'
             h.browser(consistency,'settings-consistency')
             report['scenarios']['settings-consistency']=json.loads((consistency/'settings-consistency.json').read_text())
@@ -1251,6 +1305,8 @@ def native_trace_inspection(binary,evidence,report):
             h.wait(lambda state:any(r['worker_position']=='root' for r in state['runs']) and sum(r['kind']=='main' for r in state['runs'])>=2 and all(r['status'] in ('completed','failed','cancelled') for r in state['runs']) and len(state['deliveries'])>=2 and all(d['status']=='sent' for d in state['deliveries']),'native trace completion and Main follow-up',timeout=60)
             # A second real execution exercises previous/next inspection without
             # replacing the first trace's frozen request or accepted delivery.
+            # Only the first execution needs to stay running for the UI checks.
+            server.task_root_delay = 0
             h.http('/api/message',dict(source_id='native-trace-second',content=[dict(type='text',text='Prepare a second independent report from the available evidence.')]))
             h.wait(lambda state:sum(r['worker_position']=='root' for r in state['runs'])==2 and sum(r['kind']=='main' for r in state['runs'])>=4 and all(r['status'] in ('completed','failed','cancelled') for r in state['runs']) and all(d['status']=='sent' for d in state['deliveries']),'second native execution and delivery',timeout=60)
             capture_state={}
@@ -1619,7 +1675,7 @@ def browser_demonstration(binary, evidence, report):
             chrome = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
             if chrome.exists():
                 env['STEWARD_BROWSER_EXECUTABLE'] = str(chrome)
-            result = subprocess.run(['node', str(ROOT/'guest-browser/demonstration.mjs'), h.url, str(target)],
+            result = run_fixture_process(['node', str(ROOT/'guest-browser/demonstration.mjs'), h.url, str(target)],
                                     env=env, capture_output=True, text=True, timeout=90)
             require(result.returncode == 0, 'browser demonstration: ' + result.stderr)
             report['checks'].append('Private browser teaching: two local captures, secret exclusion, edited mismatch, managed sample verification and private download')
@@ -2010,6 +2066,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--binary',type=Path,required=True);parser.add_argument('--evidence',type=Path,required=True)
     action=parser.add_mutually_exclusive_group()
     action.add_argument('--group', choices=tuple(CHANNEL_GROUPS), help='Run one complete independent channel group')
+    action.add_argument('--web-shard', type=parse_shard, help='Run a K/N shard of the Web actions')
     action.add_argument('--delivery-lease-only',action='store_true')
     action.add_argument('--ui-components-only',action='store_true')
     action.add_argument('--rich-replies-only',action='store_true')
@@ -2018,13 +2075,16 @@ if __name__=='__main__':
     action.add_argument('--feishu-questions-only',action='store_true')
     action.add_argument('--feishu-reviews-only',action='store_true')
     action.add_argument('--preferences-only',action='store_true')
+    parser.add_argument('--transport-evidence', type=Path, help='Run transport alongside a Web shard and write its report')
     args=parser.parse_args()
+    if args.transport_evidence is not None:
+        if args.web_shard is None:
+            parser.error('--transport-evidence requires --web-shard')
+        args.transport_evidence = args.transport_evidence.resolve()
+        if args.transport_evidence.parent == args.evidence.resolve().parent:
+            parser.error('transport and Web require separate evidence directories')
     args.evidence.parent.mkdir(parents=True,exist_ok=True)
-    def verify(_):
-        if args.group:
-            return run(args.binary.resolve(), args.evidence.resolve(), args.group)
-        if not args.delivery_lease_only and not args.ui_components_only and not args.rich_replies_only and not args.memory_only and not args.attention_only and not args.feishu_questions_only and not args.feishu_reviews_only and not args.preferences_only:
-            return run(args.binary.resolve(),args.evidence.resolve())
+    def verify_selected(_):
         report = dict(checks=[], scenarios={})
         if args.preferences_only:
             preference_settings(args.binary.resolve(),args.evidence.resolve(),report)
@@ -2048,7 +2108,28 @@ if __name__=='__main__':
             delivery_leases(args.binary.resolve(), report)
         report['checks'].append('Cleanup: Web/Bridge children joined, sandbox HTTP servers stopped, disposable roots removed')
         return report
-    report=run_cases([0],verify,1)[0]
-    report['binary_sha256']=hashlib.sha256(args.binary.read_bytes()).hexdigest()
-    args.evidence.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-    print(json.dumps(dict(evidence=str(args.evidence),checks=report['checks'])))
+    selected = any((args.delivery_lease_only, args.ui_components_only, args.rich_replies_only,
+                    args.memory_only, args.attention_only, args.feishu_questions_only,
+                    args.feishu_reviews_only, args.preferences_only))
+    binary = args.binary.resolve()
+    if args.transport_evidence is not None:
+        budget = cpu_budget()
+        jobs = 2 if budget >= 4 else 1
+        if jobs == 2:
+            os.environ['GOMAXPROCS'] = str(budget // jobs)
+        binary_sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
+
+        def verify_group(case):
+            name, path, shard = case
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_report(path, run(binary, path, name, shard), binary_sha256)
+
+        run_cases((('web', args.evidence.resolve(), args.web_shard),
+                   ('transport', args.transport_evidence, None)), verify_group, jobs)
+    else:
+        if selected:
+            report, = run_cases([0], verify_selected, 1)
+        else:
+            group = 'web' if args.web_shard else args.group or 'all'
+            report = run(binary, args.evidence.resolve(), group, args.web_shard)
+        write_report(args.evidence, report, hashlib.sha256(binary.read_bytes()).hexdigest())

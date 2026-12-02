@@ -381,7 +381,7 @@ func fileVersionPackage(t *testing.T, version string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := strings.Replace(string(raw), `Version: "1.0.1"`, `Version: "`+version+`"`, 1)
+	code := strings.Replace(string(raw), `Version: "1.0.2"`, `Version: "`+version+`"`, 1)
 	needle := `return rsiplugin.JSONResult(ctx, selectWindow(data, f))`
 	if version == "1.1.0" {
 		code = strings.Replace(code, needle, `f.Limit=min(f.Limit,1);`+needle, 1)
@@ -634,7 +634,7 @@ func TestFilePluginRealCodeModeUsesOriginalReadReceiptAndOneApprovedEdit(t *test
 
 func TestFilePluginActualTaskReadUsesPureWindowAndOriginalFacts(t *testing.T) {
 	s, r, a, p, cfg := codeFixture(t)
-	if err := os.WriteFile(filepath.Join(cfg.RepositorySource, "file.txt"), []byte("first\r\n第二行\nlast"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.RepositorySource, "file.txt"), []byte("first\r\n第二行\u2028last"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	installFilePlugin(t, s, r)
@@ -657,7 +657,7 @@ func TestFilePluginActualTaskReadUsesPureWindowAndOriginalFacts(t *testing.T) {
 		Next             int `json:"next_offset"`
 		Truncated        bool
 	}
-	if json.Unmarshal([]byte(raw), &result) != nil || result.Error != nil || json.Unmarshal([]byte(result.Text), &read) != nil || read.Path != "file.txt" || read.Text != "第二行\n" || read.Offset != 2 || read.Next != 3 || !read.Truncated {
+	if json.Unmarshal([]byte(raw), &result) != nil || result.Error != nil || json.Unmarshal([]byte(result.Text), &read) != nil || read.Path != "file.txt" || read.Text != "第二行\u2028" || read.Offset != 2 || read.Next != 3 || !read.Truncated {
 		t.Fatal("managed read changed original fields", raw)
 	}
 	if scalar(t, s, `SELECT count(*) FROM rsi_call WHERE instance_id='file-tools'`) != 0 || scalar(t, s, `SELECT count(*) FROM file_method_plan`) != 0 {

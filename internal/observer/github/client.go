@@ -98,13 +98,5 @@ func (o Observation) SourceURL(cfg Config) string {
 // identityBodyV1 is the original canonical source identity projection. Changing
 // display policy must not turn the same source version into a new observation.
 func identityBodyV1(text string) string {
-	const limit = 16 << 10
-	if len(text) <= limit {
-		return text
-	}
-	text = text[:limit]
-	for !utf8.ValidString(text) {
-		text = text[:len(text)-1]
-	}
-	return text + "\n[truncated; open the source URL for full text]"
+	return ClipText(text, 16<<10, "\n[truncated; open the source URL for full text]")
 }

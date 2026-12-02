@@ -77,9 +77,12 @@ export async function traceTimeline(page,evidence){
  const zoomed=await root.evaluate(node=>({start:Number(node.dataset.timeWindowStart),end:Number(node.dataset.timeWindowEnd)}));
  if(zoomed.end-zoomed.start>=original.end-original.start)throw Error('timeline zoom did not narrow the time domain');
  await axis.focus();await page.keyboard.press('ArrowRight');
- await page.waitForFunction(start=>document.querySelector('[data-split-view]')?.dataset.timeWindowStart!==start,String(zoomed.start));
- if(await root.getAttribute('data-time-window-start')===String(zoomed.start))throw Error('timeline keyboard panning failed');
- const beforeNavigation=await root.getAttribute('data-time-window-start');
+ const panned=await page.waitForFunction(start=>{
+  const current=document.querySelector('[data-split-view]')?.dataset.timeWindowStart;
+  return current!==undefined&&current!==start?current:false;
+ },String(zoomed.start));
+ const beforeNavigation=await panned.jsonValue();
+ await panned.dispose();
  await page.getByRole('link',{name:'Details',exact:true}).click();await page.getByRole('heading',{name:'Model configuration',exact:true}).waitFor();
  await page.waitForFunction(start=>document.querySelector('[data-split-view]')?.dataset.timeWindowStart===start,beforeNavigation);
  if(await root.getAttribute('data-time-window-start')!==beforeNavigation)throw Error('node diagnostic navigation reset the timeline window');

@@ -74,7 +74,7 @@ func (s *Store) githubBindingGoalPreview(ctx context.Context, cfg github.Config,
 	if !github.ValidRecipe(plan.Followup) {
 		return "", &github.Failure{Code: "INVALID_METHOD"}
 	}
-	return github.Preview(goal, plan.Followup.GoalBytes, plan.Followup.Notice), nil
+	return github.ClipText(goal, plan.Followup.GoalBytes, plan.Followup.Notice), nil
 }
 func (s *Store) readGitHubPlan(ctx context.Context, revision string, request contract.Request, facts []byte, fence func(context.Context, *sql.Tx) error) (contract.Plan, error) {
 	store := s.Plugins()

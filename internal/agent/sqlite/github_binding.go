@@ -170,17 +170,28 @@ func revokeGitHubBinding(ctx context.Context, tx *sql.Tx, scope, taskID string) 
 	return stopInvalidGitHubMains(ctx, tx)
 }
 
+const stoppedGitHubRuns = "('github_revoked','github_user_superseded')"
+
+const pendingStopForGitHubTool = `i.status IN('queued','running','waiting') AND i.desired_state!='cancelled'
+ AND EXISTS(SELECT 1 FROM run r WHERE r.run_id=i.run_id AND r.desired_state IN` + stoppedGitHubRuns + `)`
+
 func stopInvalidGitHubMains(ctx context.Context, tx *sql.Tx) error {
+	var needsReconciliation bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM github_task_followup
+ UNION ALL SELECT 1 FROM tool_invocation i WHERE `+pendingStopForGitHubTool+`)`).Scan(&needsReconciliation)
+	if err != nil || !needsReconciliation {
+		return err
+	}
 	now := time.Now().UnixMicro()
-	_, err := tx.ExecContext(ctx, `UPDATE run AS r SET desired_state='github_revoked',updated_at=?,version=version+1 WHERE r.status IN('queued','running','waiting') AND r.desired_state='running' AND NOT (`+currentGitHubCause+`)`, now)
+	_, err = tx.ExecContext(ctx, `UPDATE run AS r SET desired_state='github_revoked',updated_at=?,version=version+1 WHERE r.status IN('queued','running','waiting') AND r.desired_state='running' AND NOT (`+currentGitHubCause+`)`, now)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE tool_invocation SET desired_state='cancelled',updated_at=?,version=version+1 WHERE status IN('queued','running','waiting') AND desired_state!='cancelled' AND run_id IN(SELECT run_id FROM run WHERE desired_state IN('github_revoked','github_user_superseded'))`, now)
+	_, err = tx.ExecContext(ctx, `UPDATE tool_invocation AS i SET desired_state='cancelled',updated_at=?,version=version+1 WHERE `+pendingStopForGitHubTool, now)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE github_task_followup SET state='ignored' WHERE state!='ignored' AND run_id IN(SELECT run_id FROM run WHERE desired_state IN('github_revoked','github_user_superseded'))`)
+	_, err = tx.ExecContext(ctx, `UPDATE github_task_followup AS f SET state='ignored' WHERE f.state!='ignored' AND EXISTS(SELECT 1 FROM run r WHERE r.run_id=f.run_id AND r.desired_state IN`+stoppedGitHubRuns+`)`)
 	return err
 }
 

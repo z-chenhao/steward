@@ -24,19 +24,26 @@ import (
 func childFixture(t *testing.T, more ...tool.Definition) (*Store, *Runs, agent.Actor, *loopProvider) {
 	t.Helper()
 	s, r, a, p := taskFixture(t)
+	reg := childFixtureRegistry(t, a.Registry, more...)
+	r.registry, a.Registry = reg, reg
+	return s, r, a, p
+}
+
+func childFixtureRegistry(t *testing.T, base *tool.Registry, more ...tool.Definition) *tool.Registry {
+	t.Helper()
 	defs := append(artifacttools.Definitions(), agent.AgentToolDefinition())
 	defs = append(defs, more...)
-	for _, spec := range a.Registry.Describe() {
-		d, _ := a.Registry.Resolve(spec.Name)
+	for _, spec := range base.Describe() {
+		d, _ := base.Resolve(spec.Name)
 		defs = append(defs, d)
 	}
 	reg, err := tool.NewRegistry(defs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.registry, a.Registry = reg, reg
-	return s, r, a, p
+	return reg
 }
+
 func childPolicy(req llm.GenerationRequest) (llm.GenerationResult, error) {
 	last := req.Messages[len(req.Messages)-1]
 	if last.Role == "tool" {
@@ -763,6 +770,8 @@ func testDelegationOutOfOrderCompletionBeforeParentWaitKeepsCallOrder(t *testing
 		installDelegationPlugin(t, s, r)
 	}
 	c, run, gen, calls := childAdmission(t, s, r, a, p, `{"task":"first child result"}`, `{"task":"second child result"}`)
+	stopRenewing := keepRunClaim(r, c)
+	defer stopRenewing()
 	ctx := context.Background()
 	ts := r.ToolStore(c)
 	invs, err := ts.Accept(ctx, gen.Request.GenerationID, calls, run.Tools)
@@ -804,6 +813,7 @@ func testDelegationOutOfOrderCompletionBeforeParentWaitKeepsCallOrder(t *testing
 	if err != nil || !reflect.DeepEqual(results, again) {
 		t.Fatal("completed result was not reused", again, err)
 	}
+	stopRenewing()
 	if err = executeTaskRun(t, a, r, ctx, c); err != nil {
 		t.Fatal(err)
 	}

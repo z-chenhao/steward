@@ -18,9 +18,31 @@ import (
 func largeToolCatalog() []tool.Definition {
 	defs := []tool.Definition{tool.SearchDefinition(), codemode.Definition()}
 	for i := 0; i < 500; i++ {
-		defs = append(defs, tool.Definition{Spec: tool.Spec{Name: fmt.Sprintf("mcp__catalog__lookup_%03d", i), Description: "Lookup a catalog record", NamespaceDescription: "Find catalog records", Provider: "mcp:catalog", Version: 1, Exposure: tool.CodeMode, Permission: "read_only", ReplayPolicy: "safe", InputSchema: fmt.Sprintf(`{"type":"object","properties":{"text":{"type":"string","description":"SCHEMA_SENTINEL_%03d"}},"required":["text"],"additionalProperties":false}`, i)}, Execute: func(context.Context, string) tool.Result { return tool.Result{Text: "real catalog receipt"} }})
+		defs = append(defs, catalogLookupTool(i))
 	}
 	return defs
+}
+
+func versionedToolCatalog() []tool.Definition {
+	return []tool.Definition{tool.SearchDefinition(), codemode.Definition(), catalogLookupTool(0), catalogLookupTool(499)}
+}
+
+func catalogLookupTool(i int) tool.Definition {
+	const schema = `{"type":"object","properties":{"text":{"type":"string","description":"SCHEMA_SENTINEL_%03d"}},"required":["text"],"additionalProperties":false}`
+	return tool.Definition{
+		Spec: tool.Spec{
+			Name:                 fmt.Sprintf("mcp__catalog__lookup_%03d", i),
+			Description:          "Lookup a catalog record",
+			NamespaceDescription: "Find catalog records",
+			Provider:             "mcp:catalog",
+			Version:              1,
+			Exposure:             tool.CodeMode,
+			Permission:           "read_only",
+			ReplayPolicy:         "safe",
+			InputSchema:          fmt.Sprintf(schema, i),
+		},
+		Execute: func(context.Context, string) tool.Result { return tool.Result{Text: "real catalog receipt"} },
+	}
 }
 
 func TestLegacyMainLoadsOneOf500ToolsAndWorkerUsesCodeModeWithoutLoading(t *testing.T) {

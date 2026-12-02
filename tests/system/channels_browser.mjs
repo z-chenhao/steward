@@ -2,7 +2,7 @@ import {selectValue,selectParts} from './channels_controls.mjs';
 // Maintained Web UI driver: one real browser, no app-specific mock DOM.
 import {uiInteractions} from './channels_ui_interactions.mjs';
 import {modelConnections,composerModelLoading,modelPluginPolicy,modelRecoverySend} from './channels_models.mjs';
-import {capabilitySetup,capabilityDefaults,settingsAccount,pageTransitions,taskNavigation,settingsConsistency} from './channels_capabilities.mjs';
+import {capabilitySetup,capabilityDefaults,settingsAccount,pageTransitionLayouts,pageTransitionControls,taskNavigation,settingsConsistency} from './channels_capabilities.mjs';
 import {sendFeedback} from './channels_sending.mjs';
 import {memoryInspection} from './channels_memory.mjs';
 import {preferences} from './channels_preferences.mjs';
@@ -317,7 +317,9 @@ try{
   if(!await original.evaluate(node=>node.isConnected&&node.value==='Keep my conversation draft.')||await page.locator('.composer input[type=file]').evaluate(node=>node.files?.[0]?.name)!=='kept.txt')throw Error('attention navigation lost original conversation draft/file');
   await writeFile(evidence+'/attention-browser.json',JSON.stringify({questionPosts:posts,keptDraft:true,keptAttachment:true,staleReviewRejected:true,keyboard:true,language:'zh-CN',width:390},null,2));
   await stale.close();await work.close();
- }else if(phase==='send-feedback'){await sendFeedback(page,context,url,evidence)}else if(phase==='model-connections'){await modelConnections(page,context,url,evidence)}else if(phase==='model-plugin-policy'){await modelPluginPolicy(page,context,url,evidence)}else if(phase==='settings-consistency'){await settingsConsistency(page,context,url,evidence)}else if(phase==='page-transitions'){await pageTransitions(page,context,url,evidence)}else if(phase==='capability-defaults'){await capabilityDefaults(page,context,url,evidence)}else if(phase==='settings-account'){await settingsAccount(page,context,url,evidence)}else if(phase==='capability-setup'){await capabilitySetup(page,context,url,evidence)}else{
+ }else if(phase==='page-transition-layouts'){await pageTransitionLayouts(page,context,url,evidence)
+ }else if(phase==='page-transition-controls'){await pageTransitionControls(page,context,url,evidence)
+ }else if(phase==='send-feedback'){await sendFeedback(page,context,url,evidence)}else if(phase==='model-connections'){await modelConnections(page,context,url,evidence)}else if(phase==='model-plugin-policy'){await modelPluginPolicy(page,context,url,evidence)}else if(phase==='settings-consistency'){await settingsConsistency(page,context,url,evidence)}else if(phase==='capability-defaults'){await capabilityDefaults(page,context,url,evidence)}else if(phase==='settings-account'){await settingsAccount(page,context,url,evidence)}else if(phase==='capability-setup'){await capabilitySetup(page,context,url,evidence)}else{
  if(phase==='setup'){
   await page.evaluate(()=>document.fonts.ready);
   await page.setViewportSize({width:320,height:740});
@@ -844,7 +846,14 @@ try{
   await editor.focus();await editor.press('ArrowLeft');
   let source=await page.locator('input[name="source_id"]').inputValue();
   const selection=await editor.evaluate(input=>[input.selectionStart,input.selectionEnd]);
-  await page.evaluate(()=>{window.liveEditor=document.querySelector('textarea');window.liveFile=document.querySelector('input[type=file]');scrollTo(0,180)});
+  const readAt=async top=>{
+   await page.mouse.move(500,240);
+   const position=await page.evaluate(()=>scrollY);
+   await page.mouse.wheel(0,top-position);
+   await page.waitForFunction(top=>Math.abs(scrollY-top)<2,top);
+  };
+  await page.evaluate(()=>{window.liveEditor=document.querySelector('textarea');window.liveFile=document.querySelector('input[type=file]')});
+  await readAt(180);
   const anchor=await page.locator('[data-live-key^="message:"]').first().evaluate(node=>({key:node.dataset.liveKey,top:node.getBoundingClientRect().top}));
   const checkDraft=async(focused=true)=>{
    if(await editor.inputValue()!=='Keep this unsent draft exactly.'||await page.locator('input[name="source_id"]').inputValue()!==source)throw new Error('live update lost draft or request identity');
@@ -886,7 +895,7 @@ try{
   await page.getByLabel('Attach a file').setInputFiles({name:'pending.txt',mimeType:'text/plain',buffer:Buffer.from('Unsent attachment bytes.\n')});
   source=await page.locator('input[name="source_id"]').inputValue();
   await editor.evaluate((input,range)=>input.setSelectionRange(...range),selection);
-  await page.locator('[data-live-key="'+anchor.key+'"]').evaluate((node,top)=>scrollBy(0,node.getBoundingClientRect().top-top),anchor.top);
+  await readAt(await page.locator('[data-live-key="'+anchor.key+'"]').evaluate((node,top)=>scrollY+node.getBoundingClientRect().top-top,anchor.top));
   await checkDraft(false);if(attemptedSends!==1)throw Error('failed send was automatically repeated');
   await page.unroute('**/message');await editor.focus();await editor.evaluate((input,range)=>input.setSelectionRange(...range),selection);
   await echo('live-reply','LIVE_REPLY_WHILE_TYPING');
@@ -1204,12 +1213,16 @@ try{
   // Generated markup can appear while the Host still covers its frame with
   // the loading overlay. Wait for saved-state hydration before real clicks.
   await page.waitForFunction(()=>document.querySelectorAll('.intelligent-widget iframe[data-ready="true"]').length===5);
+  const calculatorFrame=page.locator('iframe[title="Calculator"]');
   const widget=page.frameLocator('iframe[title="Calculator"]');
   await widget.locator('#security').getByText('blocked:2',{exact:true}).waitFor();
   const direct=await context.newPage();
-  try{const response=await direct.goto(url+await page.locator('iframe[title="Calculator"]').getAttribute('src'));if(!response.headers()['content-type']?.startsWith('text/plain')||await direct.locator('script').count())throw Error('Standalone Widget URL executed generated code')}finally{await direct.close();await page.bringToFront()}
-  await page.locator('iframe[title="Calculator"]').evaluate(frame=>frame.scrollIntoView({block:'center',behavior:'instant'}));
-  await widget.locator('#n').fill('25');await widget.getByRole('button',{name:'Compute',exact:true}).click();
+  try{const response=await direct.goto(url+await calculatorFrame.getAttribute('src'));if(!response.headers()['content-type']?.startsWith('text/plain')||await direct.locator('script').count())throw Error('Standalone Widget URL executed generated code')}finally{await direct.close();await page.bringToFront()}
+  await calculatorFrame.evaluate(frame=>frame.scrollIntoView({block:'center',behavior:'instant'}));
+  await widget.locator('#n').fill('25');
+  // Filling the iframe input can scroll Compute underneath the sticky header.
+  await calculatorFrame.evaluate(frame=>frame.scrollIntoView({block:'start',behavior:'instant'}));
+  await activate(widget.getByRole('button',{name:'Compute',exact:true}));
   await widget.locator('#answer').getByText('50',{exact:true}).waitFor();
   await widget.locator('#amplitude').fill('35');if(await widget.locator('#wave').getAttribute('r')!=='35')throw Error('upstream sandbox controls did not update SVG');
   const architecture=page.frameLocator('iframe[title="Answer architecture"]');

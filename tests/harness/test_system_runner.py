@@ -23,11 +23,11 @@ class SystemRunnerTests(unittest.TestCase):
         self.binary.touch()
         self.output = self.root / 'evidence'
 
-    def drive(self, gates=('fixture',), drift=False, journey=None):
-        registry = {'fixture': 'fixture.py', 'second': 'second.py'}
+    def drive(self, gates=('fixture',), drift=False, journey=None, jobs=1):
+        registry = {'fixture': 'fixture.py', 'second': 'second.py', 'startup': 'startup.py'}
         before = {'source': 'one'}
         after = {'source': 'changed'} if drift else before
-        argv = ['--binary', str(self.binary), '--evidence', str(self.output)]
+        argv = ['--binary', str(self.binary), '--evidence', str(self.output), '--gate-jobs', str(jobs)]
         if journey is None:
             for gate in gates:
                 argv += ['--gate', gate]
@@ -76,6 +76,49 @@ class SystemRunnerTests(unittest.TestCase):
         self.assertEqual(result['results'][0]['returncode'], 7)
         self.assertFalse(result['passed'])
         self.assertFalse(marker.exists())
+
+    def test_parallel_failure_reaps_the_running_peer_and_retains_both_results(self):
+        ready = self.root / 'peer-ready'
+        cleaned = self.root / 'peer-cleaned'
+        self.script.write_text(
+            'from pathlib import Path\nimport time\n'
+            f'ready = Path({str(ready)!r})\n'
+            'deadline = time.monotonic() + 5\n'
+            'while not ready.exists() and time.monotonic() < deadline:\n'
+            '    time.sleep(.01)\n'
+            'raise SystemExit(7 if ready.exists() else 8)\n'
+        )
+        self.script.with_name('second.py').write_text(
+            'from pathlib import Path\nimport time\n'
+            'try:\n'
+            f'    Path({str(ready)!r}).touch()\n'
+            '    time.sleep(60)\n'
+            'finally:\n'
+            f'    Path({str(cleaned)!r}).touch()\n'
+        )
+        self.assertEqual(self.drive(('fixture', 'second'), jobs=2), 1)
+        result = json.loads((self.output / 'summary.json').read_text())
+        self.assertFalse(result['passed'])
+        self.assertEqual([(row['gate'], row['returncode']) for row in result['results']],
+                         [('fixture', 7), ('second', 130)])
+        self.assertTrue(all(row['owned_group_drained'] for row in result['results']))
+        self.assertTrue(cleaned.exists())
+
+    def test_parallel_startup_finishes_before_other_gates_start(self):
+        self.write_success()
+        shutil.copy2(self.script, self.script.with_name('startup.py'))
+        startup_report = self.output / 'startup-1.json'
+        self.script.write_text(
+            'import sys\nfrom pathlib import Path\n'
+            f'if not Path({str(startup_report)!r}).is_file(): raise SystemExit("startup still running")\n'
+            'Path(sys.argv[sys.argv.index("--evidence")+1]).write_text("{}")\n'
+        )
+        shutil.copy2(self.script, self.script.with_name('second.py'))
+        selected = ('second', 'fixture', 'startup')
+        self.assertEqual(self.drive(selected, jobs=2), 0)
+        summary = json.loads((self.output / 'summary.json').read_text())
+        self.assertEqual([row['gate'] for row in summary['results']], list(selected))
+        self.assertTrue(all(row['owned_group_drained'] for row in summary['results']))
 
     def test_zero_exit_without_a_report_cannot_pass(self):
         self.script.write_text('pass\n')

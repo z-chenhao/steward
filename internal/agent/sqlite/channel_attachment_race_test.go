@@ -11,7 +11,7 @@ import (
 )
 
 func TestConcurrentChannelArtifactCommitsOneQuotaEntry(t *testing.T) {
-	s := openModels(t)
+	s := openStateFixture(t)
 	ctx := context.Background()
 	if _, err := s.BindChannel(ctx, "web", "owner", "destination", true, 0); err != nil {
 		t.Fatal(err)

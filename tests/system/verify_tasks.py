@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import signal
 from contextlib import closing
 import sqlite3
@@ -146,14 +147,18 @@ def run(binary, failure_root=None):
     report = {"version": 1, "scope": "Task/Root/Reporter implementation; controlled stop evidence is in task-control reports; Child, Artifact and delivery evidence is maintained in their dedicated harnesses", "checks": [], "crashes": []}
     with tempfile.TemporaryDirectory(prefix="steward-tasks-") as directory:
         root = Path(directory)
+        seed = root / "selected-data"
 
-        def scenario(name, action):
+        def scenario(name, action, *, prepare=False):
             folder = root / name
             folder.mkdir()
             h = MainHarness(binary, folder, fixture="tasks")
             try:
-                h.setup()
-                select_managed_tasks(h)
+                if prepare:
+                    h.setup()
+                    select_managed_tasks(h)
+                else:
+                    shutil.copytree(seed, h.env["STEWARD_DATA_ROOT"], symlinks=True)
                 return action(h)
             except Exception:
                 if failure_root is not None:
@@ -170,6 +175,9 @@ def run(binary, failure_root=None):
                 raise
             finally:
                 h.cleanup()
+
+        setup_data = scenario("prepare", lambda h: Path(h.env["STEWARD_DATA_ROOT"]), prepare=True)
+        setup_data.rename(seed)
 
         def terminal(h):
             with Terminal(h.args("tui"), h.env, h.root) as t:

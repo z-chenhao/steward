@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -18,9 +17,7 @@ import (
 func computerBootstrapPackage(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
-	if output, err := exec.Command("go", "build", "-o", filepath.Join(directory, "plugin"), "../../cmd/plugins/computer-use").CombinedOutput(); err != nil {
-		t.Fatal(string(output), err)
-	}
+	buildFixturePlugin(t, "computer-use", directory, "")
 	raw, err := os.ReadFile("../../plugins/computer-use/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

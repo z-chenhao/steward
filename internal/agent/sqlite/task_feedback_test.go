@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/artifact"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
@@ -31,15 +34,47 @@ func feedbackFixture(t *testing.T) (*Store, *Runs, agent.Actor, *loopProvider, s
 	return s, r, a, p, ref
 }
 
-func feedbackAction(t *testing.T, a agent.Actor, p *loopProvider, key string, request task.ManageRequest) {
+func snapshotFeedbackFixture(t *testing.T, source *Store, managed bool) string {
 	t.Helper()
+	seed := snapshotLoopDatabases(t, source)
+	if managed {
+		if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(rsi.NewCatalog(source.DataRoot()).Root)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return seed
+}
+
+func restoreFeedbackFixture(t *testing.T, seed string, managed bool) (*Store, *Runs, agent.Actor, *loopProvider) {
+	t.Helper()
+	s, history := restoreLoopStores(t, seed)
+	registry := taskFixtureRegistry(t)
+	r := s.Runs(history, registry)
+	if managed {
+		catalog := rsi.NewCatalog(s.DataRoot())
+		catalog.Launcher = runtimeFeatureHost(t)
+		r.ConfigurePlugins(catalog)
+	}
+	p := &loopProvider{store: s}
+	a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
+	return s, r, a, p
+}
+
+func feedbackActionReply(input string, request task.ManageRequest) func(llm.GenerationRequest) (llm.GenerationResult, error) {
 	raw, _ := json.Marshal(request)
-	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-		if isRoot(req) || isFollowup(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
+	return func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		last := req.Messages[len(req.Messages)-1]
+		text, _, _ := strings.Cut(last.Text, "\n")
+		if isRoot(req) || isFollowup(req) || !contextbuilder.IsInput(last) || text != input {
 			return llm.GenerationResult{Text: "Main delivers the current result."}, nil
 		}
 		return calls(task.ManageName, string(raw)), nil
 	}
+}
+
+func feedbackAction(t *testing.T, a agent.Actor, p *loopProvider, key string, request task.ManageRequest) {
+	t.Helper()
+	p.respond = feedbackActionReply(key, request)
 	parts := conversation.Text(key)
 	for _, ref := range request.ArtifactRefs {
 		parts = append(parts, conversation.ContentPart{Type: "file", ArtifactRef: ref})
@@ -139,13 +174,19 @@ func TestFeedbackPluginRejectsStaleAndKeepsApprovalsSeparate(t *testing.T) {
 	testFeedbackRejectsStaleAndKeepsApprovalsSeparate(t, true)
 }
 func testFeedbackRejectsStaleAndKeepsApprovalsSeparate(t *testing.T, managed bool) {
+	source, originalRuns, originalActor, originalProvider, ref := feedbackFixture(t)
+	if managed {
+		installFeedbackPlugin(t, source, originalRuns)
+	}
+	pending := requestFeedback(t, source, originalActor, originalProvider, ref)
+	if pending.Status != "pending" || pending.Kind != "input" || pending.SourceMessageID == "" {
+		t.Fatal("original feedback was not pending", pending)
+	}
+	seed := snapshotFeedbackFixture(t, source, managed)
 	for _, mode := range []string{"superseded", "pause", "cancel", "epoch", "forget", "expired", "wrong_task"} {
 		t.Run(mode, func(t *testing.T) {
-			s, r, a, p, ref := feedbackFixture(t)
-			if managed {
-				installFeedbackPlugin(t, s, r)
-			}
-			f := requestFeedback(t, s, a, p, ref)
+			s, r, a, p := restoreFeedbackFixture(t, seed, managed)
+			f := pending
 			switch mode {
 			case "superseded":
 				requestFeedback(t, s, a, p, ref)
@@ -233,16 +274,18 @@ func TestFeedbackPluginLateMainCannotUndoStop(t *testing.T) {
 	testFeedbackLateMainCannotUndoStop(t, true)
 }
 func testFeedbackLateMainCannotUndoStop(t *testing.T, managed bool) {
+	s, r, a, p, ref := feedbackFixture(t)
+	if managed {
+		installFeedbackPlugin(t, s, r)
+	}
+	f := requestFeedback(t, s, a, p, ref)
+	if _, err := r.RespondTaskFeedback(context.Background(), f.Ref, "Continue with the report"); err != nil {
+		t.Fatal(err)
+	}
+	seed := snapshotFeedbackFixture(t, s, managed)
 	for _, mode := range []string{"pause", "cancel", "forget"} {
 		t.Run(mode, func(t *testing.T) {
-			s, r, a, p, ref := feedbackFixture(t)
-			if managed {
-				installFeedbackPlugin(t, s, r)
-			}
-			f := requestFeedback(t, s, a, p, ref)
-			if _, err := r.RespondTaskFeedback(context.Background(), f.Ref, "Continue with the report"); err != nil {
-				t.Fatal(err)
-			}
+			s, r, a, p := restoreFeedbackFixture(t, seed, managed)
 			before := scalar(t, s, `SELECT count(*) FROM task_instruction`)
 			agentID := idAgent(t, s)
 			if err := r.write(context.Background(), func(tx *sql.Tx) error {
@@ -291,16 +334,18 @@ func TestFeedbackPluginCurrentSourceCannotSwitchTargetOrCause(t *testing.T) {
 	testFeedbackCurrentSourceCannotSwitchTargetOrCause(t, true)
 }
 func testFeedbackCurrentSourceCannotSwitchTargetOrCause(t *testing.T, managed bool) {
+	s, r, a, p, ref := feedbackFixture(t)
+	if managed {
+		installFeedbackPlugin(t, s, r)
+	}
+	f := requestFeedback(t, s, a, p, ref)
+	if _, err := r.RespondTaskFeedback(context.Background(), f.Ref, "The answer"); err != nil {
+		t.Fatal(err)
+	}
+	seed := snapshotFeedbackFixture(t, s, managed)
 	for _, mode := range []string{"task", "cause", "stopped"} {
 		t.Run(mode, func(t *testing.T) {
-			s, r, a, p, ref := feedbackFixture(t)
-			if managed {
-				installFeedbackPlugin(t, s, r)
-			}
-			f := requestFeedback(t, s, a, p, ref)
-			if _, err := r.RespondTaskFeedback(context.Background(), f.Ref, "The answer"); err != nil {
-				t.Fatal(err)
-			}
+			s, r, a, p := restoreFeedbackFixture(t, seed, managed)
 			request := task.ManageRequest{Operation: "append", TaskRef: ref, Instruction: "Continue"}
 			if mode == "task" {
 				request.TaskRef = "task:another"

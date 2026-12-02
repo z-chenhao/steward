@@ -38,6 +38,8 @@ F-004/F-042 的精确 PR 关联接续使用 [github_followup_test.go](../../inte
 
 `verify_tasks.py` 按持久化的上下文准备记录区分普通生成与摘要生成：两者必须使用同一 Run 的冻结模型；普通请求的工具名称及 schema 对照 Capability Snapshot，并保持逐轮一致；只有标记为 `summary_request`、具有摘要计划且上下文与准备记录一致的请求才能不声明工具。`test_model_task_control.py` 的负例继续拒绝摘要获得工具、未标记的无工具请求、模型/schema 漂移和准备上下文漂移。
 
+`verify_tasks.py` 通过真实 CLI 验证并激活 Task 插件后，复制初始数据给每个场景。每个场景从自己的数据库和进程开始，单独执行原有业务和 SIGKILL 恢复检查。
+
 ### 独立阶段方法验收（F-005）
 
 - `TestProgressPlugin*` 将原有多阶段／重复文本／完整响应／Child 与历史上下文隔离／512 字节边界／事务失败换 owner 恢复场景跑在实际隔离包上，核对失败前先行接纳的选择仅有一份；提示／筛选结果提交失败留下 unknown 时，真实 Actor 恢复继续业务且不重放 unknown。
@@ -78,7 +80,7 @@ F-004/F-042 的精确 PR 关联接续使用 [github_followup_test.go](../../inte
 
 ### Counterexample and implementation evidence
 
-[积压回归](../../internal/agent/sqlite/tasks_test.go)以一万条更新验证首批提交后接纳新输入、取消与重试，并检查全量收件和消费各恰好一次。
+[积压回归](../../internal/agent/sqlite/tasks_test.go)构造四个满批次，验证首批提交后能接纳新输入。取消后恢复处理剩余三个批次，再执行一次仍只有原来的收件和消费记录。
 
 `test_one_shot_completion_uses_root_outcome_after_child_drains` and
 `TestTaskControlModelCompletionUsesRootOutcome` pair eight traces: both Root

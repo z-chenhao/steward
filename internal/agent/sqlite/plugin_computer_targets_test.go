@@ -185,12 +185,11 @@ func TestComputerPluginTargetsBatchCompletenessScopeAndAmbiguity(t *testing.T) {
 }
 
 func TestComputerPluginTargetsRejectInvalidCandidateDespiteOwnerGate(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, version := range []string{"1.12.0", "1.13.0", "1.14.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			var host rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
-			first, err := host.Store.Status(ctx)
+			s, r, host := seed.restore(t)
+			first, err := host.Store.Status(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,13 +215,13 @@ func TestComputerPluginTargetsRejectInvalidCandidateDespiteOwnerGate(t *testing.
 }
 
 func TestComputerPluginTargetsLateForgetGuardianAndEpochRejectCommit(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, operation := range []string{"bind", "discover"} {
 		for _, cause := range []string{"forget", "stop", "quarantine", "idle"} {
 			t.Run(operation+"/"+cause, func(t *testing.T) {
 				ctx := context.Background()
-				var host rsi.Host
-				s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
-				b := bridges[0]
+				s, r, host := seed.restore(t)
+				b := newComputerPluginExecution(t, s, r)
 				r.ConfigureComputer(targetProvider(), computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 				selected, err := host.Store.Status(ctx)
 				if err != nil {

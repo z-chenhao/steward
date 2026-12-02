@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
@@ -29,8 +30,23 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
+var extractModules = struct {
+	sync.Mutex
+	byVersion map[string][]byte
+}{byVersion: make(map[string][]byte)}
+
 func extractModule(t *testing.T, version string) []byte {
 	t.Helper()
+	switch version {
+	case "1.1.0", "1.4.0":
+	default:
+		version = "1.0.0"
+	}
+	extractModules.Lock()
+	defer extractModules.Unlock()
+	if module := extractModules.byVersion[version]; module != nil {
+		return bytes.Clone(module)
+	}
 	source, err := os.ReadFile("../../plugin/webextract/extract.mjs")
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +67,8 @@ func extractModule(t *testing.T, version string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return source
+	extractModules.byVersion[version] = source
+	return bytes.Clone(source)
 }
 func extractPackage(t *testing.T, version string, module []byte) string {
 	t.Helper()
@@ -169,12 +186,14 @@ func selectExtractSource(t *testing.T, h rsi.Host, cfg webaccess.Config, runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := extractModule(t, version)
+	var module []byte
 	if version == "1.6.0" {
 		module, err = os.ReadFile(cfg.ExtractScript)
 		if err != nil {
 			t.Fatal(err)
 		}
+	} else {
+		module = extractModule(t, version)
 	}
 	pkg, err := h.Install(ctx, extractPackage(t, version, module))
 	if err != nil {
@@ -340,25 +359,28 @@ func TestWebPluginExtractActualHTMLPDFUpgradeRetainedResourcesRollbackAndDisable
 }
 
 func TestWebPluginExtractGuardianRejectsActualModuleAndForgedScopeOrProof(t *testing.T) {
+	ctx := context.Background()
+	cfg := extractConfig(t)
+	s, r, _, _ := childFixture(t, webaccess.Definitions(cfg)...)
+	r.ConfigureWebAccess(cfg, nil)
+	h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
+	status, err := h.Store.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, _ := os.ReadFile(cfg.ExtractScript)
+	resource, err := h.CaptureWebParser(ctx, cfg.ExtractCommand, module)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, version := range []string{"1.2.0", "1.3.0", "1.4.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			cfg := extractConfig(t)
-			s, r, _, _ := childFixture(t, webaccess.Definitions(cfg)...)
-			r.ConfigureWebAccess(cfg, nil)
-			h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
-			status, err := h.Store.Status(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			module, _ := os.ReadFile(cfg.ExtractScript)
-			resource, err := h.CaptureWebParser(ctx, cfg.ExtractCommand, module)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, _, err = selectExtract(t, h, cfg, resource.Digest(), status.Revision, version)
+			_, _, err := selectExtract(t, h, cfg, resource.Digest(), status.Revision, version)
 			if !errors.Is(err, rsi.ErrVerification) {
 				t.Fatal("invalid actual decoder passed Guardian", err)
+			}
+			if current, err := h.Store.Status(ctx); err != nil || current.Revision != status.Revision {
+				t.Fatal("rejected decoder changed the selected graph", current, err)
 			}
 		})
 	}
@@ -390,6 +412,7 @@ func TestWebPluginExtractLateForgetAndGuardianBeforePublication(t *testing.T) {
 				}
 			})
 			defer r.Release(ctx, claim)
+			defer keepRunClaim(r, claim)()
 			bound, bindErr := r.RegistryForRun(ctx, claim, executor.Registry)
 			if bindErr != nil {
 				t.Fatal(bindErr)
@@ -475,16 +498,20 @@ func TestWebPluginExtractChildRetainsOriginalGraphAfterInstallationReplacement(t
 		}
 		if !switched {
 			if _, _, err := selectExtract(t, h, cfg, resource.Digest(), original, "1.1.0"); err != nil {
-				t.Fatal(err)
+				t.Errorf("activate replacement extractor: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := h.Store.Retire(ctx, pkg); err != nil {
-				t.Fatal(err)
+				t.Errorf("retire original extractor: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := os.WriteFile(cfg.ExtractScript, []byte("replacement source"), 0600); err != nil {
-				t.Fatal(err)
+				t.Errorf("replace original extractor source: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			if err := os.WriteFile(cfg.ExtractCommand, []byte("replacement command"), 0700); err != nil {
-				t.Fatal(err)
+				t.Errorf("replace original extractor command: %v", err)
+				return llm.GenerationResult{}, err
 			}
 			switched = true
 		}

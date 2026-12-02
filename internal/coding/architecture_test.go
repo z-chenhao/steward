@@ -1,63 +1,35 @@
 package coding_test
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/z-chenhao/assistant/tests/harness/testdeps"
 )
 
 const module = "github.com/z-chenhao/assistant/"
 const policyPackage = module + "internal/plugin/codingworkspace"
 const driverPackage = module + "internal/computer/projectcontainer"
 
-type codingPackage struct {
-	ImportPath string
-	Imports    []string
-	Deps       []string
-}
-
-func codingGraph(t *testing.T, overlay string) map[string]codingPackage {
+func codingGraph(t *testing.T, overlay string) map[string]testdeps.Package {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	args := []string{"list", "-deps", "-json"}
+	args := []string{"-deps"}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
-	args = append(args, policyPackage, driverPackage)
-	cmd := exec.CommandContext(ctx, "go", args...)
-	var failure bytes.Buffer
-	cmd.Stderr = &failure
-	raw, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("actual coding dependency graph: %v\n%s", err, &failure)
-	}
-	graph := map[string]codingPackage{}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	for {
-		var p codingPackage
-		if err := decoder.Decode(&p); err == io.EOF {
-			break
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		graph[p.ImportPath] = p
-	}
+	graph := testdeps.List(t, append(args, policyPackage, driverPackage)...)
+
 	if graph[policyPackage].ImportPath == "" || graph[driverPackage].ImportPath == "" {
 		t.Fatal("required policy/driver packages were not inspected")
 	}
 	return graph
 }
 
-func codingBoundaryViolations(graph map[string]codingPackage) []string {
+func codingBoundaryViolations(graph map[string]testdeps.Package) []string {
 	var violations []string
 	for name, p := range graph {
 		if name == policyPackage || strings.HasPrefix(name, policyPackage+"/") {

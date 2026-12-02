@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -50,28 +51,30 @@ func probeProfile() Profile {
 }
 
 func TestProbeColdLocalModel(t *testing.T) {
-	profile := probeProfile()
-	provider := &probeProvider{before: func(ctx context.Context, r GenerationRequest) error {
-		if r.Snapshot.MaxOutputTokens != profile.MaxOutputTokens || r.Snapshot.ContextWindow != profile.ContextWindow {
-			t.Fatal("probe changed configured limits")
-		}
-		if strings.Contains(r.Messages[0].Text, "Reply with OK") {
-			select {
-			case <-time.After(11 * time.Second):
-			case <-ctx.Done():
-				return GenerationCancelled
+	synctest.Test(t, func(t *testing.T) {
+		profile := probeProfile()
+		provider := &probeProvider{before: func(ctx context.Context, r GenerationRequest) error {
+			if r.Snapshot.MaxOutputTokens != profile.MaxOutputTokens || r.Snapshot.ContextWindow != profile.ContextWindow {
+				t.Fatal("probe changed configured limits")
 			}
+			if strings.Contains(r.Messages[0].Text, "Reply with OK") {
+				select {
+				case <-time.After(11 * time.Second):
+				case <-ctx.Done():
+					return GenerationCancelled
+				}
+			}
+			return nil
+		}}
+		var stages []ProbeStage
+		result, err := (Prober{Provider: provider}).RunWithProgress(context.Background(), profile, func(s ProbeStage) { stages = append(stages, s) })
+		if err != nil || result.Validate() != nil {
+			t.Fatalf("cold model failed activation checks: %+v %v", result, err)
 		}
-		return nil
-	}}
-	var stages []ProbeStage
-	result, err := (Prober{Provider: provider}).RunWithProgress(context.Background(), profile, func(s ProbeStage) { stages = append(stages, s) })
-	if err != nil || result.Validate() != nil {
-		t.Fatalf("cold model failed activation checks: %+v %v", result, err)
-	}
-	if !provider.disposed || !reflect.DeepEqual(stages, []ProbeStage{ProbeConnection, ProbeTools, ProbeContinuation, ProbeCancellation, ProbeClipping}) {
-		t.Fatalf("missing stage or cleanup: %v disposed=%v", stages, provider.disposed)
-	}
+		if !provider.disposed || !reflect.DeepEqual(stages, []ProbeStage{ProbeConnection, ProbeTools, ProbeContinuation, ProbeCancellation, ProbeClipping}) {
+			t.Fatalf("missing stage or cleanup: %v disposed=%v", stages, provider.disposed)
+		}
+	})
 }
 
 func TestProbeDeadlineAndCallerCancellation(t *testing.T) {

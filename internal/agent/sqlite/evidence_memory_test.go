@@ -118,13 +118,18 @@ func testMemoryEvidencePages(t *testing.T, managed bool) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	readCtx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	first, err := r.ReadMemoryEvidence(readCtx, evidence.Request{Ref: "memory:current"}, m, vault)
+	readPage := func(q evidence.Request) (evidence.Page, error) {
+		// Each page runs its own managed projections. Bound each request below
+		// SQLite's 5s busy_timeout while the separate writer holds the lock.
+		readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return r.ReadMemoryEvidence(readCtx, q, m, vault)
+	}
+	first, err := readPage(evidence.Request{Ref: "memory:current"})
 	if err != nil || first.Text != target.Content || first.NextLinksOffset == nil || *first.NextLinksOffset != 20 || len(first.Links) != 19 || !hasEvidenceLink(first, inputRef) {
 		t.Fatal("owner source page failed or competed for the WAL writer", first, err)
 	}
-	last, err := r.ReadMemoryEvidence(readCtx, evidence.Request{Ref: first.Ref, LinksOffset: *first.NextLinksOffset}, m, vault)
+	last, err := readPage(evidence.Request{Ref: first.Ref, LinksOffset: *first.NextLinksOffset})
 	if err != nil || len(last.Links) != 4 || last.NextLinksOffset != nil {
 		t.Fatal(last, err)
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ func conversationPackageSource(t *testing.T) string { return conversationPackage
 func conversationPackageVersion(t *testing.T, version string) string {
 	t.Helper()
 	source := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/conversation")
+	overlayFile := ""
 	if version != "1.0.1" {
 		path, err := filepath.Abs("../plugin/conversation/plugin.go")
 		if err != nil {
@@ -52,12 +51,10 @@ func conversationPackageVersion(t *testing.T, version string) string {
 		if err = os.WriteFile(file, overlay, 0600); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command("go", "build", "-overlay", file, "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/conversation")
+		overlayFile = file
 	}
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "conversation", source, overlayFile)
 	raw, err := os.ReadFile("../../plugins/conversation/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

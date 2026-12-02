@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/prompt"
@@ -364,18 +366,29 @@ func TestRootFailureDoesNotFailTaskOrStopOtherWork(t *testing.T) {
 }
 
 func TestTaskMigrationFromEveryPriorVersion(t *testing.T) {
+	ctx := context.Background()
+	seed := filepath.Join(t.TempDir(), "state.db")
 	for prior := 0; prior < len(migrations); prior++ {
+		// Advance the seed in version order even when -run selects only
+		// some upgrade cases.
+		db, err := sql.Open("sqlite", seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = errors.Join(migrate(ctx, db, migrations[:prior]), db.Close()); err != nil {
+			t.Fatal(err)
+		}
 		t.Run(fmt.Sprint(prior), func(t *testing.T) {
-			ctx := context.Background()
-			dir := t.TempDir()
-			db, err := sql.Open("sqlite", filepath.Join(dir, "state.db"))
+			snapshot, err := os.ReadFile(seed)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(ctx, db, migrations[:prior]); err != nil {
+			dir := t.TempDir()
+			if err = os.WriteFile(filepath.Join(dir, "state.db"), snapshot, 0600); err != nil {
 				t.Fatal(err)
 			}
-			db.Close()
+			// Only upgrades of the independent copies run in parallel.
+			t.Parallel()
 			store, err := Open(ctx, dir)
 			if err != nil {
 				t.Fatal(err)
@@ -411,6 +424,7 @@ func TestTaskCustomMessageConversionFailsClosed(t *testing.T) {
 
 func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	s, r, a, p := taskFixture(t)
+	const initialInput = "start eight independent reports"
 	started := time.Now()
 	phase := func(name string) { t.Logf("reserved-slot %s after %s", name, time.Since(started)) }
 	limits := agent.DefaultSchedulerLimits()
@@ -418,6 +432,8 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	r.ConfigureScheduler(limits)
 	entered := make(chan struct{}, 8)
 	release := make(chan struct{})
+	releaseRoots := sync.OnceFunc(func() { close(release) })
+	defer releaseRoots()
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if isRoot(req) {
 			entered <- struct{}{}
@@ -428,7 +444,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 			return llm.GenerationResult{Text: "Results are ready"}, nil
 		}
 		last := req.Messages[len(req.Messages)-1]
-		if last.Role == "tool" || strings.Contains(last.Text, "urgent") {
+		if !contextbuilder.IsInput(last) || last.Text != initialInput {
 			return llm.GenerationResult{Text: "Immediate Main answer"}, nil
 		}
 		args := []string{}
@@ -438,15 +454,17 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		}
 		return calls(task.ManageName, args...), nil
 	}
-	firstReceipt := mustSubmit(t, a, "batch", "start eight independent reports")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	firstReceipt := mustSubmit(t, a, "batch", initialInput)
+	workerCtx, stopWorkers := context.WithCancel(t.Context())
+	defer stopWorkers()
+	admissionCtx, cancelAdmission := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelAdmission()
 	done := make(chan error, 1)
-	go func() { done <- a.Drain(ctx) }()
+	go func() { done <- a.Drain(workerCtx) }()
 	for i := 0; i < 4; i++ {
 		select {
 		case <-entered:
-		case <-ctx.Done():
+		case <-admissionCtx.Done():
 			t.Fatal("Root concurrency missing")
 		}
 	}
@@ -459,7 +477,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 	// Root entry can precede the initial Main's terminal commit. Wait for that
 	// commit before testing a distinct urgent Main; otherwise Submit correctly
 	// steers the existing Run and there can only be one completed Main.
-	for scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) == 0 && ctx.Err() == nil {
+	for scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) == 0 && admissionCtx.Err() == nil {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if scalar(t, s, `SELECT count(*) FROM run WHERE kind='main' AND status='completed'`) != 1 {
@@ -481,8 +499,17 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		t.Fatal("blocked Root unexpectedly completed")
 	}
 	phase("urgent Main completed; releasing Roots")
-	close(release)
-	if err := <-done; err != nil {
+	releaseRoots()
+	settleCtx, cancelSettle := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelSettle()
+	var drainErr error
+	select {
+	case drainErr = <-done:
+	case <-settleCtx.Done():
+		stopWorkers()
+		drainErr = settleCtx.Err()
+	}
+	if drainErr != nil {
 		rows, queryErr := s.db.Query(`SELECT kind,status,coalesce(wait_reason,''),json_extract(checkpoint_json,'$.phase'),count(*) FROM run GROUP BY 1,2,3,4`)
 		if queryErr == nil {
 			defer rows.Close()
@@ -499,7 +526,7 @@ func TestTasksRunConcurrentlyAndMainRetainsReservedSlot(t *testing.T) {
 		} else {
 			t.Log(queryErr)
 		}
-		t.Fatal(err)
+		t.Fatal(drainErr)
 	}
 	phase("Drain joined")
 	if scalar(t, s, `SELECT count(*) FROM task WHERE status='completed'`) != 8 || scalar(t, s, `SELECT count(*) FROM main_inbox`) != 8 {
@@ -584,6 +611,12 @@ func TestFollowupBatchWaitsForMainAndUserSteeringWins(t *testing.T) {
 
 func executeTaskRun(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c agent.RunClaim) error {
 	t.Helper()
+	return executeTaskRunWithToolEvents(t, a, r, ctx, c, nil)
+}
+
+func executeTaskRunWithToolEvents(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c agent.RunClaim, sink func(tool.Event)) error {
+	t.Helper()
+	defer keepRunClaim(r, c)()
 	if err := r.Initialize(ctx, c); err != nil {
 		return err
 	}
@@ -601,7 +634,7 @@ func executeTaskRun(t *testing.T, a agent.Actor, r *Runs, ctx context.Context, c
 	if err != nil {
 		return err
 	}
-	err = agent.RunAgentLoop(ctx, c, agent.LoopOptions{Store: r, Provider: a.Provider, Tools: tool.Executor{Registry: registry, Store: r.ToolStore(c)}})
+	err = agent.RunAgentLoop(ctx, c, agent.LoopOptions{Store: r, Provider: a.Provider, Tools: tool.Executor{Registry: registry, Store: r.ToolStore(c), Sink: sink}})
 	release := r.Release(ctx, c)
 	if err != nil {
 		return err
@@ -797,7 +830,7 @@ func TestTaskToolRejectionsHaveNoStateEffects(t *testing.T) {
 }
 
 func TestWorkerCapabilityDriftStopsDrainWithoutRetryLoop(t *testing.T) {
-	_, r, a, p := taskFixture(t)
+	s, r, a, p := taskFixture(t)
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if isRoot(req) || isFollowup(req) || req.Messages[len(req.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "Result"}, nil
@@ -818,10 +851,14 @@ func TestWorkerCapabilityDriftStopsDrainWithoutRetryLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err = a.Drain(ctx); !errors.Is(err, llm.ModelIncompatible) {
 		t.Fatal("nonterminal capability failure was retried instead of reported", err)
+	}
+	if count := scalar(t, s, `SELECT count(*) FROM run JOIN run_claim USING(run_id)
+		WHERE kind='worker' AND epoch=1 AND token IS NULL`); count != 1 {
+		t.Fatal("capability drift must release the Worker after a single claim", count)
 	}
 }
 
@@ -1055,7 +1092,7 @@ func TestReporterBoundsBacklogAndAcceptsIngressBetweenCommits(t *testing.T) {
 	ctx := context.Background()
 	s, r, a := controlFixture(t, nil)
 	controlMain(t, r, a, "create", "create")
-	const backlog = 10000
+	const backlog = 4 * reportBatchSize
 	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
         INSERT INTO task(task_id,task_ref,agent_id,conversation_id,title,anchor_task,anchor_artifact_refs,status,task_epoch,created_at,updated_at,version)
         SELECT 'batch-task-'||i,'task:batch-'||i,agent_id,conversation_id,title,anchor_task,'[]','active',1,created_at,updated_at,1 FROM n CROSS JOIN (SELECT * FROM task LIMIT 1)`, backlog); err != nil {

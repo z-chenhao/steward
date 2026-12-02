@@ -19,7 +19,6 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm/bridge"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/rsi/builtin"
-	"github.com/z-chenhao/assistant/internal/startup"
 	"github.com/z-chenhao/assistant/internal/webcontent/parserresource"
 )
 
@@ -113,14 +112,11 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 				return err
 			}
 		}
-		if _, external := os.LookupEnv("STEWARD_NATS_URL"); options.configPath == "" && !external {
-			broker, err := startup.OpenLocalBroker(ctx, cfg.App.DataRoot)
-			if err != nil {
-				return err
-			}
-			defer broker.Close()
-			cfg.NATS.URL = broker.URL()
+		closeBroker, err := openStartupBroker(ctx, &cfg, options.configPath)
+		if err != nil {
+			return err
 		}
+		defer closeBroker()
 	}
 	if handled, e := runOfflineOperation(ctx, cfg, flags, options.testSecrets, out); handled {
 		return e

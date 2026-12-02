@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -53,9 +52,7 @@ func changedGitHubBootstrapPackage(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bundle := t.TempDir()
-	if out, err := exec.Command("go", "build", "-overlay", overlay, "-o", filepath.Join(bundle, "plugin"), "../../cmd/plugins/github-pr-followup").CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "github-pr-followup", bundle, overlay)
 	m.Version = candidateVersion
 	m, err = rsi.Seal(bundle, m)
 	if err != nil {

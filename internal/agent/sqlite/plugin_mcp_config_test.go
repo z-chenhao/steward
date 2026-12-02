@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
@@ -17,29 +18,23 @@ import (
 )
 
 func TestMCPPluginCurrentConfigurationFencesDispatchReleaseAndCommit(t *testing.T) {
+	seed := prepareMCPConfigurationSeed(t)
 	for _, mode := range []string{"before-call", "replace-peer", "after-call", "before-commit", "stop-commit", "quarantine-commit", "description-only"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			defs, root := mcpPluginDefinitions(t)
-			if err := os.WriteFile(filepath.Join(root, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"ORIGINAL_CONFIG_SCOPE_RESULT"}]}`), 0600); err != nil {
-				t.Fatal(err)
-			}
-			s, r, a, p := childFixture(t, append(defs, codemode.Definition())...)
+			root := seed.peer
+			defs := seed.originalPeer(t)
+			s, history := restoreLoopStores(t, seed.root)
+			registry := childFixtureRegistry(t, taskFixtureRegistry(t), append(defs, codemode.Definition())...)
+			r := s.Runs(history, registry)
 			r.ConfigureJavaScript(realCodeRuntime(t))
 			catalog := rsi.NewCatalog(filepath.Dir(s.path))
 			catalog.Launcher = runtimeFeatureHost(t)
 			r.ConfigurePlugins(catalog)
 			h := rsi.Host{Catalog: catalog, Store: s.Plugins()}
-			graph, _ := selectMCPVersion(t, h, "", "1.0.0")
-			p.respond = delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-				if req.Messages[len(req.Messages)-1].Role == "tool" {
-					return llm.GenerationResult{Text: "current resource status observed"}, nil
-				}
-				raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__send({text:"exact configured peer action"});`})
-				return calls(codemode.ToolName, string(raw)), nil
-			})
-			mustSubmit(t, a, "mcp-config-"+mode, "Perform the exact requested action")
-			mustDrain(t, a)
+			graph := seed.revision
+			p := &loopProvider{store: s, respond: delegateToolWork(mcpConfigResponse)}
+			a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 			var approval, hash string
 			if err := s.db.QueryRow(`SELECT approval_id,frozen_arguments_hash FROM approval WHERE status='pending'`).Scan(&approval, &hash); err != nil {
 				t.Fatal(err)
@@ -131,4 +126,67 @@ func TestMCPPluginCurrentConfigurationFencesDispatchReleaseAndCommit(t *testing.
 			}
 		})
 	}
+}
+
+type mcpConfigurationSeed struct {
+	root     string
+	revision string
+	peer     string
+	peerSeed string
+}
+
+func mcpConfigResponse(req llm.GenerationRequest) (llm.GenerationResult, error) {
+	if req.Messages[len(req.Messages)-1].Role == "tool" {
+		return llm.GenerationResult{Text: "current resource status observed"}, nil
+	}
+	raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__send({text:"exact configured peer action"});`})
+	return calls(codemode.ToolName, string(raw)), nil
+}
+
+func prepareMCPConfigurationSeed(t *testing.T) mcpConfigurationSeed {
+	t.Helper()
+	defs, peer := mcpPluginDefinitions(t)
+	if err := os.WriteFile(filepath.Join(peer, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"ORIGINAL_CONFIG_SCOPE_RESULT"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, runs, actor, p := childFixture(t, append(defs, codemode.Definition())...)
+	runs.ConfigureJavaScript(realCodeRuntime(t))
+	catalog := rsi.NewCatalog(filepath.Dir(source.path))
+	catalog.Launcher = runtimeFeatureHost(t)
+	runs.ConfigurePlugins(catalog)
+	host := rsi.Host{Catalog: catalog, Store: source.Plugins()}
+	revision, _ := selectMCPVersion(t, host, "", "1.0.0")
+	p.respond = delegateToolWork(mcpConfigResponse)
+	mustSubmit(t, actor, "mcp-config", "Perform the exact requested action")
+	mustDrain(t, actor)
+	if scalar(t, source, `SELECT count(*) FROM approval WHERE status='pending'`) != 1 {
+		t.Fatal("original input did not suspend for a pending approval")
+	}
+	if _, err := os.Stat(filepath.Join(peer, "mcp-effects.jsonl")); !os.IsNotExist(err) {
+		t.Fatal("peer changed before approval", err)
+	}
+	seed := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	peerSeed := filepath.Join(t.TempDir(), "peer")
+	if err := os.Rename(peer, peerSeed); err != nil {
+		t.Fatal(err)
+	}
+	return mcpConfigurationSeed{root: seed, revision: revision, peer: peer, peerSeed: peerSeed}
+}
+
+func (seed mcpConfigurationSeed) originalPeer(t *testing.T) []tool.Definition {
+	t.Helper()
+	workspace := t.TempDir()
+	// Preserve the frozen peer path while each serial case owns its files.
+	if err := os.CopyFS(seed.peer, os.DirFS(seed.peerSeed)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(seed.peer, filepath.Join(workspace, "peer")); err != nil {
+			t.Error(err)
+		}
+	})
+	return mcpPluginDefinitionsAt(t, seed.peer)
 }

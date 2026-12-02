@@ -13,6 +13,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/recall"
+	rsistore "github.com/z-chenhao/assistant/internal/rsi/sqlite"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
 
@@ -230,13 +231,7 @@ func (r *Runs) revokeMemory(ctx context.Context, tx *sql.Tx, agentID string) err
 	if _, err := tx.ExecContext(ctx, `UPDATE recall_candidate_snapshot SET payload=NULL WHERE payload IS NOT NULL AND run_id IN(SELECT run_id FROM run WHERE agent_id=?)`, agentID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE rsi_event SET input_json=NULL WHERE run_id IN(SELECT run_id FROM run WHERE agent_id=?)`, agentID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE rsi_call SET result_json=NULL WHERE run_id IN(SELECT run_id FROM run WHERE agent_id=?)`, agentID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM rsi_state WHERE substr(namespace,1,instr(namespace,':')-1) IN(SELECT run_id FROM run WHERE agent_id=?)`, agentID); err != nil {
+	if err := rsistore.EraseRunPayloads(ctx, tx, agentID); err != nil {
 		return err
 	}
 	if _, e := tx.ExecContext(ctx, `INSERT INTO memory_privacy(agent_id,epoch,history_floor,updated_at) VALUES(?,1,(SELECT coalesce(max(sequence),0) FROM conversation_intent),?) ON CONFLICT(agent_id) DO UPDATE SET epoch=epoch+1,history_floor=excluded.history_floor,updated_at=excluded.updated_at`, agentID, now); e != nil {

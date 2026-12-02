@@ -32,6 +32,8 @@ try{
  const names=await page.locator('.app-copy strong').allTextContents();assert.deepEqual(names,[...names].sort((a,b)=>a.toLowerCase()<b.toLowerCase()?-1:1));
  await page.getByRole('link',{name:'Back to apps',exact:true}).click();
  await page.locator('.apps-tabs').getByRole('link',{name:'All apps',exact:true}).click();
+ await page.waitForURL(next=>next.searchParams.get('view')==='all',{waitUntil:'domcontentloaded'});
+ await page.locator('[data-apps-ready]').waitFor();
  assert.equal(await page.locator('[data-app-tile]').count(),65);
  await page.locator('#app-category-picker').waitFor();
  await page.getByRole('combobox',{name:'Category',exact:true}).click();await page.getByRole('listbox').waitFor();

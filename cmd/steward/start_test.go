@@ -10,8 +10,58 @@ import (
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	"github.com/z-chenhao/assistant/internal/computer/macosvm"
 	"github.com/z-chenhao/assistant/internal/config"
 )
+
+func TestStartupBrokerUsesConfiguredOrLocalEndpoint(t *testing.T) {
+	const configuredURL = "nats://127.0.0.1:1"
+	for _, c := range []struct {
+		name      string
+		explicit  bool
+		external  bool
+		wantLocal bool
+	}{
+		{name: "explicit config", explicit: true},
+		{name: "environment override", external: true},
+		{name: "discovered config keeps local default", wantLocal: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("STEWARD_NATS_URL", configuredURL)
+			if !c.external {
+				if err := os.Unsetenv("STEWARD_NATS_URL"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			root := t.TempDir()
+			t.Setenv("STEWARD_DATA_ROOT", root)
+			file := filepath.Join(root, "config.yaml")
+			if err := os.WriteFile(file, []byte("version: 1\nnats:\n  url: "+configuredURL+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var configPath string
+			if c.explicit {
+				configPath = file
+			}
+			cfg, err := config.Load(configPath, os.LookupEnv)
+			if err != nil || cfg.SourcePath != file {
+				t.Fatalf("load deployment config %q: %v", cfg.SourcePath, err)
+			}
+			closeBroker, err := openStartupBroker(t.Context(), &cfg, configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(closeBroker)
+			if c.wantLocal != (cfg.NATS.URL != configuredURL) {
+				t.Fatalf("broker URL = %q, want local broker: %t", cfg.NATS.URL, c.wantLocal)
+			}
+			_, err = os.Stat(filepath.Join(cfg.App.DataRoot, "broker"))
+			if (c.wantLocal && err != nil) || (!c.wantLocal && !os.IsNotExist(err)) {
+				t.Fatalf("broker storage: %v, want local broker: %t", err, c.wantLocal)
+			}
+		})
+	}
+}
 
 func TestStartRejectsRedirectedInputBeforeCreatingState(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "data")
@@ -70,12 +120,15 @@ func TestDoctorReportsMissingInstallationWithoutCreatingState(t *testing.T) {
 }
 
 func TestDoctorRespectsDisabledOptionalRuntimes(t *testing.T) {
+	// A configured Computer owns file/command execution. The optional-runtime
+	// assertions should run without probing the runner's Xcode installation.
+	cfg := config.Config{Computer: &macosvm.Config{}}
 	var out bytes.Buffer
-	if err := doctor(context.Background(), config.Config{}, &out); err != nil {
-		t.Fatal("explicit config without optional runtimes panicked or enabled them", err)
+	if err := doctor(context.Background(), cfg, &out); err != nil {
+		t.Fatal("explicit config without optional runtimes rejected", out.String(), err)
 	}
-	if !strings.Contains(out.String(), "SKIP model bridge") {
-		t.Fatal("missing configuration was hidden", out.String())
+	if !strings.Contains(out.String(), "SKIP model bridge") || strings.Contains(out.String(), "JavaScript runtime:") {
+		t.Fatal("optional runtime was enabled", out.String())
 	}
 }
 

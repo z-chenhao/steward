@@ -69,7 +69,7 @@ func (t *tools) acceptedBuiltin(ctx context.Context, tx *sql.Tx, inv tool.Invoca
 		return
 	}
 	var visible int
-	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id, json_each(c.tools_json) j WHERE r.run_id=? AND json_extract(j.value,'$.name')=?`, t.claim.RunID(), name).Scan(&visible)
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id, jsonb_each(c.tools_json) j WHERE r.run_id=? AND json_extract(j.value,'$.name')=?`, t.claim.RunID(), name).Scan(&visible)
 	if err == nil && visible != 1 {
 		err = tool.ErrApprovalDenied
 	}

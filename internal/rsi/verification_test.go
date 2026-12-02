@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -112,7 +113,12 @@ func TestVerificationBeyondFormerCaseLimitIncludesLateFailure(t *testing.T) {
 	f := newFixture(t)
 	m := manifest()
 	m.Hooks, m.Tools = nil, nil
-	pkg := install(t, f, m)
+	executable := filepath.Join(t.TempDir(), "echo")
+	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags=-s -w", "-o", executable, "./testdata/verificationecho")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build verification fixture: %v\n%s", err, out)
+	}
+	pkg := installExecutable(t, f, m, executable)
 	g := graph(t, f, pkg, "")
 	policy := rsi.Policy{ID: "standard32-late-failure", AllowedContracts: []string{"steward.echo/1"}}
 	for i := 0; i < 319; i++ {

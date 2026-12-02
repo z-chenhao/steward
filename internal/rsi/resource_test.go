@@ -156,22 +156,28 @@ func TestResourceDomainDriveRejectsUndeclaredConflictAndRevokedRelease(t *testin
 
 func TestResourceDomainDeadlineExcludesOnlyTrustedIOAndRetainsOriginalWallLimit(t *testing.T) {
 	requireSandbox(t)
-	f, revision := resourceFixture(t, 750)
+	// Trusted I/O takes longer than the plugin budget. The resource-budget
+	// fixture spends 1.2 seconds on each side of I/O to exhaust it cumulatively.
+	f, revision := resourceFixture(t, 2000)
 	for _, test := range []struct {
 		name, mode string
 		wall, wait time.Duration
 		success    bool
 	}{
-		{"trusted-io", "resource", 4 * time.Second, 1200 * time.Millisecond, true},
-		{"original-wall", "resource", 300 * time.Millisecond, 1200 * time.Millisecond, false},
-		{"cumulative-plugin-budget", "resource-budget", 4 * time.Second, 1200 * time.Millisecond, false},
+		{"trusted-io", "resource", 6 * time.Second, 2500 * time.Millisecond, true},
+		{"original-wall", "resource", 3 * time.Second, 5 * time.Second, false},
+		{"cumulative-plugin-budget", "resource-budget", 6 * time.Second, 2500 * time.Millisecond, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), test.wall)
 			defer cancel()
+			deadline, _ := ctx.Deadline()
 			calls := 0
 			port := fixtureResource(func(c context.Context, _ string, input json.RawMessage) (json.RawMessage, error) {
 				calls++
+				if actual, ok := c.Deadline(); !ok || !actual.Equal(deadline) {
+					t.Fatalf("owner deadline changed: got %v, want %v", actual, deadline)
+				}
 				select {
 				case <-c.Done():
 					return nil, c.Err()

@@ -4,7 +4,8 @@ import {randomUUID} from '../lib/random-id';
 import {AnswerButton as Button} from '../components/ui/answer-controls';
 import {Icon} from './icons';
 import {useUIState} from './state';
-import {startAction,actionResult,watchAction,completeAction,type ActionReceipt} from './actions';
+import {startAction,actionResult,watchAction,completeAction} from './actions';
+import type {ActionReceipt} from './host-api';
 import {type ActionView} from './action-view';
 
 // Fixed trusted-gesture/idempotency/CAS/receipt driver; display is owning data.

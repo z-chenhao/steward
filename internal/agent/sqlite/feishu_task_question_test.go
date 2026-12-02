@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/conversation"
+	conversationsqlite "github.com/z-chenhao/assistant/internal/conversation/sqlite"
 	"github.com/z-chenhao/assistant/internal/delivery"
 	"github.com/z-chenhao/assistant/internal/interaction"
 	"github.com/z-chenhao/assistant/internal/interaction/feishu"
@@ -23,53 +24,110 @@ import (
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
+type feishuCardSeed struct {
+	root        string
+	input       interaction.InboundEvent
+	binding     interaction.Binding
+	request     delivery.Request
+	feedbackRef string
+	artifactRef string
+	workspace   string
+}
+
+func prepareFeishuCardSeed(t *testing.T, review bool) feishuCardSeed {
+	t.Helper()
+	ctx := t.Context()
+	s, runs, a, p, taskRef := feedbackFixture(t)
+	binding, err := s.BindChannel(ctx, "feishu", "tenant:app:owner", "chat", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestTool := task.ManageRequest{Operation: "request_input", TaskRef: taskRef, Prompt: "Which period should I use?"}
+	var artifactRef, workspace string
+	if review {
+		workspace = "https://owner.example.test"
+		runs.ConfigureFeishuReviewWorkspace(workspace)
+		artifactRef = putArtifact(t, s, artifactOwner(t, s), "Immutable revision")
+		requestTool.Operation = "request_review"
+		requestTool.ArtifactRefs = []string{artifactRef}
+	}
+	raw, _ := json.Marshal(requestTool)
+	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if req.Messages[len(req.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "Question saved."}, nil
+		}
+		return calls(task.ManageName, string(raw)), nil
+	}
+	input := interaction.InboundEvent{Channel: binding.Channel, Subject: binding.Subject, Destination: binding.Destination, EventID: "event", SourceID: "om_question_origin", Content: conversation.Text("Ask about the period")}
+	if artifactRef != "" {
+		input.Content = append(input.Content, conversation.ContentPart{Type: "file", ArtifactRef: artifactRef})
+	}
+	if _, err := runs.AcceptInbound(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	mustDrain(t, a)
+	if err := runs.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var noticeID, ref string
+	if err := s.db.QueryRow(`SELECT message_id,feedback_ref FROM feishu_task_question`).Scan(&noticeID, &ref); err != nil {
+		t.Fatal(err)
+	}
+	var request delivery.Request
+	for _, d := range deliveryRows(t, s) {
+		if d.MessageID == noticeID {
+			request = d
+		}
+	}
+
+	seed := snapshotLoopDatabases(t, s)
+	if review {
+		artifacts := filepath.Join(filepath.Dir(s.path), "artifacts")
+		if err := os.CopyFS(filepath.Join(seed, "artifacts"), os.DirFS(artifacts)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return feishuCardSeed{
+		root: seed, input: input, binding: binding, request: request,
+		feedbackRef: ref, artifactRef: artifactRef, workspace: workspace,
+	}
+}
+
 func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
+	question := prepareFeishuCardSeed(t, false)
+	review := prepareFeishuCardSeed(t, true)
 	for _, mode := range []string{"revoke_during_token", "forget_during_token", "legacy_question_after_receipt", "review_missing_during_token", "review_missing_after_receipt", "review_forget_after_receipt", "review_rebind_after_receipt", "review_changed_origin"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, runs, a, p, taskRef := feedbackFixture(t)
-			binding, err := s.BindChannel(ctx, "feishu", "tenant:app:owner", "chat", true, 0)
+			seed := question
+			if strings.HasPrefix(mode, "review_") {
+				seed = review
+			}
+			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS(seed.root)); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(ctx, root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			requestTool := task.ManageRequest{Operation: "request_input", TaskRef: taskRef, Prompt: "Which period should I use?"}
-			var artifactRef, workspace string
-			if strings.HasPrefix(mode, "review_") {
-				workspace = "https://owner.example.test"
-				runs.ConfigureFeishuReviewWorkspace(workspace)
-				artifactRef = putArtifact(t, s, artifactOwner(t, s), "Immutable revision")
-				requestTool.Operation = "request_review"
-				requestTool.ArtifactRefs = []string{artifactRef}
-			}
-			raw, _ := json.Marshal(requestTool)
-			p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-				if req.Messages[len(req.Messages)-1].Role == "tool" {
-					return llm.GenerationResult{Text: "Question saved."}, nil
+			defer func() {
+				if s != nil {
+					if err := s.Close(); err != nil {
+						t.Error(err)
+					}
 				}
-				return calls(task.ManageName, string(raw)), nil
-			}
-			input := interaction.InboundEvent{Channel: binding.Channel, Subject: binding.Subject, Destination: binding.Destination, EventID: "event", SourceID: "om_question_origin", Content: conversation.Text("Ask about the period")}
-			if artifactRef != "" {
-				input.Content = append(input.Content, conversation.ContentPart{Type: "file", ArtifactRef: artifactRef})
-			}
-			if _, err := runs.AcceptInbound(ctx, input); err != nil {
+			}()
+			history, err := conversationsqlite.Open(ctx, root)
+			if err != nil {
 				t.Fatal(err)
 			}
-			mustDrain(t, a)
-			if err := runs.Flush(ctx); err != nil {
-				t.Fatal(err)
-			}
-			var noticeID, ref string
-			if err := s.db.QueryRow(`SELECT message_id,feedback_ref FROM feishu_task_question`).Scan(&noticeID, &ref); err != nil {
-				t.Fatal(err)
-			}
-			var request delivery.Request
-			for _, d := range deliveryRows(t, s) {
-				if d.MessageID == noticeID {
-					request = d
-				}
-			}
-			msg, err := runs.history.Get(ctx, request.ConversationID, request.MessageID)
+			defer func() { _ = history.Close() }()
+			runs := s.Runs(history, taskFixtureRegistry(t))
+			binding, input, request := seed.binding, seed.input, seed.request
+			ref, artifactRef, workspace := seed.feedbackRef, seed.artifactRef, seed.workspace
+			runs.ConfigureFeishuReviewWorkspace(workspace)
+			msg, err := history.Get(ctx, request.ConversationID, request.MessageID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +237,6 @@ func TestFeishuTaskFeedbackCardLifecycleFences(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer s.Close()
 				runs = s.Runs(history, registry)
 				adapter.Store = s
 			}

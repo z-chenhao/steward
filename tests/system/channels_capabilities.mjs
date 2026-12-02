@@ -55,10 +55,13 @@ async function navigationViewports(page,evidence){
  await writeFile(evidence+'/navigation-viewports.json',JSON.stringify(measurements,null,2));
 }
 
-// Real navigation, native form writes and delayed bundle delivery. Check
-// relationships before/after enhancement rather than platform-specific pixels.
-export async function pageTransitions(page,context,url,evidence){
- const measurements={resources:[],collapse:[],loading:[],fonts:[],focus:[],settings:[]};
+async function settlePage(page){
+ await page.evaluate(()=>document.fonts.ready);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+}
+
+export async function pageTransitionLayouts(page,context,url,evidence){
+ const measurements={resources:[],fonts:[]};
  await page.setViewportSize({width:1400,height:980});
  await page.evaluate(()=>localStorage.setItem('steward-sidebar','open'));
  const widths=[];
@@ -80,13 +83,12 @@ export async function pageTransitions(page,context,url,evidence){
   };
   requestAnimationFrame(sample);
  });
- const settle=async()=>{await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))};
  for(const language of ['en','zh-CN']){
   await context.request.post(url+'/settings/language',{form:{language}});
   for(const theme of ['light','dark']){
    await page.evaluate(value=>localStorage.setItem('steward-theme',value),theme);
    for(const width of [1400,1024,820,800,780,761,760,390,320]){
-    await page.setViewportSize({width,height:844});await page.goto(url+'/settings/models');await settle();
+    await page.setViewportSize({width,height:844});await page.goto(url+'/settings/models');await settlePage(page);
     const geometry=await page.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
      title:document.querySelector('.settings-page h1').getBoundingClientRect().toJSON(),
      bounds:[...document.querySelectorAll('.resource-model .resource-name,.model-connection,.model-use,.model-consent')].map(node=>node.getBoundingClientRect().toJSON()),
@@ -101,10 +103,10 @@ export async function pageTransitions(page,context,url,evidence){
  }
  await context.request.post(url+'/settings/language',{form:{language:'en'}});
  await page.setViewportSize({width:1400,height:980});await page.goto(url+'/settings/preferences');
- await settle();
+ await settlePage(page);
  // Real native clicks must reuse the critical fonts from the previous page.
  for(const path of ['/settings/notifications','/settings/preferences','/settings/notifications']){
-  await page.locator(`.settings-navigation a[href="${path}"]`).click();await page.waitForURL(url+path);await settle();
+  await page.locator(`.settings-navigation a[href="${path}"]`).click();await page.waitForURL(url+path);await settlePage(page);
   const fonts=await page.evaluate(()=>({frames:window.navigationFontFrames,resources:performance.getEntriesByType('resource').filter(entry=>/\/(InterVariable\.woff2|Michroma-Regular\.ttf)\?/.test(entry.name)).map(entry=>({name:new URL(entry.name).pathname,bytes:entry.transferSize}))}));
   if(!fonts.frames.length||fonts.frames.some(frame=>!frame.ready)||fonts.frames.some(frame=>Math.abs(frame.brand-fonts.frames[0].brand)>1)||fonts.resources.length!==2||fonts.resources.some(resource=>resource.bytes!==0))throw Error('Settings navigation flashed or downloaded critical fonts again: '+JSON.stringify(fonts));
   measurements.fonts.push({path,...fonts});
@@ -117,7 +119,7 @@ export async function pageTransitions(page,context,url,evidence){
  for(const language of ['en','zh-CN']){
   await context.request.post(url+'/settings/language',{form:{language}});
   for(const width of [1400,390,320]){
-   await page.setViewportSize({width,height:844});await page.goto(url+'/settings/apps');await settle();
+   await page.setViewportSize({width,height:844});await page.goto(url+'/settings/apps');await settlePage(page);
    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error(`Apps overflowed at ${width}px`);
    if(await page.locator('.settings-navigation a[aria-current="page"]').count()!==1||!await page.locator('.settings-navigation a[href="/settings/apps"][aria-current="page"]').count())throw Error('Apps selection disagrees with Settings navigation');
    if(!await page.getByText('Gmail',{exact:true}).count()||await page.locator('button[value="connect"]').count())throw Error('unconfigured directory lost suggestions or enabled connection actions: '+JSON.stringify({language,width,url:page.url(),tiles:await page.locator('[data-app-tile]').count()}));
@@ -126,7 +128,14 @@ export async function pageTransitions(page,context,url,evidence){
    if(!await page.getByText('Notion',{exact:true}).count()||await page.getByText('Gmail',{exact:true}).count())throw Error('Apps search did not filter the directory');
   }
  }
+ await writeFile(evidence+'/page-transition-layouts.json',JSON.stringify(measurements,null,2));
+}
+
+// Check native form writes and delayed bundle delivery on a fresh browser.
+export async function pageTransitionControls(page,context,url,evidence){
+ const measurements={collapse:[],loading:[],focus:[],settings:[]};
  await context.request.post(url+'/settings/language',{form:{language:'en'}});
+ await page.evaluate(()=>localStorage.setItem('steward-sidebar','open'));
  await page.setViewportSize({width:1400,height:980});await page.goto(url+'/settings/capabilities');
  // Collapse once, then cross every module and reload. The shared preference
  // must be respected on destinations with categories.
@@ -147,7 +156,7 @@ export async function pageTransitions(page,context,url,evidence){
   await page.route('**/app.js',async route=>{await held;await route.continue()});
   try{
    await page.goto(url+path,{waitUntil:'commit'});await page.locator('main').waitFor();
-   await page.waitForFunction(()=>document.querySelector('link[rel=stylesheet]')?.sheet);await settle();
+   await page.waitForFunction(()=>document.querySelector('link[rel=stylesheet]')?.sheet);await settlePage(page);
    if(await page.locator('[data-sidebar-toggle],[data-sidebar-close]').evaluateAll(buttons=>buttons.some(button=>!button.disabled)))throw Error('navigation became actionable before its event handlers loaded');
    const geometry=()=>{
     const selectors=['.workspace-main','.page-heading','.settings-group','.settings-footer','[data-appearance-setting]','[data-avatar-setting]'];
@@ -165,7 +174,7 @@ export async function pageTransitions(page,context,url,evidence){
    const before=await page.evaluate(geometry);
    if(before.dark!==(theme==='dark')||before.boxes['.workspace-main'].y!==0||collapsed&&before.boxes['.workspace-main'].x!==64)throw Error('first paint used the wrong theme/navigation');
    await page.screenshot({path:`${evidence}/loading-${width}-${path.split('/').filter(Boolean).join('-')}-before.png`});
-   release();await page.waitForLoadState('load');await settle();const after=await page.evaluate(geometry);
+   release();await page.waitForLoadState('load');await settlePage(page);const after=await page.evaluate(geometry);
    for(const [selector,rect] of Object.entries(before.boxes))if(rect){
     const next=after.boxes[selector];
     if(!next||['x','y','width','height'].some(key=>Math.abs(rect[key]-next[key])>1))throw Error('bundle initialization moved '+selector+': '+JSON.stringify({width,path,before:rect,after:next}));
@@ -197,7 +206,7 @@ export async function pageTransitions(page,context,url,evidence){
  for(const theme of ['light','dark'])for(const width of [1400,390]){
   await page.evaluate(value=>localStorage.setItem('steward-theme',value),theme);
   await page.setViewportSize({width,height:980});
-  await page.goto(url+'/settings/preferences');await settle();
+  await page.goto(url+'/settings/preferences');await settlePage(page);
   await page.getByRole('combobox',{name:'Language',exact:true}).waitFor();
   const geometry=await page.locator('.settings-group').evaluate(group=>{
    const left=node=>node.getBoundingClientRect().left;
@@ -207,7 +216,7 @@ export async function pageTransitions(page,context,url,evidence){
   if(await page.locator('.settings-page').getByRole('heading').count()!==1)throw Error('Preferences gained a redundant section heading');
   measurements.settings.push({theme,width,...geometry});
   await page.screenshot({path:`${evidence}/simple-preferences-${theme}-${width}.png`});
-  await page.goto(url+'/settings/capabilities');await settle();
+  await page.goto(url+'/settings/capabilities');await settlePage(page);
   const entries=page.locator('.settings-group .object-row');
   if(await entries.count()!==5||await page.locator('.settings-group').evaluate(node=>parseFloat(getComputedStyle(node).borderWidth))!==0)throw Error('Capability directory lost entries or acquired an outer frame');
   await page.screenshot({path:`${evidence}/simple-capabilities-${theme}-${width}.png`});
@@ -217,7 +226,7 @@ export async function pageTransitions(page,context,url,evidence){
  }
  for(const theme of ['light','dark']){
   await page.evaluate(value=>localStorage.setItem('steward-theme',value),theme);
-  await page.goto(url+'/');await settle();
+  await page.goto(url+'/');await settlePage(page);
   if(await page.locator('#workspace-status .sr-only').innerText()!=='Ready'||await page.locator('#workspace-status .status-pill').count()!==0||await page.locator('#workspace-status [data-can-send]').getAttribute('data-can-send')!=='true')throw Error('Normal readiness lost its accessible text or send availability');
   for(const width of [1400,390]){
    await page.setViewportSize({width,height:980});
@@ -234,7 +243,7 @@ export async function pageTransitions(page,context,url,evidence){
    await page.locator('.composer').screenshot({path:`${evidence}/composer-focus-${theme}-${width}.png`});
   }
  }
- await writeFile(evidence+'/page-transitions.json',JSON.stringify({...measurements,notificationAutosave:true,bundleFailureFallback:true},null,2));
+ await writeFile(evidence+'/page-transition-controls.json',JSON.stringify({...measurements,notificationAutosave:true,bundleFailureFallback:true},null,2));
 }
 
 export async function capabilityDefaults(page,context,url,evidence){

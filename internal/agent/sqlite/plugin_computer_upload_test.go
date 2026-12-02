@@ -132,16 +132,16 @@ func TestComputerPluginUploadIndependentUpgradeRetainedRollbackAndDisable(t *tes
 	}
 }
 func TestComputerPluginUploadPlanBeforeApprovalPreservesBytesAndUnknown(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "1.29.0")
 	for _, unknown := range []bool{false, true} {
 		t.Run(map[bool]string{false: "approved", true: "unknown"}[unknown], func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, err := h.Store.Status(ctx)
+			s, r, h := seed.restore(t)
+			selected, err := h.Store.Status(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			revision, _ := selectComputerVersion(t, h, first.Revision, "1.29.0")
+			revision := selected.Revision
 			p := &uploadSurfaceProvider{unknownUpload: unknown}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			b := newComputerPluginExecution(t, s, r)
@@ -201,13 +201,15 @@ func TestComputerPluginUploadPlanBeforeApprovalPreservesBytesAndUnknown(t *testi
 	}
 }
 func TestComputerPluginUploadRejectsChangedSelectorAndInvalidMetadata(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, version := range []string{"1.27.0", "1.28.0", "1.30.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, _ := h.Store.Status(ctx)
-			selectComputerVersion(t, h, first.Revision, version)
+			s, r, host := seed.restore(t)
+			selected, err := host.Store.Status(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			selectComputerVersion(t, host, selected.Revision, version)
 			p := &uploadSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			b := newComputerPluginExecution(t, s, r)
@@ -311,14 +313,14 @@ func TestComputerPluginUploadPriorNineServiceAndNativeRemainUnmanaged(t *testing
 	}
 }
 func TestComputerPluginUploadLateForgetGuardianAndAcceptanceFailure(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine", "write-fault"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
+			s, r, h := seed.restore(t)
 			p := &uploadSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
-			b := bridges[0]
+			b := newComputerPluginExecution(t, s, r)
 			selected, err := h.Store.Status(ctx)
 			if err != nil {
 				t.Fatal(err)

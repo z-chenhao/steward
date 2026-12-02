@@ -3,9 +3,11 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,9 +26,89 @@ func modelInput() llm.ProfileInput {
 		Compatibility: llm.Compatibility{ToolResultFormat: "openai"}, Capabilities: llm.Capabilities{TextInput: true}}
 }
 
-func openModels(t *testing.T) *Store {
+var stateFixtureSeed = sync.OnceValues(loadStateFixtureSeed)
+
+func loadStateFixtureSeed() ([]byte, error) {
+	// The test runner owns this disposable cache for a single source revision.
+	cache := os.Getenv("STEWARD_TEST_BUILD_CACHE_DIR")
+	if cache == "" {
+		return createStateFixtureSeed()
+	}
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return nil, err
+	}
+	key := sha256.Sum256([]byte(freshSchemaHeader(migrations) + freshSchemaSQL))
+	target := filepath.Join(cache, fmt.Sprintf("state-schema-%x.sqlite", key[:16]))
+	if raw, err := os.ReadFile(target); !errors.Is(err, os.ErrNotExist) {
+		return raw, err
+	}
+	raw, err := createStateFixtureSeed()
+	if err != nil {
+		return nil, err
+	}
+	pending, err := os.CreateTemp(cache, "state-schema-pending-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(pending.Name())
+	_, err = pending.Write(raw)
+	if err = errors.Join(err, pending.Close()); err != nil {
+		return nil, err
+	}
+	if err := os.Link(pending.Name(), target); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func createStateFixtureSeed() ([]byte, error) {
+	root, err := os.MkdirTemp("", "steward-model-fixture-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(root)
+	path := filepath.Join(root, "state.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA foreign_keys=ON"); err == nil {
+		err = migrate(context.Background(), db, migrations)
+	}
+	if err := errors.Join(err, db.Close()); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+func stateFixtureRoot(t *testing.T) string {
 	t.Helper()
-	s, err := Open(context.Background(), t.TempDir())
+	// These fixtures exercise the stores after migration. Leave identity and
+	// initial event creation to Open on each independent clone.
+	seed, err := stateFixtureSeed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "state.db")
+	if err := os.WriteFile(path, seed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE connected_apps SET document_json=json_set(document_json,'$.user_id','steward_'||lower(hex(randomblob(16)))) WHERE singleton=1`)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func openStateFixture(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +118,43 @@ func openModels(t *testing.T) *Store {
 		}
 	})
 	return s
+}
+
+func TestModelFixturesKeepIndependentState(t *testing.T) {
+	first, second := openStateFixture(t), openStateFixture(t)
+	identity := func(s *Store) (string, string) {
+		var agentID, connectorID string
+		err := s.db.QueryRow(`SELECT agent_id, json_extract(document_json,'$.user_id')
+			FROM agent_config, connected_apps`).Scan(&agentID, &connectorID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agentID == "" || !strings.HasPrefix(connectorID, "steward_") {
+			t.Fatal("fixture identities were not initialized")
+		}
+		if scalar(t, s, "PRAGMA user_version") != len(migrations) {
+			t.Fatal("fixture database was not fully migrated")
+		}
+		events, err := s.Events().Pending(context.Background(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 1 || events[0].Type() != "ai.steward.agent.initialized.v1" || events[0].Subject() != agentID || countRows(t, s, "run") != 0 {
+			t.Fatal("fixture did not start with only its own bootstrap event and no runs")
+		}
+		return agentID, connectorID
+	}
+	agentID, connectorID := identity(first)
+	otherAgentID, otherConnectorID := identity(second)
+	if agentID == otherAgentID || connectorID == otherConnectorID {
+		t.Fatal("fresh fixtures share an identity")
+	}
+	if _, err := first.Models().AddProfile(context.Background(), modelInput()); err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, second, "model_profile") != 0 {
+		t.Fatal("profile written to one fixture appeared in another")
+	}
 }
 
 func countRows(t *testing.T, s *Store, table string) int {
@@ -118,7 +237,7 @@ func TestModelMetadataRestartCASAndAtomicEvents(t *testing.T) {
 
 func TestConcurrentProfileCASAcrossConnections(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +275,7 @@ func TestConcurrentProfileCASAcrossConnections(t *testing.T) {
 
 func TestModelConstraintsAndDanglingAuthentication(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	input := modelInput()
 	input.AuthConnectionID = uuid.Must(uuid.NewV7()).String()
 	if _, err := s.Models().AddProfile(ctx, input); !errors.Is(err, llm.ErrStorage) {
@@ -222,7 +341,7 @@ func markReady(t *testing.T, s *Store, p llm.Profile) llm.Profile {
 
 func TestSnapshotImmutabilityFrozenValuesAndRollback(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	secrets := memory.New()
 	a, err := llm.RegisterAuth(ctx, s.Models(), secrets, llm.AuthInput{Provider: "local", AuthKind: "api_key"}, []byte("synthetic-fixture"))
 	if err != nil {
@@ -357,7 +476,7 @@ func (f *failingSecrets) Delete(ctx context.Context, ref string) error {
 
 func TestAuthSecretFailureCleanupAndRedaction(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	fake := &failingSecrets{SecretStore: memory.New(), put: true}
 	input := llm.AuthInput{Provider: "local", AuthKind: "api_key", AccountLabel: "fixture-account"}
 	if _, err := llm.RegisterAuth(ctx, s.Models(), fake, input, []byte("SYNTHETIC_CREDENTIAL_VALUE")); !errors.Is(err, llm.ErrSecretStore) || strings.Contains(err.Error(), "SYNTHETIC") {
@@ -418,7 +537,7 @@ func TestAuthSecretFailureCleanupAndRedaction(t *testing.T) {
 
 func TestAuthCommitFailureCleansCredentialAndRollsBackEvent(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	// SQLite accepts the writes, then rejects COMMIT because this deferred
 	// relationship is unsatisfied. Exercise a real commit error, not just DML.
 	if _, err := s.db.Exec(`CREATE TABLE commit_guard (connection_id TEXT REFERENCES auth_connection(connection_id) DEFERRABLE INITIALLY DEFERRED);

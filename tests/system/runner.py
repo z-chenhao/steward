@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Deterministic application regressions; no model evaluation or release grading."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -59,6 +62,12 @@ GATE_NAMES = (
 )
 REGISTRY = {name: 'verify_' + name.replace('-', '_') + '.py' for name in GATE_NAMES}
 REGISTRY['foundation'] = 'verify.py'
+EXTENDED_GATE_ARGS = {'capabilities': ('--scenario-jobs', '2'),
+                      'channels': ('--group', 'transport'),
+                      'connected-apps-plugins': ('--bootstrap-only',),
+                      'delivery': ('--scenario-jobs', '2'),
+                      'intelligent-ui': ('--visual-only',),
+                      'tools': ('--scenario-jobs', '2')}
 
 JOURNEYS = {
     'first-reply': ('startup',),
@@ -133,16 +142,16 @@ def signal_group(pgid, sig):
             raise
 
 
-def run_command(args, env, output, stopped, metrics=None):
+def run_command(args, env, output, stopped, metrics=None, *, stderr_path=None):
     """Reap owned groups on interruption; Python harnesses unwind cleanup."""
     metrics = metrics if metrics is not None else {}
     metrics.update(cpu_seconds=None, cancel_cleanup_seconds=None)
     if stopped.is_set():
         return 130
     interrupted = None
-    with output.open("a") as log:
+    with output.open("a") as log, (stderr_path.open("a") if stderr_path else nullcontext(subprocess.STDOUT)) as diagnostics:
         with subprocess.Popen(args, cwd=ROOT, env=env, stdout=log,
-                              stderr=subprocess.STDOUT, start_new_session=True) as child:
+                              stderr=diagnostics, start_new_session=True) as child:
             try:
                 while True:
                     pid, status, usage = os.wait4(child.pid, os.WNOHANG)
@@ -177,21 +186,51 @@ def run_command(args, env, output, stopped, metrics=None):
 
 
 
+def parse_shard(spec):
+    if spec is None:
+        return None
+    if not isinstance(spec, str) or not re.fullmatch(r'[1-9][0-9]*/[1-9][0-9]*', spec):
+        raise ValueError('invalid shard specification: ' + repr(spec))
+    index, total = (int(part) for part in spec.split('/', 1))
+    if index > total:
+        raise ValueError('shard index out of range: ' + spec)
+    return index, total
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=('core', 'full'), default='core')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--gate', action='append')
     selection.add_argument('--journey', choices=JOURNEYS, help='run the gates for a documented user journey')
+    parser.add_argument('--gate-jobs', type=int, choices=(1, 2), default=1,
+                        help='Run up to two explicitly selected gates concurrently')
+    parser.add_argument('--shard', help='Optional K/N shard (1-indexed) for the full suite')
+    parser.add_argument('--split-product-gates', action='store_true',
+                        help='Use the cases assigned to the product matrix')
     parser.add_argument('--repeat', type=int, choices=range(1, 6), default=1)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--binary', type=Path, default=Path('bin/steward'))
     parser.add_argument('--evidence', type=Path, default=Path('evidence/e2e'))
     args = parser.parse_args(argv)
+    if args.split_product_gates and not (args.gate or (args.suite == 'full' and args.shard)):
+        parser.error('--split-product-gates requires explicit gates or a full-suite shard')
+    if args.gate_jobs > 1 and not args.gate:
+        parser.error('--gate-jobs requires explicit gates')
     if args.journey:
         names = JOURNEYS[args.journey]
     else:
         names = args.gate or (CORE if args.suite == 'core' else tuple(REGISTRY))
+    if args.shard is not None:
+        if args.suite != 'full' or args.gate or args.journey:
+            parser.error('--shard requires the full suite without explicit gates or a journey')
+        try:
+            index, total = parse_shard(args.shard)
+        except ValueError as error:
+            parser.error(str(error))
+        if total > len(names):
+            parser.error('cannot create more shards than gates')
+        names = names[index - 1::total]
     if not names or len(names) != len(set(names)) or set(names) - REGISTRY.keys():
         parser.error('select distinct registered gates')
     if args.list:
@@ -208,34 +247,48 @@ def main(argv=None):
     binary_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
     stopped = threading.Event()
     handlers = {sig: signal.signal(sig, lambda *_: stopped.set()) for sig in (signal.SIGINT, signal.SIGTERM)}
-    rows = []
     started = time.monotonic()
+    def drive(name):
+        results = []
+        for attempt in range(1, args.repeat + 1):
+            if stopped.is_set():
+                break
+            output = evidence / 'logs' / f'{name}-{attempt}.log'
+            report = evidence / f'{name}-{attempt}.json'
+            command = [sys.executable, str(ROOT / 'tests/system/entrypoint.py'),
+                       str(ROOT / 'tests/system' / REGISTRY[name]),
+                       '--binary', str(binary), '--evidence', str(report)]
+            if args.split_product_gates:
+                command.extend(EXTENDED_GATE_ARGS.get(name, ()))
+            metrics = {}
+            tick = time.monotonic()
+            try:
+                code = run_command(command, os.environ.copy(), output, stopped, metrics)
+            except OSError as error:
+                output.write_text(str(error) + '\n')
+                code = 127
+            # A successful launcher must have produced this run's report.
+            if code == 0 and not report.is_file():
+                code = 125
+            results.append(dict(gate=name, attempt=attempt, returncode=code,
+                                elapsed_seconds=time.monotonic()-tick, log=str(output), **metrics))
+            print(f'{name} {attempt}/{args.repeat}: exit {code}', flush=True)
+            if code:
+                stopped.set()
+                if output.exists(): print(output.read_text()[-8000:], file=sys.stderr)
+                break
+        return results
+
     try:
-        for name in names:
-            for attempt in range(1, args.repeat + 1):
-                output = evidence / 'logs' / f'{name}-{attempt}.log'
-                report = evidence / f'{name}-{attempt}.json'
-                command = [sys.executable, str(ROOT / 'tests/system/entrypoint.py'),
-                           str(ROOT / 'tests/system' / REGISTRY[name]),
-                           '--binary', str(binary), '--evidence', str(report)]
-                metrics = {}
-                tick = time.monotonic()
-                try:
-                    code = run_command(command, os.environ.copy(), output, stopped, metrics)
-                except OSError as error:
-                    output.write_text(str(error) + '\n')
-                    code = 127
-                # A successful launcher must have produced this run's report.
-                if code == 0 and not report.is_file():
-                    code = 125
-                rows.append(dict(gate=name, attempt=attempt, returncode=code,
-                                 elapsed_seconds=time.monotonic()-tick, log=str(output), **metrics))
-                print(f'{name} {attempt}/{args.repeat}: exit {code}', flush=True)
-                if code:
-                    if output.exists(): print(output.read_text()[-8000:], file=sys.stderr)
-                    stopped.set()
-                    break
-            if stopped.is_set(): break
+        if args.gate_jobs == 1:
+            rows = [row for name in names for row in drive(name)]
+        else:
+            # Keep the terminal startup deadline independent of the browser workload.
+            remaining = [name for name in names if name != 'startup']
+            results = {'startup': drive('startup')} if 'startup' in names else {}
+            with ThreadPoolExecutor(max_workers=args.gate_jobs) as pool:
+                results.update(zip(remaining, pool.map(drive, remaining)))
+            rows = [row for name in names for row in results[name]]
     finally:
         for sig, handler in handlers.items(): signal.signal(sig, handler)
     stable = before == source_state() and binary_hash == hashlib.sha256(binary.read_bytes()).hexdigest()

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/z-chenhao/assistant/internal/config"
 	"github.com/z-chenhao/assistant/internal/connectedapps"
@@ -153,42 +154,72 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 		}
 	}
 	bind()
-	setup := func(f accountCheckFixture) (connectedapps.State, composio.Link) {
+	type acceptedLink struct {
+		connection connectedapps.Connection
+		link       composio.Link
+	}
+	loadState := func() connectedapps.State {
 		t.Helper()
-		key := "synthetic-check-key"
-		if f.Expansion {
-			key = "q"
-		}
-		if err := secrets.Put(ctx, "credential:fixture", []byte(key)); err != nil {
-			t.Fatal(err)
-		}
 		state, err := a.store.LoadApps(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
+		return state
+	}
+	setup := func(f accountCheckFixture, reusable *acceptedLink) (connectedapps.State, composio.Link) {
+		t.Helper()
+		key := "synthetic-check-key"
+		if f.Expansion {
+			key = "q"
+			reusable = nil
+		}
+		if err := secrets.Put(ctx, "credential:fixture", []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+		state := loadState()
 		state.KeyRef = "credential:fixture"
 		state.UserID = "owner"
 		state.AuthConfigs = map[string]string{"example": "ac_original"}
-		state.Connections = nil
-		if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
-			t.Fatal(err)
-		}
 		store.fail = false
 		mu.Lock()
-		seeding = true
 		active = f
-		mu.Unlock()
-		link, err := a.connectedApps.Connect(ctx, "example", "work", "")
-		if err != nil {
-			t.Fatal("actual accepted cache seed", err)
-		}
-		mu.Lock()
-		seeding = false
 		requests = 0
 		mu.Unlock()
-		state, err = a.store.LoadApps(ctx)
-		if err != nil {
-			t.Fatal(err)
+		var link composio.Link
+		if reusable != nil && reusable.link.ConnectionID != "" &&
+			time.Until(reusable.link.ExpiresAt) > connectedapps.AuthorizationTTL/2 {
+			state.Connections = []connectedapps.Connection{reusable.connection}
+			if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
+				t.Fatal(err)
+			}
+			cached, err := a.connectedApps.Continue(ctx, reusable.link.ConnectionID)
+			if err == nil && cached == reusable.link {
+				link = cached
+			} else if !errors.Is(err, connectedapps.ErrLinkExpired) {
+				t.Fatal("original accepted link changed before Check", cached, err)
+			}
+			state = loadState()
+		}
+		if link.ConnectionID == "" {
+			state.Connections = nil
+			if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			seeding = true
+			mu.Unlock()
+			var err error
+			link, err = a.connectedApps.Connect(ctx, "example", "work", "")
+			if err != nil {
+				t.Fatal("actual accepted cache seed", err)
+			}
+			mu.Lock()
+			seeding = false
+			mu.Unlock()
+			state = loadState()
+			if reusable != nil {
+				*reusable = acceptedLink{connection: state.Connections[0], link: link}
+			}
 		}
 		state.Connections[0].Status = f.Previous
 		state.Connections[0].Public = f.Public
@@ -198,10 +229,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 		if err := a.store.SaveApps(ctx, state, state.Revision); err != nil {
 			t.Fatal(err)
 		}
-		state, err = a.store.LoadApps(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		state = loadState()
 		store.fail = f.SaveFail
 		store.saves = 0
 		changed = 0
@@ -221,9 +249,10 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 		bind()
 	}
 	first, _ := activateAccountIntent(t, ctx, host, "", "1.0.0")
+	var warmLink acceptedLink
 	for _, f := range fixtures {
 		t.Run(f.Name, func(t *testing.T) {
-			before, link := setup(f)
+			before, link := setup(f, &warmLink)
 			err := a.connectedApps.Check(ctx, link.ConnectionID)
 			state, loadErr := a.store.LoadApps(ctx)
 			if loadErr != nil {
@@ -256,7 +285,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 	}
 	// A real later Check can restore pending, but it cannot recreate an already
 	// discarded accepted link. No fixture repair or silent session POST intervenes.
-	_, link := setup(fixtures[0])
+	_, link := setup(fixtures[0], nil)
 	if err := a.connectedApps.Check(ctx, link.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +299,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 		t.Fatal("restored pending silently rebuilt old link", err)
 	}
 	f := fixtures[5]
-	_, link = setup(f)
+	_, link = setup(f, nil)
 	seen, proceed := make(chan struct{}), make(chan struct{})
 	releaseSource := sync.OnceFunc(func() { close(proceed) })
 	defer releaseSource()
@@ -289,7 +318,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 	if err != nil || state.Connections[0].Status != "pending" {
 		t.Fatal("old inflight interpretation changed", state, err)
 	}
-	_, link = setup(f)
+	_, link = setup(f, nil)
 	if err := a.connectedApps.Check(ctx, link.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +353,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 	if err != nil || state.Connections[0].Status != "pending" || connectedapps.BindingHash(state, state.Connections[0]) != binding {
 		t.Fatal("cold rollback did not restore original binding/status", state, err)
 	}
-	_, link = setup(fixtures[0])
+	_, link = setup(fixtures[0], nil)
 	mu.Lock()
 	afterSource = func() {
 		v, err := a.store.LoadApps(ctx)
@@ -361,7 +390,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 		if i == 3 {
 			f = fixtures[19]
 		}
-		before, link := setup(f)
+		before, link := setup(f, nil)
 		err := a.connectedApps.Check(ctx, link.ConnectionID)
 		now, loadErr := a.store.LoadApps(ctx)
 		if !errors.Is(err, connectedapps.ErrUnavailable) || loadErr != nil || now.Revision != before.Revision || now.Connections[0].Status != f.Previous || store.saves != 0 || changed != 0 || count() != 1 {
@@ -378,7 +407,7 @@ func TestAppsAccountCheckActualOriginalSourceVersionColdAndFences(t *testing.T) 
 	if _, err := host.Activate(ctx, rsi.Activation{OperationID: "check-restore", Expected: baseline, Target: first, DecisionID: decision}); err != nil {
 		t.Fatal(err)
 	}
-	_, link = setup(fixtures[0])
+	_, link = setup(fixtures[0], nil)
 	mu.Lock()
 	afterSource = func() {
 		if err := host.Store.Quarantine(ctx, first); err != nil {

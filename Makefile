@@ -62,50 +62,92 @@ test-go-domains:
 
 # Both real discovery entry points keep their own frozen authority and replay.
 test-tool-discovery:
-	go test -race -p 1 -timeout=15m ./internal/plugin/tooldiscovery/... ./internal/plugin/skilllibrary/... ./internal/skill ./internal/tool ./internal/agent/sqlite -run '^Test(ToolDiscovery.*|ChildStorage.*|ToolSearch.*|LegacyMainLoadsOneOf500.*|LoadedToolSurvivesApproval.*|MigrationCatalogContainsEveryForwardSource|Skill.*)$$' -count=1
+	python3 tests/system/race.py --part tool-discovery $(TOOL_DISCOVERY_RACE_ARGS)
 
 # Deterministic connector contracts; live network checks are explicitly opt-in.
 test-web-access: test-web-access-core test-web-access-extract
 
-test-web-access-core:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Search|Read)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginResearch' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' -count=1
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginHTML' -count=1
+# Required CI runs the shared SQLite cases in the existing Memory race shards.
+WEB_MEMORY_RACE_FILTER = $(if $(WEB_MEMORY_RACE_SKIP),-skip '$(WEB_MEMORY_RACE_SKIP)')
+WEB_CORE_PACKAGES := ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite
 
-test-web-access-extract:
-	go test -race ./internal/plugin/webaccess ./internal/plugin/webhtml ./internal/plugin/webimage ./internal/connector/... ./internal/webcontent/... ./internal/llm/bridge ./internal/llm/provider ./internal/agent ./internal/agent/sqlite -run 'WebPluginImage' -count=1
-	go test -race ./internal/plugin/webextract/... ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' -count=1
-	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' -count=1
+.PHONY: test-web-core-contracts test-web-core-search-read test-web-core-research test-web-core-fetch test-web-core-html
+test-web-access-core:
+	$(MAKE) --no-print-directory -j1 test-web-core-contracts test-web-core-search-read test-web-core-research test-web-core-fetch test-web-core-html
+
+test-web-core-contracts:
+	go test -race $(WEB_CORE_PACKAGES) -run '(WebAccess|WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)|WebSearch|HostedSearch|SearchCompletion|SearchPolicy|DefinitionsFreeze|ExaMCP|FetchAddresses)' -skip 'WebPlugin(Search|Read|Research|Fetch|SourceFormatting|RawSource|HTML|Image)$(if $(WEB_MEMORY_RACE_SKIP),|$(WEB_MEMORY_RACE_SKIP))' -count=1
+
+test-web-core-search-read:
+	go test -race ./internal/agent/sqlite -run 'WebPlugin(Search|Read)' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-research:
+	go test -race ./internal/agent/sqlite -run 'WebPluginResearch' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-fetch:
+	go test -race ./internal/agent/sqlite -run 'WebPlugin(Fetch|SourceFormatting|RawSource)' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-core-html:
+	go test -race ./internal/agent/sqlite -run 'WebPluginHTML' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+.PHONY: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
+test-web-access-extract: test-web-extract-methods test-web-extract-bootstrap test-web-extract-image
+
+test-web-extract-methods:
+	go test -race ./internal/agent/sqlite -run 'WebPlugin(Extract|Route)' $(WEB_MEMORY_RACE_FILTER) -count=1
+
+test-web-extract-bootstrap:
+	go test -race ./internal/rsi ./internal/app -run 'WebBootstrap|WebDefault|ShippedPlugin|ToolDiscoveryBootstrap|AppsBootstrap|Verification' $(if $(WEB_BOOTSTRAP_RACE_SKIP),-skip '$(WEB_BOOTSTRAP_RACE_SKIP)') -count=1
+
+test-web-extract-image:
+	go test -race ./internal/agent/sqlite -run 'WebPluginImage' $(WEB_MEMORY_RACE_FILTER) -count=1
 
 # Privacy, provenance and lifecycle regressions run in the required CI lane.
 test-memory:
-	go test -race ./internal/memory/... ./internal/plugin/memoryinspector/... ./internal/recall/... ./internal/conversation/... ./internal/tool ./internal/context ./internal/llm -count=1
+	go test -race ./internal/memory/... ./internal/plugin/memoryinspector/... ./internal/recall/... ./internal/conversation/... ./internal/tool ./internal/context ./internal/llm $(if $(MEMORY_TOOL_RACE_SKIP),-skip '$(value MEMORY_TOOL_RACE_SKIP)') -count=1
 	python3 tests/system/race.py --part memory $(MEMORY_RACE_ARGS)
 	go test -race ./internal/llm/bridge -run 'LayeredMemory|NativeFragmented' -count=1
-	go test -race ./internal/app ./internal/rsi ./internal/interaction/web -run 'MemoryExternalSecrets|MemoryInspector|MemoryView|MemoryStyles|MemoryLocalization|MemoryClientConfiguration|MemoryProgram|AppsStyles' -count=1
+	go test -race ./internal/app ./internal/rsi ./internal/interaction/web -run 'MemoryExternalSecrets|MemoryInspector|MemoryView|MemoryStyles|MemoryLocalization|MemoryClientConfiguration|MemoryProgram|AppsStyles' $(if $(MEMORY_WEB_RACE_SKIP),-skip '$(value MEMORY_WEB_RACE_SKIP)') -count=1
 
 test-connected-apps: test-connected-apps-core test-connected-apps-app
 
+.PHONY: test-connected-apps-race test-connected-apps-sqlite
 test-connected-apps-core:
-	go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/... ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
-	python3 tests/system/race.py --part apps-sqlite
+	$(MAKE) --no-print-directory -j1 test-connected-apps-race test-connected-apps-sqlite
+
+test-connected-apps-race:
+	$(if $(APPS_RACE_CPUS),GOMAXPROCS=$(APPS_RACE_CPUS) )go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/contract ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
+
+test-connected-apps-sqlite:
+	python3 tests/system/race.py --part apps-sqlite $(APPS_SQLITE_RACE_ARGS)
 
 test-connected-apps-app:
 	python3 tests/system/race.py --part apps
 
 # Build the exact distribution before the mandatory real App lifecycle test.
 # Plugin/source oracles, SQL migration/recovery and CLI remain in the same race gate.
+.PHONY: test-github-plugins-watcher test-github-plugins-bundle test-github-plugins-sqlite
+GITHUB_WATCHER_TEST := ^TestGitHubDefaultProductionControlPollAndColdLifecycle$$
 test-github-plugins: build
-	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -count=1
-	python3 tests/system/race.py --part github-sqlite
+	$(MAKE) --no-print-directory -j1 test-github-plugins-watcher test-github-plugins-bundle test-github-plugins-sqlite
+
+test-github-plugins-watcher:
+	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/app -run '$(GITHUB_WATCHER_TEST)' -count=1
+
+test-github-plugins-bundle:
+	$(if $(GITHUB_BUNDLE_RACE_CPUS),GOMAXPROCS=$(GITHUB_BUNDLE_RACE_CPUS) )STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|MigrationCatalogContainsEveryForwardSource)$$' -skip '$(GITHUB_WATCHER_TEST)' -count=1
+
+test-github-plugins-sqlite:
+	python3 tests/system/race.py --part github-sqlite $(GITHUB_SQLITE_RACE_ARGS)
 
 # Keep owner, Run, historical reference and pure-method regressions in CI.
-test-artifact-plugins: build
+.PHONY: test-artifact-plugins-core
+test-artifact-plugins: test-artifact-plugins-core
+	python3 tests/system/race.py --part artifact-sqlite
+
+test-artifact-plugins-core: build
 	go test -race ./internal/artifact/... ./internal/plugin/artifactworkbench/... -count=1
-	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app ./cmd/steward -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -count=1
-	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" python3 tests/system/race.py --part artifact-sqlite
+	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' $(if $(ARTIFACT_APP_RACE_SKIP),-skip '$(value ARTIFACT_APP_RACE_SKIP)') -count=1
 
 test-node:
 	npm run check --prefix web
@@ -128,20 +170,61 @@ apps_browser_env = STEWARD_TEST_APP_BROWSER=1 \
 
 test-browser: test-browser-web test-browser-apps
 
-test-browser-web:
-	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_BROWSER_EVIDENCE="$${STEWARD_APP_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-browser}" go test ./internal/interaction/web -run '^Test(MemoryProgramActualOpaqueWorkerDeniesEffectsAndTerminatesFailures|TraceProgramActualOpaqueWorkerDeniesEffectsAndTerminatesFailures|AppsBrowserActualOpaqueWorkerTransport|AppsBrowserConnectionLifecycle|ComposerModelsBrowserLoadingAndRefresh|MemoryMaintenanceBrowser|TracePageBrowserKeepsOneFrozenAssetVersion|WorkbenchBrowserOriginalStylesAndPinnedUpdates|WorkbenchBrowserActionableTasksAndInlinePreview|TraceWorkbenchBrowserReadOnlyControls|TraceWorkbenchBrowserManagedTreeAndColumnPolicies|TraceTimelineMalformedProjectionKeepsOriginalSSR|TraceBrushActualDelayedRepliesCoalesceAndCancel|TraceActivityActualDelayedRepliesCoalesceAndCancel|ApprovalParametersBrowser|UIPlanViewBrowserIsolationAndDetails|UICardsViewBrowserIsolationAndOriginalStyles|UICardsWorkerBrowserIsolationAndBoundedProjection|UICardsControllerBrowserProjectionCASGroupAndRecovery|UICardsImagesBrowserOriginalBlobAndBoundRequests|UICardsPreviewBrowserReadOnlyAndRevision|UITableWorkerBrowserIsolationAndBoundedProjection|UITableControllerBrowserProjectionCASGroupAndExport|UITablePreviewBrowserReadOnlyAndRevision|UIChartWorkerBridgeBrowser|UIChartControllerBrowserProjectionCASAndRange|UIChartPreviewBrowserReadOnlyAndRevision|UIFormViewControllerBrowserOriginalControlsDraftAndBoundSubmit|UIFormViewPreviewBrowserReadOnlyAndRevision|UIMeetingViewBrowserOriginalControlsChoiceAndPreview|UIActionViewBrowserFeedbackRecoveryAndOriginalSource)$$' -count=1
+.PHONY: test-browser-web-1 test-browser-web-2
+web_browser_env = $(if $(WEB_BROWSER_GO_CPUS),GOMAXPROCS=$(WEB_BROWSER_GO_CPUS)) \
+	STEWARD_TEST_APP_BROWSER=1 \
+	STEWARD_APP_BROWSER_EVIDENCE="$${STEWARD_APP_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-browser}"
+
+test-browser-web: test-browser-web-1 test-browser-web-2
 	npm test --prefix guest-browser
 	node web/artwork/icons.mjs --check
 
-test-browser-apps:
-	$(apps_browser_env) go test ./internal/app -run '^TestApps(EditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable|SettingsActualOriginalHTTPRowsDraftAndSave|LogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable|InterfaceActualManagedBrowserLifecycle)$$' -count=1 -timeout=5m
+test-browser-web-1:
+	$(web_browser_env) go test ./internal/interaction/web -run '^Test(ApprovalParametersBrowser|AppsBrowserActualOpaqueWorkerTransport|ComposerModelsBrowserLoadingAndRefresh|MemoryMaintenanceBrowser|TraceActivityActualDelayedRepliesCoalesceAndCancel|TraceBrushActualDelayedRepliesCoalesceAndCancel|TraceProgramActualOpaqueWorkerDeniesEffectsAndTerminatesFailures|TraceWorkbenchBrowserReadOnlyControls|UIFormViewPreviewBrowserReadOnlyAndRevision|UIMeetingViewBrowserOriginalControlsChoiceAndPreview|UIPlanViewBrowserIsolationAndDetails|UITableControllerBrowserProjectionCASGroupAndExport|UITablePreviewBrowserReadOnlyAndRevision|UITableWorkerBrowserIsolationAndBoundedProjection|WorkbenchBrowserOriginalStylesAndPinnedUpdates)$$' -count=1
+
+test-browser-web-2:
+	$(web_browser_env) go test ./internal/interaction/web -run '^Test(MemoryProgramActualOpaqueWorkerDeniesEffectsAndTerminatesFailures|TracePageBrowserKeepsOneFrozenAssetVersion|TraceTimelineMalformedProjectionKeepsOriginalSSR|TraceWorkbenchBrowserManagedTreeAndColumnPolicies|UIActionViewBrowserFeedbackRecoveryAndOriginalSource|UICardsControllerBrowserProjectionCASGroupAndRecovery|UICardsImagesBrowserOriginalBlobAndBoundRequests|UICardsPreviewBrowserReadOnlyAndRevision|UICardsViewBrowserIsolationAndOriginalStyles|UICardsWorkerBrowserIsolationAndBoundedProjection|UIChartControllerBrowserProjectionCASAndRange|UIChartPreviewBrowserReadOnlyAndRevision|UIChartWorkerBridgeBrowser|UIFormViewControllerBrowserOriginalControlsDraftAndBoundSubmit|WorkbenchBrowserActionableTasksAndInlinePreview)$$' -count=1
+
+APP_BROWSER_CHECKS := \
+	test-browser-apps-owner-http \
+	test-browser-apps-client \
+	test-browser-apps-pages \
+	test-browser-apps-resources \
+	test-browser-apps-composition \
+	test-browser-apps-directory-controls \
+	test-browser-apps-memory-inspector \
+	test-browser-apps-settings-view \
+	test-browser-apps-connect-view
+.PHONY: $(APP_BROWSER_CHECKS)
+
+test-browser-apps: $(APP_BROWSER_CHECKS)
+
+test-browser-apps-owner-http:
+	$(apps_browser_env) go test ./internal/app -run '^TestApps(EditorialActualOwnerHTTPVersionsSnapshotRollbackAndDisable|SettingsActualOriginalHTTPRowsDraftAndSave|LogoActualOwnerHTTPOriginal65FrozenReferencesColdAndDisable)$$' -count=1 -timeout=5m
+	$(apps_browser_env) go test ./internal/app -run '^TestAppsInterfaceActualManagedBrowserLifecycle$$' -count=1 -timeout=5m
+
+test-browser-apps-composition:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(CompositionActualVersionsColdOriginalProfileOnlyAndUnavailable|LocalizationActualBrowserOwnedFeedbackAndNative|CardViewActualManagedResourceBrowser|SidebarViewActualBrowserAndAcceptedLink)$$' -count=1 -timeout=5m
+
+test-browser-apps-resources:
 	$(apps_browser_env) go test ./internal/app -run '^TestApps(MarkupActualBrowserAndRecoveryLink|GraphicsActualBrowserAndRecoveryLink|AccountMarkupActualBrowserAndRecoveryLink)$$' -count=1 -timeout=5m
+
+test-browser-apps-connect-view:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_CONNECT_VIEW_BROWSER_EVIDENCE="$${STEWARD_APP_CONNECT_VIEW_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-connect-view-browser}" go test ./internal/app -run '^TestAppsConnectViewActualBrowserAndRecoveryLink$$' -count=1 -timeout=4m
+
+test-browser-apps-settings-view:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_SETTINGS_VIEW_BROWSER_EVIDENCE="$${STEWARD_APP_SETTINGS_VIEW_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-settings-view-browser}" go test ./internal/app -run '^TestAppsSettingsViewActualBrowserDraftSave$$' -count=1 -timeout=4m
+
+test-browser-apps-directory-controls:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE="$${STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-directory-controls-browser}" go test ./internal/app -run '^TestAppsDirectoryControlsActualBrowserNavigationFilterAndPagination$$' -count=1 -timeout=4m
+
+test-browser-apps-pages:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_PAGES_BROWSER_EVIDENCE="$${STEWARD_APP_PAGES_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-pages-browser}" go test ./internal/app -run '^TestAppsPagesActualBrowserOriginalControlsAndViews$$' -count=1 -timeout=4m
+
+test-browser-apps-client:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_APP_CLIENT_BROWSER_EVIDENCE="$${STEWARD_APP_CLIENT_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-client-browser}" go test ./internal/app -run '^TestAppsClientActualBrowserOriginalControlsAndStyles$$' -count=1 -timeout=4m
+
+test-browser-apps-memory-inspector:
 	STEWARD_TEST_APP_BROWSER=1 STEWARD_MEMORY_MANAGED_BROWSER_EVIDENCE="$${STEWARD_MEMORY_MANAGED_BROWSER_EVIDENCE:-$${STEWARD_APP_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-browser}/memory-managed}" go test ./internal/app -run '^TestMemoryInspectorActualOwnerPageGraphPinDisableAndFirstColdReference$$' -count=1
 
 export PYTHONPATH := $(CURDIR)/tests/system:$(CURDIR)/scripts:$(PYTHONPATH)
@@ -155,14 +238,14 @@ test-e2e: build
 	python3 tests/system/runner.py --suite core --binary bin/steward --evidence "$(E2E_EVIDENCE)"
 
 test-full: build
-	python3 tests/system/runner.py --suite full --binary bin/steward --evidence "$(E2E_EVIDENCE)"
+	python3 tests/system/runner.py --suite full $(if $(FULL_TEST_SHARD),--shard "$(FULL_TEST_SHARD)") $(if $(FULL_TEST_SPLIT_GATES),--split-product-gates) --binary bin/steward --evidence "$(E2E_EVIDENCE)"
 
 test-race:
 	python3 tests/system/race.py
 
 # A real namespace/Engine protocol gate; never silently skips when unavailable.
 test-coding-environment:
-	python3 tests/system/verify_coding_container.py --evidence "$${CODING_ENV_EVIDENCE:-evidence/coding-container}"
+	python3 tests/system/entrypoint.py tests/system/verify_coding_container.py --evidence "$${CODING_ENV_EVIDENCE:-evidence/coding-container}"
 
 # Cold preparation by default; an explicit image reuses a recorded owner basis.
 test-coding-development:

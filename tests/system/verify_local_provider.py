@@ -21,6 +21,8 @@ import time
 from verify import STATE_SCHEMA_VERSION, require
 from provider_endpoint import Endpoint
 from codemode_peer import runtime_yaml, MAIN_DIRECT, WORKER_DIRECT
+from fixture_pool import run as run_fixture_process
+from verify_channels import COLD_STARTUP_TIMEOUT
 
 def verify(binary, script):
     require(shutil.which("node") is not None, "Node is missing")
@@ -42,14 +44,19 @@ def verify(binary, script):
             if '\njavascript:' not in config.read_text():
                 config.write_text(config.read_text()+runtime_yaml())
 
-            def command(*args, ok=True, text=None):
-                p = subprocess.run([str(binary), "-config", str(config), *args], cwd=root, env=env,
-                                   input=text, text=True, capture_output=True, timeout=20)
+            def command(*args, ok=True, text=None, timeout=20):
+                p = run_fixture_process([str(binary), "-config", str(config), *args], cwd=root, env=env,
+                                        input=text, text=True, capture_output=True, timeout=timeout)
                 require((p.returncode == 0) == ok, f"CLI {args[0:2]} unexpected result: {p.stderr}")
                 require("SYNTHETIC_LOCAL_KEY_NEVER_PERSIST" not in p.stdout + p.stderr, "credential in CLI output")
                 return json.loads(p.stdout) if ok else p.stderr
 
             require(command("status")["readiness"] == "setup_required", "implicit model")
+            # Use the cold-start budget for bundle verification before the
+            # independent model commands exercise the configured provider.
+            cleanup = command("artifact", "cleanup", timeout=COLD_STARTUP_TIMEOUT)
+            require(cleanup["dry_run"] and not cleanup.get("artifacts"), "unexpected fixture Artifacts")
+            require(command("plugin", "status")["graph_revision"], "default feature bundle was not selected")
             require(command("model", "discover", endpoint)[0]["model_id"] == "fixture-model", "catalog")
             profile = command("model", "add", endpoint, "fixture-model")
             id_ = profile["profile_id"]
@@ -276,10 +283,19 @@ def verify_user_images(binary, script, evidence):
     server.requests,server.images,server.mode,server.hold_images = [],[],'user-images',False
     server.received_image,server.release_image = threading.Event(),threading.Event()
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    seed_dir = tempfile.TemporaryDirectory(prefix='steward-user-image-seed-')
     try:
+        seed_root = Path(seed_dir.name)
+        with Sandbox() as platform:
+            seed = ChannelHarness(binary, seed_root, platform)
+            try:
+                seed.enable_default_plugins()
+                require(seed.command('plugin', 'status')['graph_revision'], 'image fixture bundle was not selected')
+            finally:
+                seed.cleanup()
         for mode in ('vision','text','recovery'):
             with tempfile.TemporaryDirectory(prefix='steward-user-image-') as temp, Sandbox() as platform, Broker(Path(temp)) as broker:
-                h=ChannelHarness(binary,Path(temp),platform)
+                h=ChannelHarness(binary,Path(temp),platform,selected_data=seed_root/'data')
                 try:
                     h.config.write_text(h.config.read_text()+'llm:\n  provider_bridge_command: node\n  provider_bridge_script: '+json.dumps(str(script))+'\n  provider_bridge_version: pi-ai-1.3.0-v1\nnats:\n  url: '+json.dumps(broker.url)+'\n')
                     if '\njavascript:' not in h.config.read_text():
@@ -329,6 +345,7 @@ def verify_user_images(binary, script, evidence):
         report['checks']=['Authenticated browser uploads reach actual Pi HTTP with scoped pixels; text-only profiles send no pixels and state the limitation',
                           'CLI save/send-parts followed by SIGKILL reuses the frozen generation id, hash and selected image bytes']
     finally:
+        seed_dir.cleanup()
         server.release_image.set();server.shutdown();server.server_close();thread.join(timeout=3)
     report['cleanup']=True
     return report

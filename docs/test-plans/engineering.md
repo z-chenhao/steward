@@ -18,7 +18,7 @@ F-038：固定依赖和构建入口可用；文档改动只运行适用检查；
 
 用[首次回复旅程](product.md#critical-user-journeys)核对实际打包、安装和首次对话。暂时移走安装副本的 Artifact 插件清单，通过普通 CLI 验证写入被拒绝，数据库没有激活图或 Artifact。恢复文件后核对独立的默认组合清单及正常对话和重启恢复。
 
-必需的 `channels-web` 分片运行完整 Preferences 交互、设置一致性、账户/API 连接和任务导航场景；`test_required_web_lane_reaches_settings_and_task_regressions` 实际调用该分片选择的 dispatcher，防止场景仅能手动运行而未接入 CI。布局断言、通知 CAS／丢失确认／无脚本回退和真实模型连接仍由浏览器与 HTTP 场景验证。CI 无法检查未提交的代码；本地修复清单、PR 范围及合并后部署的 revision／资源核对记录在 PR，而非用文档字串测试替代。
+四个必需的 `channels-web-*` 分片覆盖 Preferences 交互、设置一致性、账户/API 连接和任务导航。`test_required_and_extended_web_channels_execute_the_same_disjoint_actions` 核对必需和扩展工作流都覆盖完整 Web 行为清单，每项运行一次。布局断言、通知 CAS／丢失确认／无脚本回退和真实模型连接仍由浏览器与 HTTP 场景验证。CI 无法检查未提交的代码；本地修复清单、PR 范围及合并后部署的 revision／资源核对记录在 PR，而非用文档字串测试替代。
 
 Main 交接回归等待实际 `reply_committed` 通知后检查两条持久回复，Worker 在整个断言期间保持阻塞；保留五秒测试挂起保护；假模型按协议同时识别原生 ToolResult 和响应式 Main 的 runtime tool_results 证据，按最近普通用户输入作答，不把合法的异步投递当成模型错误。原生下拉的外部点击检查等待弹层完成打开后再点击，保留关闭与焦点断言，不通过人工关闭掩盖失败。
 
@@ -60,7 +60,7 @@ Race 入口在 SQLite 分片之前分别运行 Bridge 与诊断记录器包，�
 
 文档检查复用 `scripts/check_docs.py`：页面需可从 README 导航到达，本地链接有效，且遵循当前主题布局、稳定文件名和非日志式章节规则。对应 harness 覆盖违规文档的 CLI 失败与真实协议日期、代码示例的合法使用。内容准确性和有效约束仍须人工审查。
 
-恢复与检查入口的 CI 可达性由 `tests/harness/test_ci.py` 验证：必需 `channels-web` 分组须实际调用完整场景清单，包括账户重连、实际 Trace/任务详情和 Memory 检查；维护拒绝原因及隐私恢复回归须继续匹配必需 Memory race 清单。用例文件存在不等于进入门禁。恢复场景直接验证用户动作后的可用状态，不用额外人工修复步骤补齐结果；外部 CLI 夹具按固定官方产物的实际输出维护。
+恢复与检查入口的 CI 可达性由 `tests/harness/test_ci.py` 验证：四个必需的 `channels-web-*` 分片须共同执行完整场景清单，包括账户重连、实际 Trace/任务详情和 Memory 检查；维护拒绝原因及隐私恢复回归须继续匹配必需 Memory race 清单。用例文件存在不等于进入门禁。恢复场景直接验证用户动作后的可用状态，不用额外人工修复步骤补齐结果；外部 CLI 夹具按固定官方产物的实际输出维护。
 
 ### Apps 竞态分批
 
