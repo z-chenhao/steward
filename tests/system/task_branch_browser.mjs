@@ -20,12 +20,26 @@ try {
   const branchButton = delivery.getByRole('button', {name: 'Branch from reply', exact: true});
   await branchButton.waitFor();
   if (!(await delivery.innerText()).includes('F078_SECOND')) throw Error('Selected delivery does not contain the second result');
+  const sourceKey = delivery.locator('form[action="/task/branch"] input[name="source_id"]');
+  const sourceField = await sourceKey.elementHandle();
+  const initialKey = await sourceKey.inputValue();
+  const poll = await page.waitForResponse(response => {
+    const address = new URL(response.url());
+    return address.pathname === '/api/updates' && address.searchParams.get('view') === originalPath;
+  });
+  if (poll.status() !== 304 && poll.status() !== 200) throw Error('Original Task could not refresh');
+  await poll.finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  if (!initialKey || !await sourceField.evaluate(field => field.isConnected) || await sourceKey.inputValue() !== initialKey) {
+    throw Error('Refreshing the same delivery replaced the pending branch request');
+  }
   await page.screenshot({path: evidence + '/source-desktop.png'});
   const creation = page.waitForResponse(response => new URL(response.url()).pathname === '/task/branch' && response.request().method() === 'POST');
   await branchButton.click();
   const response = await creation;
   if (response.status() !== 303) throw Error('Create branch did not redirect: ' + await response.text());
   const form = Object.fromEntries(new URLSearchParams(response.request().postData()));
+  if (form.source_id !== initialKey) throw Error('The branch submit lost its original request key');
   const location = response.headers().location;
   await page.waitForURL(url + location);
   const sourceLink = page.getByRole('link', {name: 'View source reply', exact: true});
@@ -66,7 +80,7 @@ try {
   await delivery.getByRole('button', {name: 'Branch from reply', exact: true}).waitFor();
   await writeFile(evidence + '/browser.json', JSON.stringify({location, form,
     continuation: Object.fromEntries(new URLSearchParams(continuation.request().postData())),
-    source: originalPath, sequence: Number(sequence), checked: ['exact source link', 'native POSTs', 'desktop/mobile light/dark']}, null, 2) + '\n');
+    source: originalPath, sequence: Number(sequence), checked: ['exact source link', 'request key retained through live refresh', 'native POSTs', 'desktop/mobile light/dark']}, null, 2) + '\n');
 } catch (error) {
   if (page) {
     await page.screenshot({path: evidence + '/failure.png'});
