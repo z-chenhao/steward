@@ -38,6 +38,7 @@ type Store struct {
 	githubScopes        atomic.Pointer[gitHubScopeSet]
 	nextRun             *sql.Stmt
 	activeRun           *sql.Stmt
+	loadRun             *sql.Stmt
 	db                  *sql.DB
 	reader              *sql.DB
 	path                string
@@ -146,6 +147,13 @@ func Open(ctx context.Context, dataRoot string) (*Store, error) {
 		} else {
 			_ = reader.Close()
 		}
+	}
+	readPool := s.reader
+	if readPool == nil {
+		readPool = s.db
+	}
+	if s.loadRun, err = readPool.PrepareContext(ctx, loadRunSQL); err != nil {
+		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
 }

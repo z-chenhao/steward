@@ -199,13 +199,16 @@ func (r *Runs) read(ctx context.Context, fn func(*sql.Tx) error) error {
 	}
 	return &agent.OperationError{Operation: "state read", Category: agent.ErrStorage, Cause: err}
 }
+
+const runClaimFence = `c.run_id=? AND c.token=? AND c.epoch=? AND c.expires_at>? AND r.status='running' AND coalesce((SELECT epoch FROM run_memory_epoch WHERE run_id=r.run_id),0)=coalesce((SELECT epoch FROM memory_privacy WHERE agent_id=r.agent_id),0) AND (r.kind='main' OR EXISTS(SELECT 1 FROM task t WHERE t.task_id=r.task_id AND t.agent_id=r.agent_id AND t.task_epoch=r.task_epoch AND t.status='active')) AND ` + currentGitHubCause
+
 func fence(ctx context.Context, tx *sql.Tx, c agent.RunClaim) error {
 	owner, ok := c.(*claim)
 	if !ok {
 		return agent.ErrClaimLost
 	}
 	var valid int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM run_claim c JOIN run r USING(run_id) WHERE c.run_id=? AND c.token=? AND c.epoch=? AND c.expires_at>? AND r.status='running' AND coalesce((SELECT epoch FROM run_memory_epoch WHERE run_id=r.run_id),0)=coalesce((SELECT epoch FROM memory_privacy WHERE agent_id=r.agent_id),0) AND (r.kind='main' OR EXISTS(SELECT 1 FROM task t WHERE t.task_id=r.task_id AND t.agent_id=r.agent_id AND t.task_epoch=r.task_epoch AND t.status='active')) AND `+currentGitHubCause, owner.id, owner.token, owner.epoch, time.Now().UnixMicro()).Scan(&valid); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM run_claim c JOIN run r USING(run_id) WHERE `+runClaimFence, owner.id, owner.token, owner.epoch, time.Now().UnixMicro()).Scan(&valid); err != nil {
 		return agent.ErrStorage
 	}
 	if valid != 1 {
@@ -521,17 +524,32 @@ func (r *Runs) Release(ctx context.Context, c agent.RunClaim) error {
 	})
 }
 
+const loadRunSQL = `SELECT snapshot.tools_json,r.run_id,r.agent_id,r.conversation_id,r.kind,r.status,coalesce(r.wait_reason,''),r.version,coalesce(a.status,''),r.model_snapshot_id,r.checkpoint_json,
+ EXISTS(SELECT 1 FROM main_tool_protocol p WHERE p.run_id=r.run_id),
+ EXISTS(SELECT 1 FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence WHERE f.run_id=r.run_id AND ` + githubTaskActionReport + `)
+ FROM run_claim c JOIN run r USING(run_id) LEFT JOIN capability_snapshot snapshot ON snapshot.snapshot_id=r.capability_snapshot_id
+ LEFT JOIN spend_approval a ON a.root_run_id=coalesce(r.root_run_id,r.run_id) WHERE ` + runClaimFence
+
 func (r *Runs) Load(ctx context.Context, c agent.RunClaim) (agent.Run, error) {
+	owner, ok := c.(*claim)
+	if !ok {
+		return agent.Run{}, agent.ErrClaimLost
+	}
 	var run agent.Run
 	var snapshotID, cp, tools string
 	err := r.read(ctx, func(tx *sql.Tx) error {
-		if err := fence(ctx, tx, c); err != nil {
-			return err
+		args := []any{owner.id, owner.token, owner.epoch, time.Now().UnixMicro()}
+		var row *sql.Row
+		if stmt := r.host.loadRun; stmt != nil {
+			row = tx.StmtContext(ctx, stmt).QueryRowContext(ctx, args...)
+		} else {
+			row = tx.QueryRowContext(ctx, loadRunSQL, args...)
 		}
-		return tx.QueryRowContext(ctx, `SELECT r.run_id,r.agent_id,r.conversation_id,r.kind,r.status,coalesce(r.wait_reason,''),r.version,coalesce(a.status,''),r.model_snapshot_id,r.checkpoint_json,c.tools_json,
- EXISTS(SELECT 1 FROM main_tool_protocol p WHERE p.run_id=r.run_id),
- EXISTS(SELECT 1 FROM github_task_followup f JOIN github_observation o ON o.sequence=f.observation_sequence WHERE f.run_id=r.run_id AND `+githubTaskActionReport+`)
- FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id LEFT JOIN spend_approval a ON a.root_run_id=coalesce(r.root_run_id,r.run_id) WHERE r.run_id=?`, c.RunID()).Scan(&run.ID, &run.AgentID, &run.ConversationID, &run.Kind, &run.Status, &run.WaitReason, &run.Version, &run.SpendStatus, &snapshotID, &cp, &tools, &run.ResponsiveTools, &run.SuppressReplyPreview)
+		err := row.Scan(&tools, &run.ID, &run.AgentID, &run.ConversationID, &run.Kind, &run.Status, &run.WaitReason, &run.Version, &run.SpendStatus, &snapshotID, &cp, &run.ResponsiveTools, &run.SuppressReplyPreview)
+		if err == sql.ErrNoRows {
+			return agent.ErrClaimLost
+		}
+		return err
 	})
 	if err != nil {
 		return run, err
