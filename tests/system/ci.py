@@ -175,10 +175,10 @@ def schedule():
 
 def product_checks(lane, gates):
     selection = ' '.join('--gate ' + gate for gate in gates)
-    if lane in ('startup-ui', 'tools-provider'):
+    if lane in ('startup-ui', 'tools-provider', 'connected-apps-plugins'):
         selection += ' --split-product-gates'
     cap_gate_cpus = lane in ('tools-provider', 'channels-web-4')
-    if lane in ('main-tasks', 'startup-ui') or cap_gate_cpus:
+    if lane in ('main-tasks', 'startup-ui', 'connected-apps-plugins') or cap_gate_cpus:
         selection += ' --gate-jobs 2'
     cpu_limit = 'GOMAXPROCS=2 ' if cap_gate_cpus else ''
     return f'{cpu_limit}python3 tests/system/runner.py {selection} --binary bin/steward --evidence evidence/e2e-{lane}'
@@ -197,15 +197,14 @@ def command(lane):
         preparation = channel_checks(lane, transport=lane == CHANNEL_TRANSPORT_PR_LANE)
         gates = MEMORY_GATES if lane == 'channels-web-4' else SYSTEM.get(lane)
         return f'{preparation}\n{product_checks(lane, gates)}' if gates else preparation
-    if lane == 'connected-apps-plugins':
-        return ('make build\npython3 tests/system/entrypoint.py tests/system/verify_connected_apps_plugins.py '
-                '--bootstrap-only --binary bin/steward --evidence evidence/connected-apps-plugins/report.json\n'
-                + product_checks(lane, SYSTEM[lane]))
     if lane in SYSTEM or lane == 'plugin-contracts':
         build = 'make build\n'
         if lane == 'tools-provider':
             build += 'npm run test:node --prefix provider-bridge\n'
-        return build + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
+        gates = SYSTEM.get(lane, PLUGIN_CONTRACTS)
+        if lane == 'connected-apps-plugins':
+            gates = (lane, *gates)
+        return build + product_checks(lane, gates)
     if lane == 'web-access-race':
         return (f'make test-web-core-search-read {WEB_MEMORY_RACE_FLAG}\n'
                 'GOMAXPROCS=2 make -j2 test-web-core-contracts test-web-core-fetch '

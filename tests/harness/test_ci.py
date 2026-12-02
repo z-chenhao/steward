@@ -5,6 +5,7 @@ import unittest
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from textwrap import dedent
@@ -451,7 +452,10 @@ class CIChecksTests(unittest.TestCase):
             self.assertIsNotNone(re.fullmatch(pattern, name))
 
     def test_all_core_gates_run_once(self):
-        lanes = {lane['lane'] for lane in ci.plan('system')['include']}
+        root = Path(__file__).resolve().parents[2]
+        plan = subprocess.check_output([sys.executable, 'tests/system/ci.py', '--plan', 'system'],
+                                       cwd=root, text=True)
+        lanes = {lane['lane'] for lane in json.loads(plan)['include']}
         commands = [shlex.split(line) for lane in lanes for line in ci.command(lane).splitlines()]
         gates = [next_arg for args in commands for arg, next_arg in zip(args, args[1:])
                  if arg == '--gate' and next_arg in CORE]
@@ -1081,7 +1085,11 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
                          'the meeting-preparation gate requires guest-browser and Chromium')
         command = ci.command('connected-apps-plugins')
         self.assertIn('make build', command)
-        self.assertIn('entrypoint.py tests/system/verify_connected_apps_plugins.py --bootstrap-only', command)
+        arguments = shlex.split(command.splitlines()[-1])
+        self.assertEqual([item for flag, item in zip(arguments, arguments[1:]) if flag == '--gate'],
+                         ['connected-apps-plugins', 'local-provider', 'account'])
+        self.assertIn('--split-product-gates', arguments)
+        self.assertEqual(arguments[arguments.index('--gate-jobs') + 1], '2')
         self.assertEqual(REGISTRY['connected-apps-plugins'], 'verify_connected_apps_plugins.py')
         self.assertEqual(EXTENDED_GATE_ARGS['connected-apps-plugins'], ('--bootstrap-only',))
         self.assertNotIn('|| true', command)
