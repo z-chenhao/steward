@@ -42,7 +42,7 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
-type Directories struct{ DOCX, OCR, Trace, Context, Recall, Conversation, Curator, Evidence, Skills, Experience, Task, Progress, Feedback, Delegation, CodeMode, Files, Shell, Coding, Computer, Web, Extract, MCP, Apps, Discovery, AppsDirectory, AppsAccounts, AppsLogos, AppsInterface, GitHub, Artifact, UI, Schedule, MemoryInspector, ModelConnections, Feishu, CapabilityForms, Terminal, ReferencePricing, WebWorkbench, ServiceWatchdog, MeetingPreparation string }
+type Directories struct{ DOCX, OCR, Trace, Context, Recall, Conversation, Curator, Evidence, Skills, Experience, Task, TaskBranch, Progress, Feedback, Delegation, CodeMode, Files, Shell, Coding, Computer, Web, Extract, MCP, Apps, Discovery, AppsDirectory, AppsAccounts, AppsLogos, AppsInterface, GitHub, Artifact, UI, Schedule, MemoryInspector, ModelConnections, Feishu, CapabilityForms, Terminal, ReferencePricing, WebWorkbench, ServiceWatchdog, MeetingPreparation string }
 
 // EnsureDefault selects the shipped composition only for a never-selected
 // installation. Operator choices, stops and deactivation survive restart; later
@@ -166,6 +166,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 	}
 	addOwnerCases(&policy, d.Experience, experienceCases, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
 	addOwnerCases(&policy, d.Task, taskCases, "steward.task-discovery/1", "steward.task-label/1")
+	addOwnerCases(&policy, d.TaskBranch, taskBranchCases, "steward.task-branch/1")
 	addOwnerCases(&policy, d.Progress, progressCases, "steward.task-progress-guidance/1", "steward.task-progress-selection/1")
 	if d.Feedback != "" {
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.task-feedback-policy/1")

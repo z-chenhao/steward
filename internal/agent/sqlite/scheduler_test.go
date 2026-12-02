@@ -334,7 +334,7 @@ func TestSchedulerDrainWaitsForStoppedLiveOwner(t *testing.T) {
 		if err := tx.QueryRowContext(ctx, `SELECT t.task_id,t.task_epoch,t.version FROM task t JOIN run r USING(task_id) WHERE r.run_id=?`, c.RunID()).Scan(&id, &epoch, &version); err != nil {
 			return err
 		}
-		return r.stopTask(ctx, tx, id, "cancelled", epoch, version)
+		return r.host.stopTask(ctx, tx, id, "cancelled", epoch, version)
 	}); err != nil {
 		t.Fatal(err)
 	}

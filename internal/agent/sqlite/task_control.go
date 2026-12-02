@@ -12,7 +12,7 @@ import (
 // immediately fences business writes; the old owner retains only stop/lease
 // authority until its current step has joined. No model result is salvaged
 // after this boundary. Already committed results and checkpoints are retained.
-func (r *Runs) stopTask(ctx context.Context, tx *sql.Tx, taskID, status string, epoch, version int64) error {
+func (s *Store) stopTask(ctx context.Context, tx *sql.Tx, taskID, status string, epoch, version int64) error {
 	now := time.Now().UnixMicro()
 	if err := revokeGitHubBinding(ctx, tx, "", taskID); err != nil {
 		return err
@@ -43,8 +43,8 @@ func (r *Runs) stopTask(ctx context.Context, tx *sql.Tx, taskID, status string, 
 	if _, err = tx.ExecContext(ctx, `UPDATE tool_invocation SET desired_state='cancelled',updated_at=?,version=version+1 WHERE run_id IN (SELECT run_id FROM run WHERE task_id=?) AND status IN ('queued','running','waiting') AND desired_state!='cancelled'`, now, taskID); err != nil {
 		return err
 	}
-	r.host.boundary("before_stop_commit")
-	return r.recoverStopsTx(ctx, tx)
+	s.boundary("before_stop_commit")
+	return s.recoverStopsTx(ctx, tx)
 }
 
 func ownership(ctx context.Context, tx *sql.Tx, c agent.RunClaim) error {
@@ -93,18 +93,18 @@ func (r *Runs) SettleStop(ctx context.Context, c agent.RunClaim) (bool, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE run_claim SET token=NULL,expires_at=0,version=version+1 WHERE run_id=?`, c.RunID()); err != nil {
 			return err
 		}
-		return r.recoverStopsTx(ctx, tx)
+		return r.host.recoverStopsTx(ctx, tx)
 	})
 	return stopped, err
 }
 
 func (r *Runs) recoverStops(ctx context.Context) error {
-	return r.write(ctx, func(tx *sql.Tx) error { return r.recoverStopsTx(ctx, tx) })
+	return r.write(ctx, func(tx *sql.Tx) error { return r.host.recoverStopsTx(ctx, tx) })
 }
 
 // Cancel leaves before parents. Live owners must join first; after a crash the
 // lease is the fence. A stopped Run is never claimed to perform business work.
-func (r *Runs) recoverStopsTx(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) recoverStopsTx(ctx context.Context, tx *sql.Tx) error {
 	for {
 		var id, reason string
 		err := tx.QueryRowContext(ctx, `SELECT r.run_id,r.desired_state FROM run r JOIN run_claim c USING(run_id) WHERE r.desired_state!='running' AND r.status IN ('queued','running','waiting') AND (c.token IS NULL OR c.expires_at<=?) AND NOT EXISTS(SELECT 1 FROM run child WHERE child.parent_run_id=r.run_id AND child.status IN ('queued','running','waiting')) ORDER BY r.depth DESC,r.created_at,r.run_id LIMIT 1`, time.Now().UnixMicro()).Scan(&id, &reason)
@@ -173,6 +173,6 @@ func (r *Runs) recoverStopsTx(ctx context.Context, tx *sql.Tx) error {
 		if err = runEvent(ctx, tx, id, "run.cancelled", 1); err != nil {
 			return err
 		}
-		r.host.boundary("before_stop_settle_commit")
+		s.boundary("before_stop_settle_commit")
 	}
 }

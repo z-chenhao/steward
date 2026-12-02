@@ -1,7 +1,10 @@
 package sqlite
 
 // Newer fixture layers must be removed by every older reconstructed schema.
-const removeGraphAbandonmentFixtureSchema = `ALTER TABLE github_task_binding DROP COLUMN rule_started_at;
+const removeGraphAbandonmentFixtureSchema = `DROP VIEW task_branch_delivery;
+DROP TABLE task_branch_input;
+DROP TABLE task_branch;
+ALTER TABLE github_task_binding DROP COLUMN rule_started_at;
 DROP TABLE rsi_promotion;
 DROP TABLE rsi_graph_expiry;
 DROP TABLE rsi_candidate_expiry;

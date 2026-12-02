@@ -50,6 +50,11 @@
     "zh_cn": "添加附件"
   },
   {
+    "key": "Branch from reply",
+    "en": "Branch from reply",
+    "zh_cn": "从这条回复分叉"
+  },
+  {
     "key": "Browse tasks needing attention",
     "en": "Browse tasks needing attention",
     "zh_cn": "浏览待处理任务"
@@ -385,6 +390,11 @@
     "zh_cn": "需要你确认"
   },
   {
+    "key": "New instruction",
+    "en": "New instruction",
+    "zh_cn": "新指令"
+  },
+  {
     "key": "Next execution",
     "en": "Next execution",
     "zh_cn": "下一次执行"
@@ -675,6 +685,11 @@
     "zh_cn": "发送回答"
   },
   {
+    "key": "Send instruction",
+    "en": "Send instruction",
+    "zh_cn": "发送指令"
+  },
+  {
     "key": "Send message",
     "en": "Send message",
     "zh_cn": "发送消息"
@@ -713,6 +728,11 @@
     "key": "Some attention items are temporarily unavailable. The items below are still current.",
     "en": "Some attention items are temporarily unavailable. The items below are still current.",
     "zh_cn": "部分待办暂时无法读取，以下事项仍为当前待办。"
+  },
+  {
+    "key": "Source reply unavailable",
+    "en": "Source reply unavailable",
+    "zh_cn": "来源回复已不可用"
   },
   {
     "key": "Status",
@@ -878,6 +898,11 @@
     "key": "View related message",
     "en": "View related message",
     "zh_cn": "查看关联消息"
+  },
+  {
+    "key": "View source reply",
+    "en": "View source reply",
+    "zh_cn": "查看来源回复"
   },
   {
     "key": "View trace →",

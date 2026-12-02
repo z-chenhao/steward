@@ -20,7 +20,7 @@ func ValidFixture(f string) bool {
 		return llm.NormalizeError(code).Error() == code
 	}
 	switch f {
-	case "local", "agenda", "research", "monitor", "wedding", "meeting", "automation", "computer", "recall", "core", "codemode", "children", "capabilities", "artifacts", "approval", "approval-never", "tasks", "terminal-input", "golden", "main", "main-responsive", "success", "incompatible", "crash", "partial-crash", "completed-crash", "no-tools", "bad-sequence", "drift", "malformed", "auth-required", "raw-error", "event-error":
+	case "local", "agenda", "research", "monitor", "wedding", "meeting", "automation", "computer", "recall", "core", "codemode", "children", "capabilities", "artifacts", "approval", "approval-never", "task-branch", "tasks", "terminal-input", "golden", "main", "main-responsive", "success", "incompatible", "crash", "partial-crash", "completed-crash", "no-tools", "bad-sequence", "drift", "malformed", "auth-required", "raw-error", "event-error":
 		return true
 	}
 	return false
@@ -145,12 +145,17 @@ func serve(in io.Reader, out io.Writer, fixture string, audit io.Writer) error {
 			e := llm.GenerationEvent{GenerationID: request.GenerationID, Sequence: 1, Kind: "text_delta", Text: "OK"}
 			last := request.Messages[len(request.Messages)-1]
 			summarizing := len(request.Messages) > 0 && request.Messages[0].Text == prompt.SummarySystem()
-			if summarizing || (fixture == "local" || fixture == "agenda" || fixture == "research" || fixture == "monitor" || fixture == "wedding" || fixture == "meeting" || fixture == "automation" || fixture == "computer" || fixture == "recall" || fixture == "core" || fixture == "codemode" || fixture == "children" || fixture == "capabilities" || fixture == "artifacts" || fixture == "tasks" || fixture == "approval" || fixture == "approval-never") && (hasTool(request.Tools, "mcp__fixture__echo") || hasTool(request.Tools, "builtin__artifact_search")) {
+			if summarizing || (fixture == "local" || fixture == "agenda" || fixture == "research" || fixture == "monitor" || fixture == "wedding" || fixture == "meeting" || fixture == "automation" || fixture == "computer" || fixture == "recall" || fixture == "core" || fixture == "codemode" || fixture == "children" || fixture == "capabilities" || fixture == "artifacts" || fixture == "tasks" || fixture == "approval" || fixture == "approval-never" || fixture == "task-branch") && (hasTool(request.Tools, "mcp__fixture__echo") || hasTool(request.Tools, "builtin__artifact_search")) {
 				// Hold an actual accepted Worker generation while keeping the RPC
 				// peer responsive to cancellation. A new Root gets the appended
 				// instruction as its last message and can finish normally.
 				if !summarizing && fixture == "tasks" && strings.Contains(last.Text, "Task anchor:") && strings.Contains(last.Text, "Hold worker") {
 					err = event(llm.GenerationEvent{GenerationID: request.GenerationID, Sequence: 1, Kind: "text_delta", Text: "Worker waiting for cancellation"})
+					waiting[request.GenerationID] = 2
+					break
+				}
+				if !summarizing && fixture == "task-branch" && workerMessage(request.Messages[0]) && strings.Contains(last.Text, "F078_HOLD_BRANCH") {
+					err = event(llm.GenerationEvent{GenerationID: request.GenerationID, Sequence: 1, Kind: "text_delta", Text: "Branch waiting for source withdrawal"})
 					waiting[request.GenerationID] = 2
 					break
 				}
@@ -175,6 +180,8 @@ func serve(in io.Reader, out io.Writer, fixture string, audit io.Writer) error {
 					value = artifactsReply(request)
 				} else if fixture == "tasks" {
 					value, cause = tasksReply(request)
+				} else if fixture == "task-branch" {
+					value = taskBranchReply(request)
 				} else {
 					value = approvalReply(request)
 				}

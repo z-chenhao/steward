@@ -1,0 +1,29 @@
+{
+  "protocol": "steward-rsi-plugins/0.1",
+  "plugin_id": "steward.task-branch",
+  "version": "1.0.0",
+  "feature_ids": ["F-078"],
+  "runtime": {"entry": "plugin", "timeout_ms": 5000},
+  "files": [],
+  "provides": [{
+    "contract": "steward.task-branch/1",
+    "input_schema": {
+      "type": "object",
+      "properties": {"text_bytes": {"type": "integer", "minimum": 1, "maximum": 8192}},
+      "required": ["text_bytes"],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 80},
+        "seed_bytes": {"type": "integer", "minimum": 1, "maximum": 8192}
+      },
+      "required": ["title", "seed_bytes"],
+      "additionalProperties": false
+    }
+  }],
+  "config_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+  "state": {"version": 1, "schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}, "initial": {}},
+  "requests": []
+}

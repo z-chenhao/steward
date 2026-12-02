@@ -18,6 +18,7 @@ import (
 
 type shownMessage struct {
 	Role         string
+	ForkKey      string
 	Sequence     int64
 	ReplyKey     string
 	ClientSource string

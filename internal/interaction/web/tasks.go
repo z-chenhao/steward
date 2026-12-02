@@ -29,6 +29,8 @@ type scheduledTaskReader interface {
 }
 type taskView struct {
 	GitHubRule           *githubRuleView
+	BranchDraft          string
+	Branch               *task.Branch
 	Configurations       bool
 	Executions           task.ExecutionList
 	Execution            *task.ExecutionDetail
@@ -123,6 +125,8 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 	defer cancel()
 	v := &taskView{}
 	p.Tasks = v
+	branchControl, hasBranchControl := s.Core.(taskBranchActions)
+	canFork := hasBranchControl && branchControl.TaskBranchAvailable(ctx)
 	if r.URL.Path == "/tasks/attention" {
 		s.loadAttention(ctx, p, "", r.URL.Query().Get("feedback_before"), nil)
 		return nil
@@ -139,7 +143,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 		if err != nil {
 			return err
 		}
-		v.Execution = &detail
+		v.Execution, v.Branch = &detail, detail.Branch
 		// Only references in this Root's accepted Main deliveries qualify.
 		// Ordinary delivery links still expose the remaining files.
 		var featured map[string]bool
@@ -165,6 +169,9 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 			shown, e := s.showMessageWithFeaturedFiles(ctx, m, nil, featured)
 			if e != nil {
 				return e
+			}
+			if canFork && detail.ForkableSequences[m.Sequence] {
+				shown.ForkKey = sourceID()
 			}
 			v.Messages = append(v.Messages, shown)
 		}
@@ -225,7 +232,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 	if err != nil {
 		return err
 	}
-	v.Detail = &d
+	v.Detail, v.Branch = &d, d.Branch
 	if err := s.loadGitHubRule(ctx, p, r.URL.Query().Get("github_scope")); err != nil {
 		return err
 	}
@@ -256,6 +263,9 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 		shown, err := s.showMessage(ctx, m, nil)
 		if err != nil {
 			return err
+		}
+		if canFork && d.ForkableSequences[m.Sequence] {
+			shown.ForkKey = sourceID()
 		}
 		v.Messages = append(v.Messages, shown)
 	}
