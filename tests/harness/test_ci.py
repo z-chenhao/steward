@@ -457,6 +457,12 @@ class CIChecksTests(unittest.TestCase):
         workflow = (root / '.github/workflows/regression.yml').read_text()
         full_job = workflow.split('  full:\n', 1)[1].split('  product-shards:\n', 1)[0]
         standalone = re.search(r'lane: \[([a-z0-9, -]+)\]', full_job)[1].split(', ')
+        # Keep the Web lock installation once in Extended; the product
+        # drivers load the built distribution and guest-browser dependencies.
+        shards = workflow.split('  product-shards:\n', 1)[1].split('  race-packages:\n', 1)[0]
+        self.assertEqual(re.findall(r'^ +frontend: (.+)$', full_job + shards, re.M),
+                         ["${{ matrix.lane == 'full-3' && 'true' || 'false' }}"])
+        self.assertIn('full-3', standalone)
         anchored = [lane for lane, _ in self.extended_product_lanes()]
         self.assertCountEqual([*standalone, *anchored], list(ci.EXTENDED_PRODUCT_GATES))
         command = ['python3', 'tests/system/runner.py']

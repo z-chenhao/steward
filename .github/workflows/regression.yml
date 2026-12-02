@@ -42,7 +42,7 @@ jobs:
       - uses: ./.github/actions/ci-inputs
         with:
           go: ${{ matrix.lane == 'full-1' && 'false' || 'true' }}
-          frontend: 'true'
+          frontend: ${{ matrix.lane == 'full-3' && 'true' || 'false' }}
           browser: 'true'
       - name: Extended product flows
         env:
@@ -81,7 +81,6 @@ jobs:
       - uses: ./.github/actions/ci-inputs
         with:
           go: ${{ startsWith(matrix.lane, 'plugin-lifecycle-') && 'false' || 'true' }}
-          frontend: 'true'
           browser: ${{ matrix.browser }}
       - name: Extended product flow shard
         env:
