@@ -21,7 +21,7 @@ import (
 
 func artifactOwnerFixture(t *testing.T) (*Store, *Runs, rsi.Host) {
 	t.Helper()
-	store, err := Open(context.Background(), t.TempDir())
+	store, err := Open(context.Background(), stateFixtureRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
