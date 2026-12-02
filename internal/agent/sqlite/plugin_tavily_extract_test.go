@@ -18,6 +18,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/plugin/webaccess"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/tool"
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 )
 
 const tavilyFixtureSecret = "unit-test-tavily-credential"
@@ -85,7 +86,7 @@ func TestWebAccessTavilyExtractApprovesExactSourcesAndPublishesSeparateReceipts(
 		t.Fatal(result[0].Text, err)
 	}
 	missing, page := envelope.Receipts[0], envelope.Receipts[1]
-	if missing.URL != tavilyMissingURL || missing.Status != "extraction_failed" || missing.PageIndex != nil || page.URL != tavilyPublicURL || page.Status != "extracted" || page.PageIndex == nil || *page.PageIndex != 0 || page.ContentHash != webaccess.Hash(content) || page.PublishedDate != "2025-01-02" || envelope.Pages[0].Text != webaccess.Preview(content, 1024) || strings.Contains(result[0].Text, tavilyFixtureSecret) {
+	if missing.URL != tavilyMissingURL || missing.Status != "extraction_failed" || missing.PageIndex != nil || page.URL != tavilyPublicURL || page.Status != "extracted" || page.PageIndex == nil || *page.PageIndex != 0 || page.ContentHash != webaccess.Hash(content) || page.PublishedDate != "2025-01-02" || envelope.Pages[0].Text != textlimit.Prefix(content, 1024) || strings.Contains(result[0].Text, tavilyFixtureSecret) {
 		t.Fatal(result[0].Text)
 	}
 	var stored []byte

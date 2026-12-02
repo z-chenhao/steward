@@ -114,5 +114,3 @@ func FindSpanV1(text, pattern, mode string) (int, int, error) {
 	}
 	return int(positions[start]), int(positions[cursor]), nil
 }
-
-func Preview(text string, limit int) string { return webcontent.Preview(text, limit) }

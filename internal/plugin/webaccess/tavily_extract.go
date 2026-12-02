@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/z-chenhao/assistant/internal/tool"
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -77,7 +78,7 @@ func tavilyExtractService(ctx context.Context, call rsiplugin.Call) (rsiplugin.R
 	}
 	plan := TavilyExtractPlan{PreviewBytes: make([]int, len(source.Texts))}
 	for i, source := range source.Texts {
-		plan.PreviewBytes[i] = len(Preview(source, TavilyExtractPreviewBytes))
+		plan.PreviewBytes[i] = len(textlimit.Prefix(source, TavilyExtractPreviewBytes))
 	}
 	return rsiplugin.JSONResult(ctx, plan)
 }

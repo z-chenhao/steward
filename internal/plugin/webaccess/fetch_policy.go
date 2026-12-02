@@ -3,6 +3,7 @@ package webaccess
 import (
 	"context"
 
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -23,5 +24,5 @@ func fetchService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, e
 	if err := rsiplugin.CallResource(ctx, FetchPageContract, "page", struct{}{}, &page); err != nil {
 		return rsiplugin.Result{}, err
 	}
-	return rsiplugin.JSONResult(ctx, FetchPlan{TextBytes: len(Preview(page.Page.Text, 4096)), ErrorCode: page.ErrorCode})
+	return rsiplugin.JSONResult(ctx, FetchPlan{TextBytes: len(textlimit.Prefix(page.Page.Text, 4096)), ErrorCode: page.ErrorCode})
 }

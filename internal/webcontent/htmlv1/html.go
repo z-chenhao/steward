@@ -2,9 +2,10 @@
 package htmlv1
 
 import (
-	"golang.org/x/net/html"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
+	"golang.org/x/net/html"
 )
 
 func Parse(raw string) (string, string) {
@@ -44,15 +45,5 @@ func Parse(raw string) (string, string) {
 		}
 	}
 	visit(doc, false)
-	return preview(strings.Join(strings.Fields(title.String()), " "), 1024), strings.Join(strings.Fields(body.String()), " ")
-}
-
-func preview(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.ValidString(s[:n]) {
-		n--
-	}
-	return s[:n]
+	return textlimit.Prefix(strings.Join(strings.Fields(title.String()), " "), 1024), strings.Join(strings.Fields(body.String()), " ")
 }

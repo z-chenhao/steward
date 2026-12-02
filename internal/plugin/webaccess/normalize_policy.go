@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -51,8 +52,8 @@ func normalizeService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Resul
 		if len(plan.Rows) >= 20 {
 			break
 		}
-		title := Preview(row.Title, 1024)
-		content := Preview(row.Content, 2048)
+		title := textlimit.Prefix(row.Title, 1024)
+		content := textlimit.Prefix(row.Content, 2048)
 		plan.Rows = append(plan.Rows, NormalizeChoice{Index: index, TitleBytes: len(title), ContentBytes: len(content)})
 		fmt.Fprintf(&text, "%s\n%s\n%s\n\n", title, row.URL, content)
 	}
@@ -60,6 +61,6 @@ func normalizeService(ctx context.Context, call rsiplugin.Call) (rsiplugin.Resul
 	if input.Format == "exa" {
 		value = input.Text
 	}
-	plan.TextBytes = len(Preview(value, plan.LimitBytes))
+	plan.TextBytes = len(textlimit.Prefix(value, plan.LimitBytes))
 	return rsiplugin.JSONResult(ctx, plan)
 }

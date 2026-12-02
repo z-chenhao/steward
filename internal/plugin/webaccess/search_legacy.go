@@ -9,6 +9,7 @@ import (
 
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/webcontent"
+	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 )
 
 // The plugin and the historical caller each supply their own source operation.
@@ -92,7 +93,7 @@ func filterSourcesV2(sources []llm.WebSource, filters []string, limit int) []llm
 			continue
 		}
 		seen[source.URL] = true
-		source.Title = webcontent.Preview(source.Title, 1024)
+		source.Title = textlimit.Prefix(source.Title, 1024)
 		out = append(out, source)
 		if len(out) >= limit {
 			break
@@ -119,7 +120,7 @@ func LegacyFormatSourceV2(facts SourceObservation) (SourceObservation, error) {
 			if len(out.Sources) >= 20 {
 				break
 			}
-			out.Sources = append(out.Sources, llm.WebSource{URL: row.URL, Title: Preview(row.Title, 1024)})
+			out.Sources = append(out.Sources, llm.WebSource{URL: row.URL, Title: textlimit.Prefix(row.Title, 1024)})
 		}
 		return out, nil
 	}
@@ -128,10 +129,10 @@ func LegacyFormatSourceV2(facts SourceObservation) (SourceObservation, error) {
 		if len(out.Sources) >= 20 {
 			break
 		}
-		title := Preview(row.Title, 1024)
+		title := textlimit.Prefix(row.Title, 1024)
 		out.Sources = append(out.Sources, llm.WebSource{URL: row.URL, Title: title})
-		fmt.Fprintf(&text, "%s\n%s\n%s\n\n", title, row.URL, Preview(row.Content, 2048))
+		fmt.Fprintf(&text, "%s\n%s\n%s\n\n", title, row.URL, textlimit.Prefix(row.Content, 2048))
 	}
-	out.Text = Preview(text.String(), 20000)
+	out.Text = textlimit.Prefix(text.String(), 20000)
 	return out, nil
 }
