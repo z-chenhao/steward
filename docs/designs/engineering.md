@@ -113,16 +113,18 @@ Computer 的 Begin 拆为已接纳计划读取、当前实例决策和原子计�
 
 #### 14.1 Go 工程组织
 
-- 一期只使用 `cmd/ + internal/`，暂不创建 `pkg/`；只有未来确实需要对外 SDK 时才增加公共包。
-- `cmd/steward` 是一期唯一的 Go 主进程入口。
+- 产品实现归 `internal/`，版本化插件协议与 SDK 归 [`pkg/rsiplugin`](steward-rsi-plugins.md)。
+- `cmd/steward` 是产品主进程入口。`cmd/plugins/` 提供独立插件可执行入口。
 - `internal/app` 是不包含业务逻辑的 Composition Root，负责依赖组装、启动和关闭。
 - 接口由使用方所在模块定义；SQLite、NATS、飞书、macOS VM 等实现放在对应模块的具名子包中。
 - 不建立通用的 `ports/`、`adapters/`、`controller/`、`service/`、`repository/` 大目录。
 
 ```text
-cmd/steward/
+cmd/steward/              # 产品主进程与 Go Provider Bridge 入口
+cmd/plugins/              # 独立插件可执行入口
+pkg/rsiplugin/            # 版本化插件协议与 Go SDK
 web/                     # TypeScript 展示层；构建产物嵌入 Go Web Adapter
-provider-bridge/          # Pi AI Provider/Auth Bridge；无 Tool/Computer 权限
+provider-bridge/          # 旧部署兼容启动器与协议测试夹具
 internal/
   app/
   config/
