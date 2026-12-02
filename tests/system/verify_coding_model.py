@@ -16,6 +16,16 @@ ROOT = Path(__file__).resolve().parents[2]
 REPLAY = 'TestCodingProjectStaleOwnerCannotPublishReceipt'
 
 
+def claim_fence_mutant(original):
+    prefix = "const runClaimFence = `c.run_id=? AND "
+    suffix = " AND c.expires_at>? AND r.status='running'"
+    before = prefix + "c.token=? AND c.epoch=?" + suffix
+    after = prefix + "? IS NOT NULL AND ?>=0" + suffix
+    if original.count(before) != 1:
+        raise RuntimeError('claim fence mutation no longer maps to exactly one source boundary')
+    return original.replace(before, after, 1)
+
+
 def verify(evidence, env, baseline_roots):
     evidence.mkdir(parents=True, exist_ok=False)
     baseline = explore()
@@ -28,12 +38,8 @@ def verify(evidence, env, baseline_roots):
             raise RuntimeError('model baseline, counterexample or real baseline missing')
         source = ROOT / 'internal/agent/sqlite/runs.go'
         original = source.read_text()
-        before = "WHERE c.run_id=? AND c.token=? AND c.epoch=? AND c.expires_at>? AND r.status='running'"
-        after = "WHERE c.run_id=? AND ? IS NOT NULL AND ?>=0 AND c.expires_at>? AND r.status='running'"
-        if original.count(before) != 1:
-            raise RuntimeError('claim fence mutation no longer maps to exactly one source boundary')
         changed = evidence / '_runs-mutant.go'
-        changed.write_text(original.replace(before, after, 1))
+        changed.write_text(claim_fence_mutant(original))
         overlay = evidence / 'overlay.json'
         overlay.write_text(json.dumps(dict(Replace={str(source): str(changed.resolve())})))
         report['original_sha256'] = hashlib.sha256(original.encode()).hexdigest()
