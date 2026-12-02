@@ -251,6 +251,10 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 			policy.AllowedContracts = append(policy.AllowedContracts, artifact.BodyMatch)
 			policy.Cases = append(policy.Cases, artifactBodyCase())
 		}
+		if offers(selected["artifact-workbench"], artifact.Revision) {
+			policy.AllowedContracts = append(policy.AllowedContracts, artifact.Revision)
+			policy.Cases = append(policy.Cases, ArtifactRevisionCases()...)
+		}
 	}
 	if d.ServiceWatchdog != "" {
 		cases, err := serviceWatchdogCases(selected["service-watchdog"].Manifest.Version == "1.1.0")

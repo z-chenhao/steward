@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/z-chenhao/assistant/internal/artifact"
+	"github.com/z-chenhao/assistant/internal/conversation"
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
@@ -23,7 +25,38 @@ type executionReader interface {
 type shownArtifact struct {
 	Ref, Name   string
 	Previewable bool
+	TaskPreview string
 }
+
+func (s *Server) shownTaskArtifact(ref string, d artifact.Descriptor, taskRef string, p *page) shownArtifact {
+	kind := artifactPreviewType(d)
+	f := shownArtifact{Ref: ref, Name: d.Name, Previewable: kind != ""}
+	if _, capable := s.Core.(taskArtifactRevisions); capable && kind == "text/plain; charset=utf-8" && p.Workbench != nil && p.Workbench.Presentation.Policy.ArtifactPreview {
+		f.TaskPreview = artifactRevisionURL(taskRef, ref, p.Workbench.ReaderRevision)
+	}
+	return f
+}
+
+func (s *Server) taskMessageFiles(ctx context.Context, parts []conversation.ContentPart, taskRef string, p *page) []shownArtifact {
+	if p.Workbench == nil || !p.Workbench.Presentation.Policy.ArtifactPreview {
+		return nil
+	}
+	seen := map[string]bool{}
+	var files []shownArtifact
+	for _, part := range parts {
+		if part.ArtifactRef == "" || seen[part.ArtifactRef] {
+			continue
+		}
+		seen[part.ArtifactRef] = true
+		if d, err := s.Core.DescribeArtifact(ctx, part.ArtifactRef); err == nil {
+			if f := s.shownTaskArtifact(part.ArtifactRef, d, taskRef, p); f.TaskPreview != "" && d.DeletedAt == nil {
+				files = append(files, f)
+			}
+		}
+	}
+	return files
+}
+
 type scheduledTaskReader interface {
 	ScheduledPage(context.Context, string, string) ([]task.ScheduledWork, string, error)
 }
@@ -159,7 +192,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 					seen[ref] = true
 					descriptor, err := s.Core.DescribeArtifact(ctx, ref)
 					if err == nil {
-						v.Artifacts = append(v.Artifacts, shownArtifact{Ref: ref, Name: descriptor.Name, Previewable: artifactPreviewType(descriptor) != ""})
+						v.Artifacts = append(v.Artifacts, s.shownTaskArtifact(ref, descriptor, detail.TaskRef, p))
 						featured[ref] = true
 					}
 				}
@@ -239,7 +272,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 	for _, ref := range d.Artifacts {
 		descriptor, e := s.Core.DescribeArtifact(ctx, ref)
 		if e == nil {
-			v.Artifacts = append(v.Artifacts, shownArtifact{Ref: ref, Name: descriptor.Name, Previewable: artifactPreviewType(descriptor) != ""})
+			v.Artifacts = append(v.Artifacts, s.shownTaskArtifact(ref, descriptor, d.TaskRef, p))
 		}
 	}
 	if len(d.ApprovalIDs) > 0 {
@@ -267,6 +300,7 @@ func (s *Server) loadTasks(ctx context.Context, r *http.Request, p *page) error 
 		if canFork && d.ForkableSequences[m.Sequence] {
 			shown.ForkKey = sourceID()
 		}
+		shown.Files = s.taskMessageFiles(ctx, m.Content, d.TaskRef, p)
 		v.Messages = append(v.Messages, shown)
 	}
 	s.loadAttention(ctx, p, ref, "", nil)

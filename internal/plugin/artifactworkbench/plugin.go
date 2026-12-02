@@ -12,7 +12,7 @@ import (
 )
 
 func Plugin() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.2", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Recipe: recipe, contract.Read: read, contract.Search: search, contract.BodyMatch: matchBody, contract.Cleanup: cleanup}}
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.3", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){contract.Recipe: recipe, contract.Read: read, contract.Search: search, contract.BodyMatch: matchBody, contract.Cleanup: cleanup, contract.Revision: revision}}
 }
 func recipe(ctx context.Context, call rsiplugin.Call) (rsiplugin.Result, error) {
 	var request contract.RecipeRequest

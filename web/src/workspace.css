@@ -168,3 +168,22 @@ details[open]>.resource-summary::before{transform:rotate(45deg)}
 .teaching-page form{margin:1.5rem 0}
 .teaching-page textarea{display:block;width:100%;margin-top:7px;resize:vertical}
 .teaching-page ol{list-style:decimal;padding-inline-start:1.5rem;margin-block:1rem}
+
+.artifact-revision-page{display:block}
+.artifact-revision.workspace-page{display:grid;gap:16px;width:min(100%,880px);margin:0 auto;padding:32px 24px}
+.artifact-revision-back{justify-self:start}
+.artifact-revision-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:12px;min-width:0}
+.artifact-revision-heading h1{margin:0;overflow-wrap:anywhere}
+.artifact-revision-heading p{margin:4px 0 0}
+.artifact-revision-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.artifact-revision-actions .text-link,.artifact-revision-back{display:inline-flex;align-items:center;min-height:36px}
+.artifact-revision-form{display:grid;gap:8px;min-width:0}
+.artifact-revision-form label{font-size:13px}
+.artifact-revision-form textarea,.artifact-revision-text{width:100%;min-width:0;margin:0;font:14px/1.6 var(--font-code);tab-size:4}
+.artifact-revision-form textarea{resize:vertical;background:var(--card)}
+.artifact-revision-text{padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){
+ .artifact-revision.workspace-page{padding:16px}
+ .artifact-revision-form textarea{font-size:16px}
+ .artifact-revision-actions .text-link,.artifact-revision-back{min-height:44px}
+}

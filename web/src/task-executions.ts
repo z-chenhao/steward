@@ -115,7 +115,7 @@ async function renderExecutionFile(details:HTMLDetailsElement,link:HTMLAnchorEle
  const current=()=>!signal.aborted&&details.open&&details.isConnected;
  try{
   const name=details.querySelector('summary')?.textContent?.trim()??'';
-  const preview=await readFilePreview(link.href,name,signal);
+  const preview=await readFilePreview(link.dataset.executionPassivePreview??link.href,name,signal);
   if(current())content.replaceChildren(preview);
  }catch{
   if(current())status.textContent=t('Preview unavailable');

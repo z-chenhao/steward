@@ -1,0 +1,37 @@
+{{define "artifact-revision"}}<!doctype html>
+<html lang="{{.Language}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steward · {{.Name}}</title><link rel="icon" href="/brand/ghost-charcoal.png" type="image/png"><script src="/appearance.js"></script><link rel="stylesheet" href="/style-base.css"></head>
+<body class="artifact-revision-page">
+<main class="workspace-page artifact-revision">
+ <a class="text-link artifact-revision-back" href="{{.Task}}">{{tr "← Back to task"}}</a>
+ <header class="artifact-revision-heading">
+  <div><h1>{{.Name}}</h1><p class="muted">{{if eq .Number 1}}{{tr "Original"}}{{else}}{{tr (printf "Revision %d" .Number)}}{{end}}</p></div>
+  {{if not .Guard}}<div class="artifact-revision-actions">
+   <a class="button secondary" href="{{.Download}}">{{tr "Download"}}</a>
+   {{if and .Edit (not .Error)}}<a class="button" href="{{.Edit}}">{{tr "Edit"}}</a>{{end}}
+  </div>{{end}}
+ </header>
+ {{if or .Original .Previous .Latest}}<nav class="artifact-revision-actions" aria-label="{{tr "File versions"}}">
+  {{if .Original}}<a class="text-link" href="{{.Original}}">{{tr "Open original"}}</a>{{end}}
+  {{if .Previous}}<a class="text-link" href="{{.Previous}}">{{tr "Previous revision"}}</a>{{end}}
+  {{if .Latest}}<a class="text-link" href="{{.Latest}}">{{tr "Latest revision"}}</a>{{end}}
+ </nav>{{end}}
+ {{if .Notice}}<p class="feedback success" role="status">{{tr .Notice}}</p>{{end}}
+ {{if .Error}}<p class="feedback error" role="alert">{{tr .Error}}</p>{{end}}
+ {{if .Guard}}
+ <form class="artifact-revision-form" method="post" action="{{.Current}}">
+  <input type="hidden" name="graph" value="{{.Guard.Graph}}">
+  <input type="hidden" name="policy" value="{{.Guard.PolicyEpoch}}">
+  <input type="hidden" name="privacy" value="{{.Guard.PrivacyEpoch}}">
+  <input type="hidden" name="binding" value="{{.Guard.BindingVersion}}">
+  <label for="artifact-revision-text">{{tr "File contents"}}</label>
+  <textarea id="artifact-revision-text" name="text" rows="16" spellcheck="false">
+{{.Text}}</textarea>
+  <div class="artifact-revision-actions"><button type="submit">{{tr "Save revision"}}</button><a class="button secondary" href="{{.Current}}">{{tr "Cancel"}}</a></div>
+ </form>
+ {{else if .Draft}}<div class="artifact-revision-form"><label for="artifact-revision-draft">{{tr "Your draft"}}</label><textarea id="artifact-revision-draft" readonly rows="16">
+{{.Text}}</textarea></div>
+ {{else}}<pre class="artifact-revision-text">
+{{.Text}}</pre>{{end}}
+</main></body></html>{{end}}

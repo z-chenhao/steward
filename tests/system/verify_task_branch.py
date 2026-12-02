@@ -53,7 +53,7 @@ def graph(h, revision, basis, include=True, variant=None):
     policy = json.loads((fixtures / 'task-control-policy.json').read_text())
     policy['id'] = revision
     policy['allowed_contracts'].append(WORKBENCH)
-    policy['cases'].append(json.loads((ROOT / 'internal/rsi/builtin/web-workbench-owner-v1.0.9.json').read_text()))
+    policy['cases'].append(json.loads((ROOT / 'internal/rsi/builtin/web-workbench-owner-v1.0.10.json').read_text()))
     names = ['task-control', 'web-workbench']
     if include:
         names.append('task-branch')

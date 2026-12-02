@@ -57,6 +57,12 @@ func (a *App) DescribeArtifact(ctx context.Context, ref string) (artifact.Descri
 	}
 	return a.artifacts.Describe(ctx, scope, ref)
 }
+func (a *App) ViewTaskArtifactRevision(ctx context.Context, target artifact.TaskRevisionTarget) (artifact.TaskRevision, error) {
+	return a.store.ViewTaskArtifactRevision(ctx, target)
+}
+func (a *App) SaveTaskArtifactRevision(ctx context.Context, request artifact.TaskRevisionSave) (artifact.TaskRevisionReceipt, error) {
+	return a.store.SaveTaskArtifactRevision(ctx, request)
+}
 func (a *App) DeleteArtifact(ctx context.Context, ref string, version int64) error {
 	scope, err := a.artifactOwner(ctx)
 	if err != nil {
