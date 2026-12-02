@@ -681,7 +681,8 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(re.findall(r'(?m)^          ocr: (.+)$', ci_workflow),
                          ['${{ matrix.ocr }}', '${{ matrix.ocr }}'])
         for kind, exempt in (('software', {f'connected-apps-app-{index}' for index in (1, 2, 3)}),
-                             ('system', {f'artifact-race-{index}' for index in (1, 2, 3)})):
+                             ('system', {'mcp-race', 'web-extract-race'} |
+                              {f'artifact-race-{index}' for index in (1, 2, 3)})):
             with self.subTest(kind=kind):
                 plan = ci.plan(kind)['include']
                 self.assertEqual({row['lane'] for row in plan if row['ocr'] == 'false'}, exempt)

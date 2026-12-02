@@ -115,7 +115,8 @@ def plan(kind):
     return dict(include=[dict(
         lane=name,
         sqlite_race_cache=str(name in SQLITE_RACE_CACHE_LANES).lower(),
-        ocr=str(name not in APPS_RACE_LANES and name not in ARTIFACT_RACE_LANES).lower(),
+        ocr=str(name not in APPS_RACE_LANES and name not in ARTIFACT_RACE_LANES
+                and name not in ('mcp-race', 'web-extract-race')).lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
                     or name in CHANNEL_LANES or name in PLUGIN_LIFECYCLE_LANES).lower(),
