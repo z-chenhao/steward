@@ -1,11 +1,13 @@
 """Check partition completeness and the fail-closed required status."""
 import json
+import os
 import unittest
 import re
 import shlex
 import subprocess
 import tempfile
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import DEFAULT, patch
 
 import ci
@@ -1178,18 +1180,65 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(sum(re.match(pattern, 'TestAppsAccountMarkupActualBrowserAndRecoveryLink') is not None for pattern in patterns), 1)
         self.assertIn('STEWARD_APP_SETTINGS_BROWSER_EVIDENCE=', ' '.join(owning[0]))
 
+    def test_partition_step_propagates_each_planner_failure(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/ci.yml').read_text()
+        partitions = workflow.split('      - name: Check partitions\n', 1)[1]
+        partitions = partitions.split('      - name: Documentation links\n', 1)[0]
+        self.assertIn('shell: bash', partitions)
+        recipe = dedent(partitions.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = root / 'tests/system/ci.py'
+            plan.parent.mkdir(parents=True)
+            plan.write_text("import os, sys\n"
+                            "if sys.argv[-1] == os.environ['BAD_PLAN']:\n"
+                            "    raise SystemExit(2)\n"
+                            "print(sys.argv[-1])\n")
+            receipt = root / 'github-output'
+            for invalid in ('', 'software', 'system'):
+                with self.subTest(invalid=invalid):
+                    env = {**os.environ, 'BAD_PLAN': invalid, 'GITHUB_OUTPUT': str(receipt)}
+                    result = subprocess.run(['bash', '-eu', '-c', recipe], cwd=root, env=env,
+                                            capture_output=True, text=True)
+                    if invalid:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse(receipt.exists())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(receipt.read_text(), 'software=software\nsystem=system\n')
+                        receipt.unlink()
+
     def test_required_check_rejects_missing_failed_and_cancelled_work(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/ci.yml').read_text()
+        scope, aggregate = workflow.split('  checks:\n', 1)
+        self.assertIn('name: Ubuntu checks', aggregate)
+        self.assertIn('needs: [scope, software, system]', aggregate)
+        self.assertIn('if: always()', aggregate)
+        self.assertIn('CI_NEEDS: ${{ toJSON(needs) }}', aggregate)
+        self.assertNotIn('actions/checkout', aggregate)
+        self.assertIn('python3 tests/system/ci.py --plan software', scope)
+        self.assertIn('python3 tests/system/ci.py --plan system', scope)
+        recipe = dedent(aggregate.split('        run: |\n', 1)[1])
+
+        def passes(needs):
+            # The hosted job has no checkout in its working directory.
+            with tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run(['bash', '-eu', '-c', recipe], cwd=directory,
+                                        env={**os.environ, 'CI_NEEDS': json.dumps(needs)},
+                                        capture_output=True, text=True)
+            return result.returncode == 0
+
         for docs in ('true', 'false'):
             selected = 'skipped' if docs == 'true' else 'success'
             valid = dict(scope=dict(result='success', outputs=dict(docs_only=docs)),
                          software=dict(result=selected), system=dict(result=selected))
-            self.assertTrue(ci.passed(valid))
+            self.assertTrue(passes(valid))
             for name in valid:
                 with self.subTest(docs=docs, job=name):
-                    self.assertFalse(ci.passed({key: value for key, value in valid.items() if key != name}))
+                    self.assertFalse(passes({key: value for key, value in valid.items() if key != name}))
                     for status in ('failure', 'cancelled', 'skipped' if selected == 'success' else 'success'):
-                        self.assertFalse(ci.passed({**valid, name: dict(result=status)}))
-        self.assertFalse(ci.passed(dict(scope=dict(result='success', outputs={}),
+                        self.assertFalse(passes({**valid, name: dict(result=status)}))
+        self.assertFalse(passes(dict(scope=dict(result='success', outputs={}),
                                        software=dict(result='success'), system=dict(result='success'))))
 
     def test_model_menu_actual_lifecycle_is_required(self):

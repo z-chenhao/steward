@@ -44,9 +44,11 @@ jobs:
           fi
       - name: Check partitions
         id: partitions
+        shell: bash
         run: |
-          echo "software=$(python3 tests/system/ci.py --plan software)" >> "$GITHUB_OUTPUT"
-          echo "system=$(python3 tests/system/ci.py --plan system)" >> "$GITHUB_OUTPUT"
+          software=$(python3 tests/system/ci.py --plan software)
+          system=$(python3 tests/system/ci.py --plan system)
+          printf 'software=%s\nsystem=%s\n' "$software" "$system" >> "$GITHUB_OUTPUT"
       - name: Documentation links
         if: steps.scope.outputs.docs_only == 'true'
         run: python3 scripts/check_docs.py
@@ -128,10 +130,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Require every selected lane
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
-        run: python3 tests/system/ci.py --results "$CI_NEEDS"
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+
+          def passed(needs):
+              # A missing/cancelled matrix is never green. Only the explicit docs path may
+              # skip code, and scope must itself have completed successfully.
+              if set(needs) != {'scope', 'software', 'system'} or needs['scope'].get('result') != 'success':
+                  return False
+              docs = needs['scope'].get('outputs', {}).get('docs_only')
+              if docs not in ('true', 'false'):
+                  return False
+              expected = 'skipped' if docs == 'true' else 'success'
+              return all(needs[name].get('result') == expected for name in ('software', 'system'))
+
+
+          raise SystemExit(0 if passed(json.loads(os.environ['CI_NEEDS'])) else 1)
+          PY

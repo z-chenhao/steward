@@ -208,17 +208,6 @@ def command(lane):
     raise ValueError('unknown CI lane: ' + lane)
 
 
-def passed(needs):
-    # A missing/cancelled matrix is never green. Only the explicit docs path may
-    # skip code, and scope must itself have completed successfully.
-    if set(needs) != {'scope', 'software', 'system'} or needs['scope'].get('result') != 'success':
-        return False
-    docs = needs['scope'].get('outputs', {}).get('docs_only')
-    if docs not in ('true', 'false'):
-        return False
-    expected = 'skipped' if docs == 'true' else 'success'
-    return all(needs[name].get('result') == expected for name in ('software', 'system'))
-
 
 def extended_product_command(lane):
     gates = [gate for group in EXTENDED_PRODUCT_GATES.values() for gate in group]
@@ -244,7 +233,6 @@ def main():
     action.add_argument('--plan', choices=('software', 'system'))
     action.add_argument('--lane')
     action.add_argument('--extended-product', choices=EXTENDED_PRODUCT_GATES)
-    action.add_argument('--results', help='GitHub needs JSON for the required aggregate check')
     args = parser.parse_args()
     gates = [gate for group in SYSTEM.values() for gate in group]
     if len(gates) != len(set(gates)) or set(gates) != set(CORE) - {'channels'}:
@@ -254,8 +242,6 @@ def main():
     if args.plan:
         print(json.dumps(plan(args.plan)))
         return 0
-    if args.results is not None:
-        return 0 if passed(json.loads(args.results)) else 1
     lane = args.extended_product or args.lane
     shell = extended_product_command(lane) if args.extended_product else command(lane)
     # Reuse the existing cancellation owner and source-stability evidence.
