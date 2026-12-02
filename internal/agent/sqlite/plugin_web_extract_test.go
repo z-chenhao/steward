@@ -412,6 +412,7 @@ func TestWebPluginExtractLateForgetAndGuardianBeforePublication(t *testing.T) {
 				}
 			})
 			defer r.Release(ctx, claim)
+			defer keepRunClaim(r, claim)()
 			bound, bindErr := r.RegistryForRun(ctx, claim, executor.Registry)
 			if bindErr != nil {
 				t.Fatal(bindErr)
