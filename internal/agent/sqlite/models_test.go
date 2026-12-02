@@ -3,9 +3,11 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,7 +26,42 @@ func modelInput() llm.ProfileInput {
 		Compatibility: llm.Compatibility{ToolResultFormat: "openai"}, Capabilities: llm.Capabilities{TextInput: true}}
 }
 
-var stateFixtureSeed = sync.OnceValues(func() ([]byte, error) {
+var stateFixtureSeed = sync.OnceValues(loadStateFixtureSeed)
+
+func loadStateFixtureSeed() ([]byte, error) {
+	// The test runner owns this disposable cache for a single source revision.
+	cache := os.Getenv("STEWARD_TEST_BUILD_CACHE_DIR")
+	if cache == "" {
+		return createStateFixtureSeed()
+	}
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return nil, err
+	}
+	key := sha256.Sum256([]byte(freshSchemaHeader(migrations) + freshSchemaSQL))
+	target := filepath.Join(cache, fmt.Sprintf("state-schema-%x.sqlite", key[:16]))
+	if raw, err := os.ReadFile(target); !errors.Is(err, os.ErrNotExist) {
+		return raw, err
+	}
+	raw, err := createStateFixtureSeed()
+	if err != nil {
+		return nil, err
+	}
+	pending, err := os.CreateTemp(cache, "state-schema-pending-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(pending.Name())
+	_, err = pending.Write(raw)
+	if err = errors.Join(err, pending.Close()); err != nil {
+		return nil, err
+	}
+	if err := os.Link(pending.Name(), target); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func createStateFixtureSeed() ([]byte, error) {
 	root, err := os.MkdirTemp("", "steward-model-fixture-")
 	if err != nil {
 		return nil, err
@@ -43,7 +80,7 @@ var stateFixtureSeed = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(path)
-})
+}
 
 func stateFixtureRoot(t *testing.T) string {
 	t.Helper()
