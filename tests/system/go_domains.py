@@ -23,6 +23,14 @@ from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
+CORE_RACE_ROOTS = {
+    APP: ('TestMemoryInspectorActualOwnerPageGraphPinDisableAndFirstColdReference',),
+    APP.removesuffix('/internal/app') + '/cmd/steward': (
+        'TestGitHubCLIControlPersistsWithoutExecutionReadiness',
+        'TestGitHubCLISelectsOnlyExplicitPRWhenTwoWatchesAreConfigured',
+        'TestGitHubCLISuccessfulPollPersistsDedupAndFailureBoundary',
+    ),
+}
 OTHER_DEADLINE_PACKAGES = (BRIDGE, RECORDER, APP.rsplit('/', 1)[0] + '/computer/environment')
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
 REQUIRED_RACE_PATTERNS = {
@@ -97,7 +105,7 @@ def web_bootstrap_race():
     return {module + path[1:]: selector for path in locations}
 
 
-def delegate_web_bootstrap(selected, selector, race_recipes):
+def delegate_required_races(selected, selector, race_recipes):
     covered = {(package, name) for package, names in selected.items() if package in race_recipes
                for name in names if matches(name, race_recipes[package])}
     ordinary_names = {name for package, names in selected.items()
@@ -265,13 +273,16 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
                 raise
 
         if part == 'other':
-            races = web_bootstrap_race() if exclude_required_races else {}
+            races = [web_bootstrap_race()] if exclude_required_races else []
+            if exclude_required_races and suite == 'core':
+                races.append({package: ['-run', '^(' + '|'.join(map(re.escape, names)) + ')$']
+                              for package, names in CORE_RACE_ROOTS.items()})
             package_flags = [*go_test(workers), *reporting]
             worker_cpus = 1 if workers > 1 else None
             rows = []
             for i, (selector, selected) in enumerate(zip(commands, selections), start=1):
-                if races:
-                    selected, selector, delegated = delegate_web_bootstrap(selected, selector, races)
+                for owner in races:
+                    selected, selector, delegated = delegate_required_races(selected, selector, owner)
                     required_race_roots.extend(delegated)
                 active = {package: roots for package, roots in selected.items() if roots}
                 if workers > 1:

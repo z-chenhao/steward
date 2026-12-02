@@ -115,6 +115,36 @@ class CIChecksTests(unittest.TestCase):
                     self.assertEqual([bool(go_recipe_matches(name, tokens[6:-1])) for tokens in partitions],
                                      [selected(tokens, name) for tokens in partitions])
 
+    def test_delegated_core_tests_run_in_their_race_lanes_and_keep_browser_coverage(self):
+        from go_domains import CORE_RACE_ROOTS
+
+        root = Path(__file__).resolve().parents[2]
+        memory = shlex.split(ci.command('memory-context'))
+        github = shlex.split(ci.command('github-plugins').splitlines()[2])
+        owners = {'./internal/app': memory[1:], './cmd/steward': github[2:]}
+        for package, names in CORE_RACE_ROOTS.items():
+            path = './' + package.removeprefix('github.com/z-chenhao/assistant/')
+            dry = subprocess.check_output(['make', '--no-print-directory', '-n', *owners[path]],
+                                          cwd=root, text=True)
+            for name in names:
+                relevant = 0
+                for line in dry.splitlines():
+                    args = shlex.split(line)
+                    if path not in args or '-race' not in args or '-count=1' not in args:
+                        continue
+                    if '-run' in args and not re.search(args[args.index('-run') + 1], name):
+                        continue
+                    if '-skip' not in args or not re.search(args[args.index('-skip') + 1], name):
+                        relevant += 1
+                self.assertEqual(relevant, 1, name)
+                self.assertEqual(sum(bool(go_recipe_matches(name, flags)) for flags in go_recipes('core')),
+                                 1, name)
+        browser = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-browser-apps-memory-inspector'],
+                                          cwd=root, text=True)
+        self.assertIn('STEWARD_TEST_APP_BROWSER=1', browser)
+        for name in CORE_RACE_ROOTS[race.APP]:
+            self.assertIn(name, browser)
+
     def test_prompt_partitions_keep_inheritance_and_managed_lifecycles_required(self):
         software = [ci.command(row['lane']) for row in ci.plan('software')['include']]
         self.assertEqual(sum('test-tool-discovery' in shlex.split(command) for command in software), 1)

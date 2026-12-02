@@ -56,7 +56,7 @@ class GoDomainsTests(unittest.TestCase):
         fallback = 'TestWebDefaultInvalidOptionalSourceKeepsOtherManagedMethodsAvailable'
         other = 'example.org/unrelated'
         selected = {rsi: [late, history], app: [fallback], other: [fallback]}
-        retained, flags, delegated = go_domains.delegate_web_bootstrap(selected, ['-skip', '^TestMemory'], owner)
+        retained, flags, delegated = go_domains.delegate_required_races(selected, ['-skip', '^TestMemory'], owner)
         self.assertEqual(delegated, [f'{rsi}/{late}'])
         self.assertEqual(retained, {rsi: [history], app: [fallback], other: [fallback]})
         self.assertFalse(go_domains.matches(late, flags))
