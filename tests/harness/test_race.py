@@ -150,8 +150,8 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                 output.write_text('\n'.join(map(json.dumps, events(selected))))
             return 0
 
-        def run(part, evidence, shard=None, exclude_part=None):
-            self.assertEqual(race.main(part, shard, exclude_part), 0)
+        def run(part, evidence, shard=None, exclude_parts=()):
+            self.assertEqual(race.main(part, shard, exclude_parts), 0)
             report = json.loads((evidence / 'inventory.json').read_text())
             self.assertTrue(report['passed'])
             stage = report['stages'][0]
@@ -170,7 +170,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                  patch.object(race, 'timing_hints', return_value={}):
                 capabilities, _ = run('capabilities-sqlite', evidence / 'race')
                 local_memory, _ = run('memory', evidence / 'race')
-                deduplicated, stage = run('capabilities-sqlite', evidence / 'race', exclude_part='memory')
+                deduplicated, stage = run('capabilities-sqlite', evidence / 'race', exclude_parts=('memory',))
                 shards = Counter()
                 capabilities_shards = Counter()
                 for index in (1, 2):
@@ -179,7 +179,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     shards.update(roots)
                     roots, capability_stage = run(
                         'capabilities-sqlite', evidence / f'race-capabilities-sqlite-shard-{index}-of-2',
-                        shard=f'{index}/2', exclude_part='memory')
+                        shard=f'{index}/2', exclude_parts=('memory',))
                     self.assertEqual(capability_stage['sqlite_workers'], 4)
                     capabilities_shards.update(roots)
         self.assertEqual(capabilities, Counter(capabilities_only | shared))
@@ -190,11 +190,53 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         self.assertEqual(capabilities_shards, deduplicated)
         self.assertEqual(deduplicated + shards, capabilities | local_memory)
 
+    def test_apps_ci_delegates_each_shared_root_to_a_required_owner(self):
+        shared_capabilities = 'TestConnectedAppsMigrationV45PreservesUIAndRollsBack'
+        shared_memory = 'TestConnectedAppsLateForget'
+        apps_only = 'TestConnectedAppsUnrelated'
+        names = sorted(set(race.SERIAL_SQLITE) | {shared_capabilities, shared_memory, apps_only})
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            def execute(command, env, log, stopped, metrics, *, stderr_path=None):
+                metrics.update(owned_group_drained=True, cpu_seconds=.01)
+                self.assertEqual(command[-1], race.SQLITE)
+                self.assertIn('-race', command)
+                self.assertIn('-count=1', command)
+                if '-list' in command:
+                    log.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
+                else:
+                    selected = command[command.index('-run') + 1][2:-2].split('|')
+                    log.write_text('\n'.join(map(json.dumps, events(selected))))
+                return 0
+
+            with patch.object(race, 'run_command', side_effect=execute):
+                public = race.run_remainder([race.SQLITE], output, threading.Event(),
+                                            pattern=race.APPS_SQLITE_PATTERN)
+                ci = race.run_remainder([race.SQLITE], output, threading.Event(),
+                                       pattern=race.APPS_SQLITE_PATTERN,
+                                       exclude_parts=('memory', 'capabilities-sqlite'))
+                retained = race.run_remainder([race.SQLITE], output, threading.Event(),
+                                             pattern=race.CAPABILITIES_SQLITE_PATTERN,
+                                             exclude_parts=('memory',))
+        for row in (public, ci, retained):
+            self.assertTrue(row['selection_complete'])
+            self.assertEqual(row['returncode'], 0)
+        self.assertCountEqual(public['expected_tests'], [shared_capabilities, shared_memory, apps_only])
+        self.assertCountEqual(ci['excluded_tests'], [shared_capabilities, shared_memory])
+        self.assertEqual(ci['expected_tests'], [apps_only])
+        self.assertCountEqual(retained['expected_tests'],
+                              [shared_capabilities, 'TestMainQueuesSecondRequestUntilFirstTaskHandoffReply'])
+        for row, deadline in ((public, '15m'), (ci, '15m'), (retained, '10m')):
+            for worker in row['workers']:
+                self.assertIn(f'-timeout={deadline}', worker['command'])
+
     def test_memory_delegation_requires_a_targeted_sqlite_race(self):
         for part, excluded in ((None, 'memory'), ('apps', 'memory'), ('sqlite', 'memory'),
                                ('memory', 'memory'), ('capabilities-sqlite', 'github-sqlite')):
             with self.subTest(part=part, excluded=excluded), self.assertRaises(ValueError):
-                race.main(part, exclude_part=excluded)
+                race.main(part, exclude_parts=(excluded,))
+        with self.assertRaises(ValueError):
+            race.main('apps-sqlite', exclude_parts=('memory', 'memory'))
 
     def test_deadline_packages_are_isolated_without_losing_or_repeating_inventory(self):
         extra = 'github.com/z-chenhao/assistant/new/pkg'
@@ -477,7 +519,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
             unrelated = folder / 'retained-note.txt'
             unrelated.write_text('keep')
 
-            def execute(selected, output, stopped, memory=False, pattern=None, shard=None, exclude_part=None):
+            def execute(selected, output, stopped, memory=False, pattern=None, shard=None, exclude_parts=()):
                 self.assertTrue(memory)
                 self.assertEqual(output, folder)
                 self.assertTrue(all(not path.exists() for path in stale))
@@ -662,7 +704,7 @@ class AppsRaceInventoryTests(unittest.TestCase):
                              patch.object(race, 'cpu_budget', return_value=4), \
                              patch.object(race, 'timing_hints', return_value=costs):
                             res = race.run_remainder([race.SQLITE], Path(directory), threading.Event(),
-                                                     shard=(idx, total), exclude_part='sqlite-history')
+                                                     shard=(idx, total), exclude_parts=('sqlite-history',))
                         self.assertEqual(res['returncode'], 0)
                         self.assertTrue(res['selection_complete'])
                         self.assertEqual(res['shard'], f'{idx}/{total}')

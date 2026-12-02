@@ -38,7 +38,7 @@ SOFTWARE = {
                      'test-browser-apps-directory-controls test-browser-apps-memory-inspector'),
     'tool-discovery': "make test-tool-discovery TOOL_DISCOVERY_RACE_ARGS='--exclude-part memory'",
     'connected-apps': ('make -j2 test-connected-apps-race test-connected-apps-sqlite '
-                       "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'"),
+                       "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory --exclude-part capabilities-sqlite'"),
     'browser-infra': 'GOMAXPROCS=2 make -j3 test-browser-web test-infra WEB_BROWSER_GO_CPUS=1',
     'lint': ('make lint\nnpm run check --prefix web\nnpm test --prefix web\n'
              'npm test --prefix runtime/javascript\n'

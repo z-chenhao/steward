@@ -282,7 +282,7 @@ def run_migration_history(folder, stopped, shard):
     return dict(row, packages=[SQLITE])
 
 
-def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_part=None):
+def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=None, exclude_parts=()):
     started = time.monotonic()
     flags = TEN_MINUTE_RACE if memory or pattern == CAPABILITIES_SQLITE_PATTERN else RACE
     artifact = pattern == ARTIFACT_SQLITE_PATTERN
@@ -307,15 +307,14 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         names = [name for name in names if re.search(MEMORY_PATTERN if memory else pattern, name)]
         if not names:
             raise ValueError('missing selected SQLite race inventory')
-    if exclude_part:
-        if exclude_part == 'memory':
-            excluded = [name for name in names if re.search(MEMORY_PATTERN, name)]
-        else:
-            if SQLITE_MIGRATION_HISTORY not in names:
-                raise ValueError('historical SQLite migration root missing')
-            excluded = [SQLITE_MIGRATION_HISTORY]
-        names = [name for name in names if name not in excluded]
-        row['excluded_tests'] = excluded
+    if exclude_parts:
+        if 'sqlite-history' in exclude_parts and SQLITE_MIGRATION_HISTORY not in names:
+            raise ValueError('historical SQLite migration root missing')
+        patterns = {'memory': MEMORY_PATTERN, 'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN,
+                    'sqlite-history': f'^{SQLITE_MIGRATION_HISTORY}$'}
+        delegated = re.compile('|'.join(f'(?:{patterns[part]})' for part in exclude_parts))
+        row['excluded_tests'] = [name for name in names if delegated.search(name)]
+        names = [name for name in names if not delegated.search(name)]
     seconds = timing_hints()
     names = shard_names(names, shard, None if artifact else seconds)
     if not names:
@@ -331,7 +330,7 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     sqlite_workers = 1 if native_parallelism else max(1, min(3, budget - 1))
     if selected == [SQLITE] and (
             (memory and shard is not None)
-            or (not memory and pattern is None and exclude_part == 'sqlite-history')
+            or (not memory and pattern is None and 'sqlite-history' in exclude_parts)
             or (pattern == CAPABILITIES_SQLITE_PATTERN and shard is not None)
             or pattern == TOOL_DISCOVERY_PATTERN):
         sqlite_workers = budget
@@ -445,13 +444,14 @@ def run_batched_package(package, folder, stopped, pattern='.', shard=None):
                 wall_seconds=time.monotonic() - started)
 
 
-def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
-    excluded_by_part = {**dict.fromkeys(SQLITE_PATTERNS, 'memory'), 'tool-discovery': 'memory',
-                        'sqlite': 'sqlite-history', 'other-packages': 'rsi'}
+def main(part=None, shard=None, exclude_parts=(), *, include_rsi=False):
+    excluded_by_part = {**dict.fromkeys(SQLITE_PATTERNS, ('memory',)),
+                        'apps-sqlite': ('memory', 'capabilities-sqlite'), 'tool-discovery': ('memory',),
+                        'sqlite': ('sqlite-history',), 'other-packages': ('rsi',)}
     if include_rsi and part != 'sqlite-history':
         raise ValueError('--include-rsi requires a historical SQLite shard')
-    if exclude_part is not None and excluded_by_part.get(part) != exclude_part:
-        raise ValueError('--exclude-part requires its owning race part')
+    if len(set(exclude_parts)) != len(exclude_parts) or not set(exclude_parts) <= set(excluded_by_part.get(part, ())):
+        raise ValueError('--exclude-part requires distinct owners allowed by its race part')
     parsed_shard = parse_shard(shard)
     if part == 'sqlite-history' and parsed_shard is None:
         raise ValueError('--part sqlite-history requires --shard')
@@ -462,7 +462,7 @@ def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
     if part == 'tool-discovery':
         list_command.append('-race')
     packages = subprocess.check_output([*list_command, './...'], text=True).splitlines()
-    plan = groups(packages, part, exclude_rsi=exclude_part == 'rsi', include_rsi=include_rsi)
+    plan = groups(packages, part, exclude_rsi='rsi' in exclude_parts, include_rsi=include_rsi)
     selected_packages = [p for _, selected in plan for p in selected]
     if parsed_shard is not None:
         folder = Path(f'evidence/race-{part}-shard-{parsed_shard[0]}-of-{parsed_shard[1]}')
@@ -495,7 +495,7 @@ def main(part=None, shard=None, exclude_part=None, *, include_rsi=False):
                 row = run_remainder(selected, folder, stopped, memory=part == 'memory',
                                     pattern=(TOOL_DISCOVERY_PATTERN if part == 'tool-discovery' else SQLITE_PATTERNS.get(part)),
                                     shard=parsed_shard,
-                                    exclude_part=exclude_part)
+                                    exclude_parts=exclude_parts)
             elif name in ('app', 'rsi'):
                 row = run_batched_package(selected[0], folder, stopped, APP_PATTERN if part == 'apps' else '.',
                                           shard=parsed_shard)
@@ -533,7 +533,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', 'tool-discovery', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for App and SQLite race parts')
-    parser.add_argument('--exclude-part', choices=['memory', 'sqlite-history', 'rsi'],
+    parser.add_argument('--exclude-part', action='append', default=[],
+                        choices=['memory', 'capabilities-sqlite', 'sqlite-history', 'rsi'],
                         help='Omit roots covered by a separate required race part')
     parser.add_argument('--include-rsi', action='store_true',
                         help='Run the corresponding RSI shard after historical upgrades')

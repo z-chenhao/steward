@@ -206,7 +206,7 @@ class CIChecksTests(unittest.TestCase):
         lanes = {row['lane']: row for row in ci.plan('software')['include']}
         self.assertEqual(ci.command('connected-apps'),
                          'make -j2 test-connected-apps-race test-connected-apps-sqlite '
-                         "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory'")
+                         "APPS_RACE_CPUS=1 APPS_SQLITE_RACE_ARGS='--exclude-part memory --exclude-part capabilities-sqlite'")
         self.assertIn('connected-apps', lanes)
         app_lanes = sorted(lane for lane in lanes if lane.startswith('connected-apps-app-'))
         self.assertEqual([ci.command(lane) for lane in app_lanes],
