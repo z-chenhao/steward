@@ -314,7 +314,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
     native_parallelism = artifact or pattern == WEB_EXTRACT_SQLITE_PATTERN
     sqlite_workers = 1 if native_parallelism else max(1, min(3, budget - 1))
     if selected == [SQLITE] and (
-            (not memory and pattern is None and exclude_part == 'sqlite-history')
+            (memory and shard is not None)
+            or (not memory and pattern is None and exclude_part == 'sqlite-history')
             or (pattern == CAPABILITIES_SQLITE_PATTERN and shard is not None)):
         sqlite_workers = budget
     worker_cpus = None if native_parallelism else 1
