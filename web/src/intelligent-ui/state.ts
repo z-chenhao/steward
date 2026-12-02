@@ -1,8 +1,7 @@
 import {useCallback,useRef,useSyncExternalStore} from 'react';
-import {readSavedView,saveSavedView} from './host-api';
+import {readSavedView,saveSavedView,type SavedView} from './host-api';
 
-type Data=Record<string,unknown>;
-export type SavedView={state:Data;model_context:Data;version:number};
+type Data=SavedView['state'];
 type Snapshot=SavedView & {ready:boolean;error:string};
 type Entry={snapshot:Snapshot;listeners:Set<()=>void>;loaded:boolean;loading?:Promise<void>;saving?:Promise<void>;pending:Data;context:Data;dirty:boolean;timer?:number};
 const entries=new Map<string,Entry>();

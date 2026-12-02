@@ -85,6 +85,10 @@ Computer 的 Begin 拆为已接纳计划读取、当前实例决策和原子计�
 
 保留的边界：Run、Tool、Task 的多表变更仍集中在权威事务适配器，不能为了减少文件长度而独立提交。`agent/sqlite` 因此仍不是一个很小的包；这部分是事务一致性边界。Provider 协议、沙箱与系统验证脚本不因 Go 拆包而重设计。不建立通用 service/repository/ports 框架替代领域职责。
 
+### Web 导入边界
+
+Web 构建按实际 TypeScript 工程检查 `web/src` 的模块循环，包括类型导入。Intelligent UI 的状态和动作消费者从私有 Host HTTP 层读取响应类型。 [导入检查](../../web/import-boundaries.mjs) · [Host HTTP 契约](../../web/src/intelligent-ui/host-api.ts)
+
 ## 当前流程
 
 用户问题 → 登记需求 → 检查代码与相关约束 → 实现与成比例验证 → 更新功能/设计/测试及状态 → 审查交付。F-038 不授予发布授权。

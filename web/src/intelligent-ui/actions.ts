@@ -1,6 +1,5 @@
 import {flushUIStates} from './state';
-import {postAction,readAction} from './host-api';
-export type ActionReceipt={status:string;message_id?:string;invocation_id?:string;result?:{text:string;artifact_refs?:string[];error?:{code:string;message:string}}};
+import {postAction,readAction,type ActionReceipt} from './host-api';
 export async function startAction(ref:string,source:string){await flushUIStates();return postAction(ref,source)}
 export async function actionResult(ref:string,source:string):Promise<ActionReceipt>{return readAction(ref,source)}
 

@@ -2,6 +2,7 @@ import {build} from 'esbuild';
 import {THEME_CSS,SVG_CLASSES_CSS,FORM_STYLES_CSS} from './src/components/open-intelligent-ui/design-system.ts';
 import {createHash} from 'node:crypto';
 import {assertSharedControls} from './controls-policy.mjs';
+import {assertAcyclicImports} from './import-boundaries.mjs';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
@@ -9,6 +10,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('.',import.meta.url));
 assertSharedControls(fileURLToPath(new URL('..',import.meta.url)));
+assertAcyclicImports(root);
 const notices=['ad-agent','OpenIntelligentUI','shadcn-ui'].map(name=>readFileSync(root+'licenses/'+name+'.txt','utf8')).join('\n');
 const js=await build({absWorkingDir:root,entryPoints:['src/main.tsx'],bundle:true,minify:true,write:false,metafile:true,
   format:'iife',target:['es2022'],outfile:'../internal/interaction/web/assets/client.js',
