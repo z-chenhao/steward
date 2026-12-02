@@ -23,13 +23,32 @@ from runner import parse_shard, run_command, source_state
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {'app': APP, 'sqlite': SQLITE, 'web': APP.rsplit('/', 1)[0] + '/interaction/web'}
-CORE_RACE_ROOTS = {
-    APP: ('TestMemoryInspectorActualOwnerPageGraphPinDisableAndFirstColdReference',),
-    APP.removesuffix('/internal/app') + '/cmd/steward': (
-        'TestGitHubCLIControlPersistsWithoutExecutionReadiness',
-        'TestGitHubCLISelectsOnlyExplicitPRWhenTwoWatchesAreConfigured',
-        'TestGitHubCLISuccessfulPollPersistsDedupAndFailureBoundary',
-    ),
+RSI = APP.removesuffix('/app') + '/rsi'
+STEWARD_CLI = APP.removesuffix('/internal/app') + '/cmd/steward'
+RACE_OWNERS = {
+    'core': {
+        ('memory-context', APP): ('TestMemoryInspectorActualOwnerPageGraphPinDisableAndFirstColdReference',),
+        ('memory-context', RSI): (
+            'TestMemoryInspectorActualIsolatedPresentationMatchesOriginalWithoutLedgerWrites',
+            'TestMemoryInspectorBootstrapIndependentOwnerCasesAndRetainedSelection',
+        ),
+        ('artifact-plugins', RSI): (
+            'TestArtifactWorkbenchIndependentPoliciesAndVersionLifecycle',
+            'TestArtifactWorkbenchStreamFullCatalogueAndRejectPartialMetadata',
+        ),
+        ('github-plugins', RSI): ('TestGitHubBootstrapIndependentOracleAndOriginalSelection',),
+        ('github-plugins', STEWARD_CLI): (
+            'TestGitHubCLIControlPersistsWithoutExecutionReadiness',
+            'TestGitHubCLISelectsOnlyExplicitPRWhenTwoWatchesAreConfigured',
+            'TestGitHubCLISuccessfulPollPersistsDedupAndFailureBoundary',
+        ),
+    },
+    'domains': {
+        ('connected-apps', RSI): (
+            'TestAppsBootstrapIndependentOwnerResourcesAndColdSelection',
+            'TestConnectedAppsBootstrapVerifiesOfflineAndPreservesOwnerSelection',
+        ),
+    },
 }
 OTHER_DEADLINE_PACKAGES = (BRIDGE, RECORDER, APP.rsplit('/', 1)[0] + '/computer/environment')
 RECIPE_COUNTS = {'core': 4, 'domains': 3}
@@ -274,9 +293,9 @@ def main(part, shard, workers, folder, suite='domains', *, exclude_required_race
 
         if part == 'other':
             races = [web_bootstrap_race()] if exclude_required_races else []
-            if exclude_required_races and suite == 'core':
-                races.append({package: ['-run', '^(' + '|'.join(map(re.escape, names)) + ')$']
-                              for package, names in CORE_RACE_ROOTS.items()})
+            if exclude_required_races:
+                races.extend({package: ['-run', '^(' + '|'.join(map(re.escape, names)) + ')$']}
+                             for (_, package), names in RACE_OWNERS[suite].items())
             package_flags = [*go_test(workers), *reporting]
             worker_cpus = 1 if workers > 1 else None
             rows = []

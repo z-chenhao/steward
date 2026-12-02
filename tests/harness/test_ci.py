@@ -115,34 +115,36 @@ class CIChecksTests(unittest.TestCase):
                     self.assertEqual([bool(go_recipe_matches(name, tokens[6:-1])) for tokens in partitions],
                                      [selected(tokens, name) for tokens in partitions])
 
-    def test_delegated_core_tests_run_in_their_race_lanes_and_keep_browser_coverage(self):
-        from go_domains import CORE_RACE_ROOTS
+    def test_delegated_ordinary_tests_run_in_their_race_lanes_and_keep_browser_coverage(self):
+        from go_domains import RACE_OWNERS
 
         root = Path(__file__).resolve().parents[2]
-        memory = shlex.split(ci.command('memory-context'))
-        github = shlex.split(ci.command('github-plugins').splitlines()[2])
-        owners = {'./internal/app': memory[1:], './cmd/steward': github[2:]}
-        for package, names in CORE_RACE_ROOTS.items():
-            path = './' + package.removeprefix('github.com/z-chenhao/assistant/')
-            dry = subprocess.check_output(['make', '--no-print-directory', '-n', *owners[path]],
-                                          cwd=root, text=True)
-            for name in names:
-                relevant = 0
-                for line in dry.splitlines():
-                    args = shlex.split(line)
-                    if path not in args or '-race' not in args or '-count=1' not in args:
-                        continue
-                    if '-run' in args and not re.search(args[args.index('-run') + 1], name):
-                        continue
-                    if '-skip' not in args or not re.search(args[args.index('-skip') + 1], name):
-                        relevant += 1
-                self.assertEqual(relevant, 1, name)
-                self.assertEqual(sum(bool(go_recipe_matches(name, flags)) for flags in go_recipes('core')),
-                                 1, name)
+        for suite, owners in RACE_OWNERS.items():
+            ordinary = go_recipes(suite)
+            for (lane, package), names in owners.items():
+                path = './' + package.removeprefix('github.com/z-chenhao/assistant/')
+                commands = []
+                for line in ci.command(lane).splitlines():
+                    recipe = shlex.split(line)
+                    if recipe[0] == 'make':
+                        dry = subprocess.check_output(['make', '--no-print-directory', '-n', *recipe[1:]],
+                                                      cwd=root, text=True)
+                        commands.extend(shlex.split(command) for command in dry.splitlines())
+                for name in names:
+                    relevant = 0
+                    for args in commands:
+                        if path not in args or '-race' not in args or '-count=1' not in args:
+                            continue
+                        selector = [item for flag in ('-run', '-skip') if flag in args
+                                    for item in (flag, args[args.index(flag) + 1])]
+                        if not selector or go_recipe_matches(name, selector):
+                            relevant += 1
+                    self.assertEqual(relevant, 1, f'{lane} must execute {path}/{name} with -race exactly once')
+                    self.assertEqual(sum(bool(go_recipe_matches(name, flags)) for flags in ordinary), 1, name)
         browser = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-browser-apps-memory-inspector'],
                                           cwd=root, text=True)
         self.assertIn('STEWARD_TEST_APP_BROWSER=1', browser)
-        for name in CORE_RACE_ROOTS[race.APP]:
+        for name in RACE_OWNERS['core']['memory-context', race.APP]:
             self.assertIn(name, browser)
 
     def test_prompt_partitions_keep_inheritance_and_managed_lifecycles_required(self):
