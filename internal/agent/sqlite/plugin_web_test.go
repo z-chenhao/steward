@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -97,7 +98,7 @@ func webVersionPackage(t *testing.T, version string) string {
 			if strings.HasPrefix(version, "0.9.") {
 				code = strings.Replace(code, ", RouteContract: routeService", "", 1)
 			}
-			code = strings.Replace(code, `Version: "1.0.3"`, `Version: "`+version+`"`, 1)
+			code = strings.Replace(code, "const PackageVersion = "+strconv.Quote(webaccess.PackageVersion), "const PackageVersion = "+strconv.Quote(version), 1)
 			if version == "1.3.0" {
 				code = strings.Replace(code, `Index: index,`, `Index: index+99,`, 1)
 			}
@@ -249,9 +250,7 @@ func selectWebVersion(t *testing.T, h rsi.Host, baseline, version string, count,
 		policy.AllowedContracts = policy.AllowedContracts[:8]
 		policy.Cases = policy.Cases[:10]
 	}
-	if version == "1.0.3" {
-		policy.Cases = append(policy.Cases, builtin.ExaLongSourceCase())
-	}
+	policy.Cases = append(policy.Cases, builtin.WebVersionCases(version)...)
 	if version == "0.9.4" {
 		policy.AllowedContracts = policy.AllowedContracts[:7]
 		policy.Cases = policy.Cases[:8]
