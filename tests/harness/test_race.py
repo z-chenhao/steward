@@ -95,10 +95,10 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         self.assertEqual(all_cases, Counter(map(str, range(total_versions))))
 
     def test_memory_selection_admits_new_roots_and_rejects_lost_or_repeated_evidence(self):
-        names = [*race.SERIAL_SQLITE, 'TestUnrelated', 'TestFreshMemoryRegression',
-                 'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs']
-        isolated = 'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection'
-        expected = {'TestFreshMemoryRegression', 'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs', isolated}
+        isolated = ['TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection',
+                    'TestUIFormViewSnapshotReceiptRecoveryRetainsOriginalGraphAndForgetFence']
+        expected = {'TestFreshMemoryRegression', 'TestRecallEvidence', 'TestAutomationForget', 'TestObjectIDs', *isolated}
+        names = sorted(set(race.SERIAL_SQLITE) | expected | {'TestUnrelated'})
         for fault in (None, 'missing', 'duplicate'):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 commands = []
@@ -109,7 +109,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                         output.write_text('\n'.join(names) + '\nok\t' + race.SQLITE + '\t0.01s\n')
                     else:
                         selected = command[command.index('-run') + 1][2:-2].split('|')
-                        self.assertEqual(env['GOMAXPROCS'], '4' if selected == [isolated] else '1')
+                        self.assertEqual(env['GOMAXPROCS'], '4' if selected == isolated else '1')
                         if 'TestFreshMemoryRegression' in selected:
                             if fault == 'missing':
                                 selected.remove('TestFreshMemoryRegression')
@@ -122,7 +122,7 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
                     result = race.run_remainder([race.SQLITE], Path(directory), threading.Event(), memory=True)
                 self.assertEqual(set(result['expected_tests']), expected)
                 self.assertLessEqual(len(result['workers']), 4)
-                self.assertEqual(result['isolated_tests'], [isolated])
+                self.assertEqual(result['isolated_tests'], isolated)
                 self.assertEqual(result['returncode'] == 0, fault is None)
                 self.assertEqual(result['selection_complete'], fault is None)
                 for command in commands:

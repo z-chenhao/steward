@@ -67,7 +67,8 @@ SERIAL_SQLITE = [*SHARD_ONE_SQLITE, 'TestMCPPluginActualPagedFiveHundredToolsUse
                  'TestTasksRunConcurrentlyAndMainRetainsReservedSlot',
                  'TestEvidencePluginLinksBoundedPagesAndOldCatalogSelection',
                  'TestToolDiscoveryActualFrozenMetadataBeyondOrdinaryInputLimit',
-                 'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument']
+                 'TestWebPluginReadMainCodeModeUsesScopedPersistedDocument',
+                 'TestUIFormViewSnapshotReceiptRecoveryRetainsOriginalGraphAndForgetFence']
 ARTIFACT_DEADLINE_SQLITE = [
     'TestArtifactWorkbenchSearchDoesNotReserveWriter',
     'TestArtifactQueryRecoveryFrozenDeadline',
