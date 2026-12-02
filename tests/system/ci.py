@@ -15,6 +15,8 @@ from verify_intelligent_ui import MANAGED_SHARDS
 # Keep the public local Make targets intact. CI gives each partition its own
 # checkout and runner. GitHub controls when each partition starts.
 APPS_RACE_SHARDS = 3
+APPS_RACE_LANES = {f'connected-apps-app-{index}': f'{index}/{APPS_RACE_SHARDS}'
+                   for index in range(1, APPS_RACE_SHARDS + 1)}
 MEMORY_RACE_SHARDS = 3
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
@@ -32,8 +34,8 @@ SOFTWARE = {
                    'python3 tests/system/go_domains.py --package web --exclude-required-races'),
     'go-core-sqlite': 'python3 tests/system/go_domains.py --suite core --package sqlite --workers 3 --exclude-required-races',
     'go': 'python3 tests/system/go_domains.py --suite core --package other --exclude-required-races --workers 4',
-    **{f'connected-apps-app-{index}': f'python3 tests/system/race.py --part apps --shard {index}/{APPS_RACE_SHARDS}'
-       for index in range(1, APPS_RACE_SHARDS + 1)},
+    **{lane: f'python3 tests/system/race.py --part apps --shard {shard}'
+       for lane, shard in APPS_RACE_LANES.items()},
     'browser-apps': ('make -j2 test-browser-apps-owner-http test-browser-apps-pages '
                      'test-browser-apps-directory-controls test-browser-apps-memory-inspector'),
     'tool-discovery': "make test-tool-discovery TOOL_DISCOVERY_RACE_ARGS='--exclude-part memory'",
@@ -113,6 +115,7 @@ def plan(kind):
     return dict(include=[dict(
         lane=name,
         sqlite_race_cache=str(name in SQLITE_RACE_CACHE_LANES).lower(),
+        ocr=str(name not in APPS_RACE_LANES and name not in ARTIFACT_RACE_LANES).lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
         browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
                     or name in CHANNEL_LANES or name in PLUGIN_LIFECYCLE_LANES).lower(),

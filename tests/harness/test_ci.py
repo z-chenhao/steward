@@ -669,7 +669,13 @@ class CIChecksTests(unittest.TestCase):
         self.assertRegex(action.split('runs:', 1)[0], r"(?m)^  ocr:\n    description: [^\n]+\n    default: 'true'$")
         ci_workflow = (root / '.github/workflows/ci.yml').read_text()
         self.assertEqual(re.findall(r'(?m)^          ocr: (.+)$', ci_workflow),
-                         ["${{ startsWith(matrix.lane, 'artifact-race-') && 'false' || 'true' }}"])
+                         ['${{ matrix.ocr }}', '${{ matrix.ocr }}'])
+        for kind, exempt in (('software', {f'connected-apps-app-{index}' for index in (1, 2, 3)}),
+                             ('system', {f'artifact-race-{index}' for index in (1, 2, 3)})):
+            with self.subTest(kind=kind):
+                plan = ci.plan(kind)['include']
+                self.assertEqual({row['lane'] for row in plan if row['ocr'] == 'false'}, exempt)
+                self.assertTrue(all(row['ocr'] in ('true', 'false') for row in plan))
         regression = (root / '.github/workflows/regression.yml').read_text().split('\n  race-sqlite:', 1)[1]
         self.assertIn("ocr: ${{ matrix.part == 'sqlite-history' && 'true' || 'false' }}", regression)
         self.assertIn('--part browser --timeout 120', browser)

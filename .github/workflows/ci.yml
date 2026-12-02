@@ -69,6 +69,7 @@ jobs:
         with:
           go: ${{ startsWith(matrix.lane, 'connected-apps-app-') && 'false' || 'true' }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
+          ocr: ${{ matrix.ocr }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
       - name: Run existing software checks
@@ -102,7 +103,7 @@ jobs:
         with:
           go: ${{ (startsWith(matrix.lane, 'plugin-lifecycle-') || matrix.lane == 'connected-apps-plugins') && 'false' || 'true' }}
           sqlite-race-cache: ${{ matrix.sqlite_race_cache }}
-          ocr: ${{ startsWith(matrix.lane, 'artifact-race-') && 'false' || 'true' }}
+          ocr: ${{ matrix.ocr }}
           frontend: ${{ matrix.frontend }}
           browser: ${{ matrix.browser }}
       - name: Run existing deterministic system checks
