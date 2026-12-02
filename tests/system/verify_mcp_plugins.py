@@ -16,6 +16,7 @@ import tempfile
 import threading
 
 from provider_endpoint import Endpoint
+from owner_inventory import expected_inventory
 from verify_capabilities import CapabilityHarness
 from verify_main import require
 import merchant_trial
@@ -155,7 +156,7 @@ def run(binary):
             h.setup(metadata=metadata)
             h.command('chat', 'work')
             selected, graph, packages, policy = composition(h)
-            require(selected['epoch'] == 1 and not selected['stopped'] and len(packages) == 41 and
+            require(selected['epoch'] == 1 and not selected['stopped'] and len(packages) == len(expected_inventory()['instances']) and
                     {'steward.mcp-bridge', 'steward.apps-directory', 'steward.apps-accounts',
                      'steward.apps-logos', 'steward.apps-interface', 'steward.github-pr-followup','steward.artifact-workbench'}.issubset(packages),
                     'complete default MCP composition was not verified/selected')

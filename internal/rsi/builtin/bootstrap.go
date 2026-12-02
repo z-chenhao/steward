@@ -21,6 +21,7 @@ import (
 	artifact "github.com/z-chenhao/assistant/internal/plugin/artifactworkbench/contract"
 	capabilityforms "github.com/z-chenhao/assistant/internal/plugin/capabilityforms/contract"
 	compact "github.com/z-chenhao/assistant/internal/plugin/contextcompact/contract"
+	brief "github.com/z-chenhao/assistant/internal/plugin/dailybrief/contract"
 	docx "github.com/z-chenhao/assistant/internal/plugin/docxreader/contract"
 	feishuchat "github.com/z-chenhao/assistant/internal/plugin/feishuchat/contract"
 	github "github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
@@ -42,7 +43,7 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
-type Directories struct{ DOCX, OCR, Trace, Context, Recall, Conversation, Curator, Evidence, Skills, Experience, Task, TaskBranch, Progress, Feedback, Delegation, CodeMode, Files, Shell, Coding, Computer, Web, Extract, MCP, Apps, Discovery, AppsDirectory, AppsAccounts, AppsLogos, AppsInterface, GitHub, Artifact, UI, Schedule, MemoryInspector, ModelConnections, Feishu, CapabilityForms, Terminal, ReferencePricing, WebWorkbench, ServiceWatchdog, MeetingPreparation string }
+type Directories struct{ DOCX, OCR, Trace, Context, Recall, Conversation, Curator, Evidence, Skills, Experience, Task, TaskBranch, Progress, Feedback, Delegation, CodeMode, Files, Shell, Coding, Computer, Web, Extract, MCP, Apps, Discovery, AppsDirectory, AppsAccounts, AppsLogos, AppsInterface, GitHub, Artifact, UI, Schedule, MemoryInspector, ModelConnections, Feishu, CapabilityForms, Terminal, ReferencePricing, WebWorkbench, ServiceWatchdog, MeetingPreparation, DailyBrief string }
 
 // EnsureDefault selects the shipped composition only for a never-selected
 // installation. Operator choices, stops and deactivation survive restart; later
@@ -164,6 +165,7 @@ func EnsureDefault(ctx context.Context, h rsi.Host, d Directories, web ...WebExt
 		policy.AllowedContracts = append(policy.AllowedContracts, "steward.meeting-preparation/1")
 		policy.Cases = append(policy.Cases, meetingPreparationCases(selected["meeting-preparation"].Manifest.Version != "1.0.0")...)
 	}
+	addOwnerCases(&policy, d.DailyBrief, dailyBriefCases, brief.Compose)
 	addOwnerCases(&policy, d.Experience, experienceCases, "steward.experience-policy/1", "steward.browser-demonstration/1", "steward.correction-recipe/1")
 	addOwnerCases(&policy, d.Task, taskCases, "steward.task-discovery/1", "steward.task-label/1")
 	addOwnerCases(&policy, d.TaskBranch, taskBranchCases, "steward.task-branch/1")

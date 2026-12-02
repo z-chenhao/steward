@@ -5,12 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"html/template"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/z-chenhao/assistant/internal/automation"
+	"github.com/z-chenhao/assistant/internal/connectedapps"
 	"github.com/z-chenhao/assistant/internal/delivery/ui"
 	"github.com/z-chenhao/assistant/internal/interaction"
 	"github.com/z-chenhao/assistant/internal/llm"
@@ -35,6 +36,8 @@ type shownProjection struct {
 }
 type page struct {
 	Meeting                                           *connectedapps.MeetingView
+	DailyBrief                                        *automation.DailyBriefView
+	CanOpenDailyBrief                                 bool
 	Workbench                                         *workbenchPresentation
 	WorkbenchUnavailable                              bool
 	CapabilityView                                    *capabilityViewAssets
@@ -92,11 +95,14 @@ func (s *Server) page(ctx context.Context, r *http.Request) (page, error) {
 		return p, err
 	}
 	p.Live = workbenchLivePath(p, r)
+	_, p.CanOpenDailyBrief = s.Core.(dailyBriefOwner)
 	p.Status, err = s.Core.WebStatus(ctx)
 	if err != nil {
 		return p, err
 	}
 	switch p.View {
+	case "daily-brief":
+		err = s.dailyBriefPage(ctx, r, &p)
 	case "meeting-preparation":
 		err = s.meetingPage(ctx, &p)
 	case "app-service":
