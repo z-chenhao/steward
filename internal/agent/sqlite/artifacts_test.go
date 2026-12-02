@@ -62,7 +62,7 @@ func readArtifact(t *testing.T, s *Store, a artifact.Scope, ref string) string {
 }
 func TestArtifactStoreContractScopeIntegrityAndTombstone(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	owner := artifactOwner(t, s)
 	ref := putArtifact(t, s, owner, "original bytes")
 	if readArtifact(t, s, owner, ref) != "original bytes" {
@@ -113,7 +113,7 @@ func TestArtifactTamperSymlinkAndTraversal(t *testing.T) {
 	for _, mode := range []string{"bytes", "symlink", "storage_key", "directory"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			s := openModels(t)
+			s := openStateFixture(t)
 			a := artifactOwner(t, s)
 			ref := putArtifact(t, s, a, "keep")
 			var key string
@@ -156,7 +156,7 @@ func TestArtifactTamperSymlinkAndTraversal(t *testing.T) {
 }
 func TestArtifactQuotaRetentionAndReferences(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	a := artifactOwner(t, s)
 	p := s.Artifacts()
 	p.Policy.MaxBytes = 5

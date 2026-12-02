@@ -69,7 +69,7 @@ func stateFixtureRoot(t *testing.T) string {
 	return root
 }
 
-func openModels(t *testing.T) *Store {
+func openStateFixture(t *testing.T) *Store {
 	t.Helper()
 	s, err := Open(context.Background(), stateFixtureRoot(t))
 	if err != nil {
@@ -84,7 +84,7 @@ func openModels(t *testing.T) *Store {
 }
 
 func TestModelFixturesKeepIndependentState(t *testing.T) {
-	first, second := openModels(t), openModels(t)
+	first, second := openStateFixture(t), openStateFixture(t)
 	identity := func(s *Store) (string, string) {
 		var agentID, connectorID string
 		err := s.db.QueryRow(`SELECT agent_id, json_extract(document_json,'$.user_id')
@@ -200,7 +200,7 @@ func TestModelMetadataRestartCASAndAtomicEvents(t *testing.T) {
 
 func TestConcurrentProfileCASAcrossConnections(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestConcurrentProfileCASAcrossConnections(t *testing.T) {
 
 func TestModelConstraintsAndDanglingAuthentication(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	input := modelInput()
 	input.AuthConnectionID = uuid.Must(uuid.NewV7()).String()
 	if _, err := s.Models().AddProfile(ctx, input); !errors.Is(err, llm.ErrStorage) {
@@ -304,7 +304,7 @@ func markReady(t *testing.T, s *Store, p llm.Profile) llm.Profile {
 
 func TestSnapshotImmutabilityFrozenValuesAndRollback(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	secrets := memory.New()
 	a, err := llm.RegisterAuth(ctx, s.Models(), secrets, llm.AuthInput{Provider: "local", AuthKind: "api_key"}, []byte("synthetic-fixture"))
 	if err != nil {
@@ -439,7 +439,7 @@ func (f *failingSecrets) Delete(ctx context.Context, ref string) error {
 
 func TestAuthSecretFailureCleanupAndRedaction(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	fake := &failingSecrets{SecretStore: memory.New(), put: true}
 	input := llm.AuthInput{Provider: "local", AuthKind: "api_key", AccountLabel: "fixture-account"}
 	if _, err := llm.RegisterAuth(ctx, s.Models(), fake, input, []byte("SYNTHETIC_CREDENTIAL_VALUE")); !errors.Is(err, llm.ErrSecretStore) || strings.Contains(err.Error(), "SYNTHETIC") {
@@ -500,7 +500,7 @@ func TestAuthSecretFailureCleanupAndRedaction(t *testing.T) {
 
 func TestAuthCommitFailureCleansCredentialAndRollsBackEvent(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	// SQLite accepts the writes, then rejects COMMIT because this deferred
 	// relationship is unsatisfied. Exercise a real commit error, not just DML.
 	if _, err := s.db.Exec(`CREATE TABLE commit_guard (connection_id TEXT REFERENCES auth_connection(connection_id) DEFERRABLE INITIALLY DEFERRED);

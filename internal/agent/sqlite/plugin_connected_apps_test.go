@@ -587,7 +587,7 @@ func TestConnectedAppsPluginActualChildRetainsMethodAndPrivateScopeAfterRetireme
 
 func TestConnectedAppsPluginRealReleaseRecoveryKeepsOriginalNeverCallAndGraph(t *testing.T) {
 	ctx := context.Background()
-	initial := openAppsStore(t)
+	initial := openStateFixture(t)
 	peer := newAppsPeer(t, initial)
 	connection := connectTestApp(t, peer, "personal")
 	definitions, err := appstools.Definitions(ctx, peer.service)

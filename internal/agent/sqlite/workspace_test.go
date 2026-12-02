@@ -125,7 +125,7 @@ SELECT 'concurrent-instruction',task_id,task_epoch,'New instruction','[]',200 FR
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := openModels(t)
+	s := openStateFixture(t)
 	db = s.db
 	if _, err = db.ExecContext(ctx, `INSERT INTO task(task_id,task_ref,agent_id,conversation_id,title,anchor_task,anchor_artifact_refs,status,task_epoch,created_at,updated_at,version)
 SELECT 'workspace-snapshot',?,agent_id,agent_id,'Old title','Old goal','[]','active',1,100,100,1 FROM agent_config WHERE singleton=1`, ref); err != nil {
@@ -153,7 +153,7 @@ CREATE VIEW task AS SELECT `+updateDuringRead+`(title) AS title, task_data.* FRO
 }
 
 func TestTaskListPagesEscapedUnicodeSearch(t *testing.T) {
-	s := openModels(t)
+	s := openStateFixture(t)
 	ctx := context.Background()
 	reader := s.TaskReader()
 	query := strings.Repeat("&", 150) + " équipe κόσμος 项目"

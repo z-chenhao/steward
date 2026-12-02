@@ -33,7 +33,7 @@ func TestImageActivationRequiresObservedProofAndDeclaration(t *testing.T) {
 	ctx := context.Background()
 	for _, declared := range []bool{false, true} {
 		t.Run(fmt.Sprint(declared), func(t *testing.T) {
-			s := openModels(t)
+			s := openStateFixture(t)
 			input := modelInput()
 			input.Capabilities.ImageInput = declared
 			p, err := s.Models().AddProfile(ctx, input)
@@ -85,7 +85,7 @@ func TestImageActivationRequiresObservedProofAndDeclaration(t *testing.T) {
 
 func TestAtomicActivationRollbackAndFencing(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	c := control(s)
 	p, err := s.Models().AddProfile(ctx, modelInput())
 	if err != nil {
@@ -173,7 +173,7 @@ CREATE TRIGGER defer_activation_failure AFTER UPDATE OF active_model_profile_id 
 
 func TestActivationConcurrentConfigCAS(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestActivationConcurrentConfigCAS(t *testing.T) {
 
 func TestFailedRetestRevokesOnlyCurrentProof(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	c := control(s)
 	p, err := s.Models().AddProfile(ctx, modelInput())
 	if err != nil {
@@ -268,7 +268,7 @@ func TestRetestCancellationUsesCallerContext(t *testing.T) {
 		for _, cause := range []error{llm.GenerationCancelled, errors.Join(llm.GenerationCancelled, llm.ProviderUnavailable)} {
 			t.Run(fmt.Sprintf("caller_cancelled=%v/cleanup_failed=%v", callerCancelled, errors.Is(cause, llm.ProviderUnavailable)), func(t *testing.T) {
 				ctx := context.Background()
-				s := openModels(t)
+				s := openStateFixture(t)
 				c := control(s)
 				p, err := s.Models().AddProfile(ctx, modelInput())
 				if err != nil {
@@ -327,7 +327,7 @@ func TestRetestCancellationUsesCallerContext(t *testing.T) {
 
 func TestProbeInvalidationAuthAndMissingSecrets(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	c := control(s)
 	p, _ := s.Models().AddProfile(ctx, modelInput())
 	c.Probe = probeFixture{result: llm.ProbeResult{Streaming: true}}

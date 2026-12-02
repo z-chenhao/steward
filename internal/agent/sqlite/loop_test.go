@@ -78,7 +78,7 @@ func activateLoop(t *testing.T, s *Store, input llm.ProfileInput) llm.Profile {
 }
 func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
 	t.Helper()
-	s := openModels(t)
+	s := openStateFixture(t)
 	activateLoop(t, s, modelInput())
 	h, err := conversationsqlite.Open(context.Background(), filepath.Dir(s.path))
 	if err != nil {

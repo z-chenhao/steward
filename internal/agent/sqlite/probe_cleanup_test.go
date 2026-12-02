@@ -81,7 +81,7 @@ func TestProbeCleanupPeer(t *testing.T) {
 
 func TestProbeCleanupFailureClosesIngressAfterPeerReplacement(t *testing.T) {
 	ctx := context.Background()
-	s := openModels(t)
+	s := openStateFixture(t)
 	c := control(s)
 	p, err := s.Models().AddProfile(ctx, modelInput())
 	if err != nil {
