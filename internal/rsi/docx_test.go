@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,7 +68,7 @@ func docxPackageSource(t *testing.T) string {
 func docxPackageVersion(t *testing.T, version string) string {
 	t.Helper()
 	source := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/docx-reader")
+	overlayFile := ""
 	if version != "1.0.4" {
 		implementation, err := filepath.Abs("../plugin/docxreader/plugin.go")
 		if err != nil {
@@ -97,11 +96,9 @@ func docxPackageVersion(t *testing.T, version string) string {
 		if err = os.WriteFile(path, overlay, 0600); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command("go", "build", "-overlay", path, "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/docx-reader")
+		overlayFile = path
 	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "docx-reader", source, overlayFile)
 	raw, err := os.ReadFile("../../plugins/docx-reader/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

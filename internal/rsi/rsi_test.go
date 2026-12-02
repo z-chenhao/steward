@@ -67,6 +67,10 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	cleanup()
+	if err := fixtureBinaries.Cleanup(); err != nil {
+		fmt.Fprintln(os.Stderr, "remove fixture binaries:", err)
+		code = 1
+	}
 	os.Exit(code)
 }
 func runFixture() {

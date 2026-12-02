@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -24,7 +23,7 @@ func tracePackageSource(t *testing.T) string { return tracePackageVersion(t, "1.
 func tracePackageVersion(t *testing.T, version string, block bool) string {
 	t.Helper()
 	source := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/trace-inspector")
+	overlayFile := ""
 	if version != "1.1.0" || block {
 		path, err := filepath.Abs("../plugin/traceinspector/plugin.go")
 		if err != nil {
@@ -75,12 +74,10 @@ func tracePackageVersion(t *testing.T, version string, block bool) string {
 		if err = os.WriteFile(file, overlay, 0600); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command("go", "build", "-overlay", file, "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/trace-inspector")
+		overlayFile = file
 	}
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "trace-inspector", source, overlayFile)
 	raw, err := os.ReadFile("../../plugins/trace-inspector/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

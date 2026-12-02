@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -95,9 +94,7 @@ func traceActivityAlternatePackage(t *testing.T) string {
 	if err = os.WriteFile(overlayFile, overlay, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("go", "build", "-overlay", overlayFile, "-o", filepath.Join(directory, "plugin"), "../../cmd/plugins/trace-inspector").CombinedOutput(); err != nil {
-		t.Fatal(err, string(output))
-	}
+	buildFixturePlugin(t, "trace-inspector", directory, overlayFile)
 	manifestFile := filepath.Join(directory, "steward.plugin.json")
 	raw, err := os.ReadFile(manifestFile)
 	if err != nil {
