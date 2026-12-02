@@ -34,6 +34,12 @@ PRIORITY_LANES = {
     'tools-provider',
 }
 MEMORY_RACE_SHARDS = 3
+MEMORY_TOOL_RACE_SKIP = (
+    '^Test(RegistryGroupReplacementKeepsSnapshotsAndOtherGroups|'
+    'ToolSearchFindsSchemaAndNamespaceDescriptions|'
+    'ToolSearchRanksCapabilitiesWithoutExecutingOrGrantingAccess)$'
+)
+MEMORY_WEB_RACE_SKIP = '^TestAppsStyles(OriginalAndIndependentLayout|RejectForeignAuthorityAndHiddenDisclosures)$'
 WEB_MEMORY_RACE_SKIP = f'^TestWebPlugin.*({MEMORY_PATTERN})'
 WEB_MEMORY_RACE_FLAG = 'WEB_MEMORY_RACE_SKIP=' + shlex.quote(WEB_MEMORY_RACE_SKIP)
 WEB_BOOTSTRAP_RACE_SKIP = (
@@ -198,7 +204,7 @@ def command(lane):
     if lane in SYSTEM or lane == 'plugin-contracts':
         build = 'make build\n'
         if lane == 'tools-provider':
-            build += 'npm test --prefix provider-bridge --ignore-scripts\n'
+            build += 'npm run test:node --prefix provider-bridge\n'
         return build + product_checks(lane, SYSTEM.get(lane, PLUGIN_CONTRACTS))
     if lane == 'web-access-race':
         return (f'make test-web-core-search-read {WEB_MEMORY_RACE_FLAG}\n'
@@ -224,7 +230,7 @@ def command(lane):
         return ('make build\n'
                 'make test-github-plugins-watcher\n'
                 'make -j2 test-github-plugins-bundle test-github-plugins-sqlite '
-                "GITHUB_BUNDLE_RACE_CPUS=1 GITHUB_SQLITE_RACE_ARGS='--exclude-part memory'\n"
+                "GITHUB_BUNDLE_RACE_CPUS=1 GITHUB_SQLITE_RACE_ARGS='--exclude-part memory --exclude-part migration-catalog'\n"
                 'python3 tests/system/runner.py --gate github-plugins --binary bin/steward --evidence evidence/e2e-github-plugins')
     if lane == 'artifact-plugins':
         delegated = shlex.quote('^(' + '|'.join(ARTIFACT_APP_TESTS) + ')$')
@@ -233,14 +239,16 @@ def command(lane):
                 '--binary bin/steward --evidence evidence/e2e-artifact-plugins')
     if lane in ARTIFACT_RACE_LANES:
         shard = ARTIFACT_RACE_LANES[lane]
-        return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory\n'
+        return (f'python3 tests/system/race.py --part artifact-sqlite --shard {shard} --exclude-part memory --exclude-part migration-catalog\n'
                 f'exec python3 tests/system/race.py --part capabilities-sqlite --shard {shard} --exclude-part memory')
     if lane == 'coding-environment':
         return 'GOMAXPROCS=2 make test-coding-environment CODING_ENV_EVIDENCE=evidence/coding-environment'
     if lane == 'coding-development':
         return 'GOMAXPROCS=2 make test-coding-development CODING_DEVELOPMENT_EVIDENCE=evidence/coding-development'
     if lane == 'memory-context':
-        return f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}'"
+        return (f"make test-memory MEMORY_RACE_ARGS='--shard 3/{MEMORY_RACE_SHARDS}' "
+                f'MEMORY_TOOL_RACE_SKIP={shlex.quote(MEMORY_TOOL_RACE_SKIP)} '
+                f'MEMORY_WEB_RACE_SKIP={shlex.quote(MEMORY_WEB_RACE_SKIP)}')
     if lane == 'memory-race':
         return f'python3 tests/system/race.py --part memory --shard 2/{MEMORY_RACE_SHARDS}'
     if lane == 'capabilities-race':

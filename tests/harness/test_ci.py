@@ -300,7 +300,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertEqual(build, 'make build')
         self.assertEqual(watcher, 'make test-github-plugins-watcher')
         self.assertEqual(shlex.split(races), ['make', '-j2', 'test-github-plugins-bundle',
-            'test-github-plugins-sqlite', 'GITHUB_BUNDLE_RACE_CPUS=1', 'GITHUB_SQLITE_RACE_ARGS=--exclude-part memory'])
+            'test-github-plugins-sqlite', 'GITHUB_BUNDLE_RACE_CPUS=1', 'GITHUB_SQLITE_RACE_ARGS=--exclude-part memory --exclude-part migration-catalog'])
         self.assertEqual(command.count('--gate github-plugins'), 1)
         self.assertEqual(REGISTRY['github-plugins'], 'verify_github_plugins.py')
         recipe = subprocess.check_output(['make', '--no-print-directory', '-n', 'test-github-plugins'],
@@ -316,12 +316,13 @@ class CIChecksTests(unittest.TestCase):
         watcher_pattern = watcher_args[watcher_args.index('-run') + 1]
         self.assertEqual(bundle_args[bundle_args.index('-skip') + 1], watcher_pattern)
         self.assertEqual(pattern, race.GITHUB_SQLITE_PATTERN)
+        self.assertNotRegex('TestShippedPluginDistributionRejectsPartialNativeFallback', pattern)
         self.assertEqual(watcher_pattern, '^TestGitHubDefaultProductionControlPollAndColdLifecycle$')
         self.assertIn('python3 tests/system/race.py --part github-sqlite', recipe)
         concurrent_recipe = subprocess.check_output(['make', '--no-print-directory', '-n', *shlex.split(races)[1:]],
             cwd=root, text=True).splitlines()
         self.assertCountEqual(concurrent_recipe, ['GOMAXPROCS=1 ' + direct,
-            'python3 tests/system/race.py --part github-sqlite --exclude-part memory'])
+            'python3 tests/system/race.py --part github-sqlite --exclude-part memory --exclude-part migration-catalog'])
         for name in ('TestGitHubBootstrapIndependentOracleAndOriginalSelection',
                      'TestGitHubDefaultProductionControlPollAndColdLifecycle',
                      'TestGitHubNativeReadingMatchesOriginal27Cases',
@@ -337,7 +338,7 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('artifact-plugins', lanes)
         shards = sorted(lane for lane in lanes if lane.startswith('artifact-race-'))
         self.assertEqual([ci.command(lane).splitlines()[0] for lane in shards],
-                         [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3 --exclude-part memory'
+                         [f'python3 tests/system/race.py --part artifact-sqlite --shard {index}/3 --exclude-part memory --exclude-part migration-catalog'
                           for index in range(1, 4)])
         command = ci.command('artifact-plugins')
         make_command, gate_command = (shlex.split(line) for line in command.splitlines())
@@ -634,7 +635,10 @@ class CIChecksTests(unittest.TestCase):
         self.assertIn('memory-race', lanes)
         self.assertEqual(lanes['memory-context']['browser'], 'false')
         self.assertEqual(lanes['memory-race']['browser'], 'false')
-        self.assertEqual(ci.command('memory-context'), "make test-memory MEMORY_RACE_ARGS='--shard 3/3'")
+        memory_recipe = shlex.split(ci.command('memory-context'))
+        self.assertEqual(memory_recipe[:3], ['make', 'test-memory', 'MEMORY_RACE_ARGS=--shard 3/3'])
+        self.assertEqual([token.split('=', 1)[0] for token in memory_recipe[3:]],
+                         ['MEMORY_TOOL_RACE_SKIP', 'MEMORY_WEB_RACE_SKIP'])
         self.assertEqual(ci.command('memory-race'), 'python3 tests/system/race.py --part memory --shard 2/3')
         self.assertTrue(any(lane['lane'] == 'go-domains-app' and lane['sqlite_race_cache'] == 'true'
                             for lane in ci.plan('software')['include']))
@@ -650,14 +654,50 @@ class CIChecksTests(unittest.TestCase):
         self.assertNotIn('|| true', command)
         self.assertNotIn('continue-on-error', command)
 
+    def test_shared_tool_and_app_style_races_have_one_ci_owner(self):
+        root = Path(__file__).resolve().parents[2]
+
+        def selects(lane, package, name):
+            make = shlex.split(ci.command(lane))
+            output = subprocess.check_output([make[0], '--no-print-directory', '-n', *make[1:]],
+                                             cwd=root, text=True)
+            for line in output.splitlines():
+                args = shlex.split(line)
+                if package not in args or '-race' not in args:
+                    continue
+                if '-run' in args and not re.search(args[args.index('-run') + 1], name):
+                    continue
+                if '-skip' not in args or not re.search(args[args.index('-skip') + 1], name):
+                    return True
+            return False
+
+        apps_roots = [
+            ('./internal/interaction/web', 'TestAppsStylesOriginalAndIndependentLayout'),
+            ('./internal/interaction/web', 'TestAppsStylesRejectForeignAuthorityAndHiddenDisclosures'),
+            ('./internal/tool', 'TestRegistryGroupReplacementKeepsSnapshotsAndOtherGroups'),
+        ]
+        for package, name in apps_roots:
+            self.assertTrue(selects('connected-apps', package, name), name)
+            self.assertFalse(selects('memory-context', package, name), name)
+        for name in ('TestToolSearchFindsSchemaAndNamespaceDescriptions',
+                     'TestToolSearchRanksCapabilitiesWithoutExecutingOrGrantingAccess'):
+            self.assertRegex(name, race.TOOL_DISCOVERY_PATTERN)
+            self.assertIn('internal/tool', race.TOOL_DISCOVERY_PACKAGES)
+            self.assertFalse(selects('memory-context', './internal/tool', name), name)
+        self.assertTrue(selects('memory-context', './internal/interaction/web', 'TestMemoryStylesOriginalAndIndependentLayout'))
+
     def test_provider_bridge_checks_reuse_the_tools_provider_build(self):
         root = Path(__file__).resolve().parents[2]
         lanes = [row['lane'] for kind in ('software', 'system') for row in ci.plan(kind)['include']]
         self.assertNotIn('provider', lanes)
         self.assertEqual(ci.command('tools-provider').splitlines()[:2],
-                         ['make build', 'npm test --prefix provider-bridge --ignore-scripts'])
-        self.assertEqual([lane for lane in lanes if 'npm test --prefix provider-bridge' in ci.command(lane)],
+                         ['make build', 'npm run test:node --prefix provider-bridge'])
+        self.assertEqual([lane for lane in lanes if 'npm run test:node --prefix provider-bridge' in ci.command(lane)],
                          ['tools-provider'])
+        scripts = json.loads((root / 'provider-bridge/package.json').read_text())['scripts']
+        self.assertEqual(scripts['test:node'], 'node --test test/*.test.mjs')
+        self.assertIn('npm run test:node', scripts['test'])
+        self.assertIn('TestGenerationDeadlinePhases', scripts['test'])
         action = (root / '.github/actions/ci-inputs/action.yml').read_text()
         self.assertIn("if: inputs.go == 'true'", action)
         self.assertIn("if: inputs.sandbox == 'true'", action)
@@ -1054,7 +1094,7 @@ if [ "$name:$1" = "$FAIL_LINT_STEP" ]; then exit 17; fi
         self.assertNotIn('./internal/app', tokens)  # App runs once through the audited batch inventory.
         self.assertNotIn('./internal/agent/sqlite', tokens)
         self.assertEqual(tokens[tokens.index('-run') + 1], race.APPS_SQLITE_PATTERN)
-        for package in ('./internal/plugin/appsmethods/...', './internal/plugin/appsdirectory/...', './internal/plugin/appsaccounts/...', './pkg/rsiplugin', './internal/rsi', './internal/tool/codemode'):
+        for package in ('./internal/plugin/appsmethods/...', './internal/plugin/appsdirectory/...', './internal/plugin/appsaccounts/contract', './pkg/rsiplugin', './internal/rsi', './internal/tool/codemode'):
             self.assertIn(package, tokens)
         pattern = tokens[tokens.index('-run') + 1]
         for name in ('TestConnectedAppNamespacesKeepExactAccountBoundary',

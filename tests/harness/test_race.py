@@ -26,11 +26,10 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
     def test_tool_discovery_keeps_exact_package_trees_and_fails_on_missing_owner(self):
         module = 'github.com/z-chenhao/assistant'
         owned_paths = ('internal/plugin/tooldiscovery', 'internal/plugin/tooldiscovery/contract',
-                       'internal/plugin/skilllibrary', 'internal/plugin/skilllibrary/contract',
                        'internal/skill', 'internal/tool')
         owned = [f'{module}/{path}' for path in owned_paths]
         packages = [race.BRIDGE, race.RECORDER, race.SQLITE, *owned, f'{module}/internal/tool/mcp',
-                    f'{module}/internal/plugin/skilllibrary_helpers']
+                    f'{module}/internal/plugin/skilllibrary']
         self.assertEqual(race.groups(packages, 'tool-discovery'),
                          [('remainder', [race.SQLITE]), ('tool-discovery-packages', owned)])
         with self.assertRaisesRegex(ValueError, 'missing tool-discovery race package inventory'):
@@ -229,6 +228,40 @@ class SQLiteRaceInventoryTests(unittest.TestCase):
         for row, deadline in ((public, '15m'), (ci, '15m'), (retained, '10m')):
             for worker in row['workers']:
                 self.assertIn(f'-timeout={deadline}', worker['command'])
+
+    def test_migration_catalog_has_one_required_owner(self):
+        catalog = 'TestMigrationCatalogContainsEveryForwardSource'
+        github = 'TestGitHubKeepsAdmission'
+        artifact = 'TestArtifactKeepsAdmission'
+        roots = [*race.SERIAL_SQLITE, catalog, github, artifact]
+
+        def execute(command, env, output, stopped, metrics, *, stderr_path=None):
+            metrics.update(owned_group_drained=True, cpu_seconds=.01)
+            if '-list' in command:
+                output.write_text('\n'.join(roots) + '\nok\t' + race.SQLITE + '\t0.01s\n')
+            else:
+                pattern = command[command.index('-run') + 1]
+                selected = [test for test in roots if re.fullmatch(pattern, test)]
+                results = events(selected)
+                results[-1]['Elapsed'] = .01
+                output.write_text('\n'.join(map(json.dumps, results)) + '\n')
+            return 0
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(race, 'run_command', side_effect=execute):
+            folder = Path(directory)
+            for pattern, remaining in ((race.ARTIFACT_SQLITE_PATTERN, artifact), (race.GITHUB_SQLITE_PATTERN, github)):
+                local = race.run_remainder([race.SQLITE], folder, threading.Event(), pattern=pattern)
+                required = race.run_remainder([race.SQLITE], folder, threading.Event(), pattern=pattern,
+                                              exclude_parts=('migration-catalog',))
+                self.assertEqual(local['returncode'], 0)
+                self.assertCountEqual(local['expected_tests'], [remaining, catalog])
+                self.assertEqual(required['returncode'], 0)
+                self.assertEqual(required['expected_tests'], [remaining])
+                self.assertEqual(required['excluded_tests'], [catalog])
+            owner = race.run_remainder([race.SQLITE], folder, threading.Event(),
+                                       pattern=race.TOOL_DISCOVERY_PATTERN)
+            self.assertEqual(owner['returncode'], 0)
+            self.assertIn(catalog, owner['expected_tests'])
 
     def test_memory_delegation_requires_a_targeted_sqlite_race(self):
         for part, excluded in ((None, 'memory'), ('apps', 'memory'), ('sqlite', 'memory'),

@@ -32,11 +32,11 @@ TOOL_DISCOVERY_PATTERN = (
     r'^Test(ToolDiscovery.*|ChildStorage.*|ToolSearch.*|LegacyMainLoadsOneOf500.*|'
     r'LoadedToolSurvivesApproval.*|MigrationCatalogContainsEveryForwardSource|Skill.*)$'
 )
-TOOL_DISCOVERY_PACKAGE_TREES = ('internal/plugin/tooldiscovery', 'internal/plugin/skilllibrary')
+TOOL_DISCOVERY_PACKAGE_TREES = ('internal/plugin/tooldiscovery',)
 TOOL_DISCOVERY_PACKAGES = ('internal/skill', 'internal/tool')
 APP_PATTERN = '^Test(ConnectedApps|Apps)'
 APPS_SQLITE_PATTERN = r'^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)'
-GITHUB_SQLITE_PATTERN = r'^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$'
+GITHUB_SQLITE_PATTERN = r'^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|MigrationCatalogContainsEveryForwardSource)$'
 MCP_SQLITE_PATTERN = r'^Test(MCP|ToolUnknown|TaskControlCancelTreeAndInvocationOutcomes)'
 ARTIFACT_SQLITE_PATTERN = r'^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$'
 CAPABILITIES_SQLITE_PATTERN = 'Test(MainQueuesSecondRequest|SerialMain|Recall.*|ConversationalRecall.*|.*UI.*|ReplyStream.*|InboundAdmission|Files|AccountFiles|.*Refresh.*|.*ModelMenu.*|Capability.*|Guided.*|FeishuStatus.*|FeedbackProjection.*|FeedbackUnavailableProjection.*|DeliveryProjection.*|FrozenDelivery.*|ManagedCard.*|CardPresentation.*|TerminalInterface.*|ModelPicker.*|ModelConnection.*|ModelSettings.*|SettingsDraft.*|Coding(Check|Project|Environment|Container|Architecture|Development).*|TaskCode.*|TaskChildInheritsWorkScopeAndOwnerReportIsTaskBound|CodingPluginActualImportAndReportPreserveSourceAndOriginalFacts|CandidateSnapshot.*|ReviewSnapshot.*)'
@@ -313,7 +313,8 @@ def run_remainder(selected, folder, stopped, memory=False, pattern=None, shard=N
         if 'sqlite-history' in exclude_parts and SQLITE_MIGRATION_HISTORY not in names:
             raise ValueError('historical SQLite migration root missing')
         patterns = {'memory': MEMORY_PATTERN, 'capabilities-sqlite': CAPABILITIES_SQLITE_PATTERN,
-                    'sqlite-history': f'^{SQLITE_MIGRATION_HISTORY}$'}
+                    'sqlite-history': f'^{SQLITE_MIGRATION_HISTORY}$',
+                    'migration-catalog': r'^TestMigrationCatalogContainsEveryForwardSource$'}
         delegated = re.compile('|'.join(f'(?:{patterns[part]})' for part in exclude_parts))
         row['excluded_tests'] = [name for name in names if delegated.search(name)]
         names = [name for name in names if not delegated.search(name)]
@@ -450,6 +451,8 @@ def run_batched_package(package, folder, stopped, pattern='.', shard=None):
 def main(part=None, shard=None, exclude_parts=(), *, include_rsi=False):
     excluded_by_part = {**dict.fromkeys(SQLITE_PATTERNS, ('memory',)),
                         'apps-sqlite': ('memory', 'capabilities-sqlite'), 'tool-discovery': ('memory',),
+                        'artifact-sqlite': ('memory', 'migration-catalog'),
+                        'github-sqlite': ('memory', 'migration-catalog'),
                         'sqlite': ('sqlite-history',), 'other-packages': ('rsi',)}
     if include_rsi and part != 'sqlite-history':
         raise ValueError('--include-rsi requires a historical SQLite shard')
@@ -537,7 +540,7 @@ if __name__ == '__main__':
     parser.add_argument('--part', choices=['packages', 'app', 'other-packages', 'sqlite', 'sqlite-history', 'memory', 'apps', 'tool-discovery', *SQLITE_PATTERNS])
     parser.add_argument('--shard', help='Optional deterministic K/N shard (1-indexed) for App and SQLite race parts')
     parser.add_argument('--exclude-part', action='append', default=[],
-                        choices=['memory', 'capabilities-sqlite', 'sqlite-history', 'rsi'],
+                        choices=['memory', 'capabilities-sqlite', 'sqlite-history', 'migration-catalog', 'rsi'],
                         help='Omit roots covered by a separate required race part')
     parser.add_argument('--include-rsi', action='store_true',
                         help='Run the corresponding RSI shard after historical upgrades')

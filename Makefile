@@ -104,10 +104,10 @@ test-web-extract-image:
 
 # Privacy, provenance and lifecycle regressions run in the required CI lane.
 test-memory:
-	go test -race ./internal/memory/... ./internal/plugin/memoryinspector/... ./internal/recall/... ./internal/conversation/... ./internal/tool ./internal/context ./internal/llm -count=1
+	go test -race ./internal/memory/... ./internal/plugin/memoryinspector/... ./internal/recall/... ./internal/conversation/... ./internal/tool ./internal/context ./internal/llm $(if $(MEMORY_TOOL_RACE_SKIP),-skip '$(value MEMORY_TOOL_RACE_SKIP)') -count=1
 	python3 tests/system/race.py --part memory $(MEMORY_RACE_ARGS)
 	go test -race ./internal/llm/bridge -run 'LayeredMemory|NativeFragmented' -count=1
-	go test -race ./internal/app ./internal/rsi ./internal/interaction/web -run 'MemoryExternalSecrets|MemoryInspector|MemoryView|MemoryStyles|MemoryLocalization|MemoryClientConfiguration|MemoryProgram|AppsStyles' -count=1
+	go test -race ./internal/app ./internal/rsi ./internal/interaction/web -run 'MemoryExternalSecrets|MemoryInspector|MemoryView|MemoryStyles|MemoryLocalization|MemoryClientConfiguration|MemoryProgram|AppsStyles' $(if $(MEMORY_WEB_RACE_SKIP),-skip '$(value MEMORY_WEB_RACE_SKIP)') -count=1
 
 test-connected-apps: test-connected-apps-core test-connected-apps-app
 
@@ -116,7 +116,7 @@ test-connected-apps-core:
 	$(MAKE) --no-print-directory -j1 test-connected-apps-race test-connected-apps-sqlite
 
 test-connected-apps-race:
-	$(if $(APPS_RACE_CPUS),GOMAXPROCS=$(APPS_RACE_CPUS) )go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/... ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
+	$(if $(APPS_RACE_CPUS),GOMAXPROCS=$(APPS_RACE_CPUS) )go test -race -p 1 -timeout=15m ./internal/connector/composio ./internal/connectedapps ./internal/plugin/appsmethods/... ./internal/plugin/appsdirectory/... ./internal/plugin/appsaccounts/contract ./internal/plugin/appslogos/... ./internal/plugin/appsinterface/... ./pkg/rsiplugin ./internal/plugin/connectedapps ./internal/rsi ./internal/interaction/web ./internal/tool ./internal/tool/codemode -run '^Test(ConnectedApps|ConnectedAppNamespaces|Apps|Editorial|CatalogueOrder|InventoryOrder|Input(Stream|Chunks|Rejects)|AppLogo|ToolDescriptor|RegistryGroup|Client)' -count=1
 
 test-connected-apps-sqlite:
 	python3 tests/system/race.py --part apps-sqlite $(APPS_SQLITE_RACE_ARGS)
@@ -135,7 +135,7 @@ test-github-plugins-watcher:
 	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/app -run '$(GITHUB_WATCHER_TEST)' -count=1
 
 test-github-plugins-bundle:
-	$(if $(GITHUB_BUNDLE_RACE_CPUS),GOMAXPROCS=$(GITHUB_BUNDLE_RACE_CPUS) )STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' -skip '$(GITHUB_WATCHER_TEST)' -count=1
+	$(if $(GITHUB_BUNDLE_RACE_CPUS),GOMAXPROCS=$(GITHUB_BUNDLE_RACE_CPUS) )STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/plugin/githubfollowup/... ./internal/observer/github ./internal/rsi ./internal/app ./cmd/steward -run '^Test(GitHub.*|StartupReconcilesRemovedOrChangedGitHubScopeBeforeActor|MigrationCatalogContainsEveryForwardSource)$$' -skip '$(GITHUB_WATCHER_TEST)' -count=1
 
 test-github-plugins-sqlite:
 	python3 tests/system/race.py --part github-sqlite $(GITHUB_SQLITE_RACE_ARGS)
@@ -147,7 +147,7 @@ test-artifact-plugins: test-artifact-plugins-core
 
 test-artifact-plugins-core: build
 	go test -race ./internal/artifact/... ./internal/plugin/artifactworkbench/... -count=1
-	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app ./cmd/steward -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' $(if $(ARTIFACT_APP_RACE_SKIP),-skip '$(value ARTIFACT_APP_RACE_SKIP)') -count=1
+	STEWARD_TEST_APP_DEFAULT_BUNDLE="$(CURDIR)/bin/steward" go test -race -p 1 -timeout=15m ./internal/rsi ./internal/app -run '^Test(Artifact.*|V68Artifact.*|ShippedPluginDistributionRejectsPartialNativeFallback|MigrationCatalogContainsEveryForwardSource)$$' $(if $(ARTIFACT_APP_RACE_SKIP),-skip '$(value ARTIFACT_APP_RACE_SKIP)') -count=1
 
 test-node:
 	npm run check --prefix web
