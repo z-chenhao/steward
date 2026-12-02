@@ -4,7 +4,7 @@ package htmlv1
 import (
 	"strings"
 
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"golang.org/x/net/html"
 )
 

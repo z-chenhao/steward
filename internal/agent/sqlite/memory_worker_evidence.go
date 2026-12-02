@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/recall"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
 )
 
@@ -141,12 +141,9 @@ func (r *Runs) dreamWorkerEvidence(ctx context.Context, scope recall.Scope, in *
 				}
 				if e == nil {
 					full := len(text)
-					n := min(full, min(4096, budget))
-					for n > 0 && !utf8.ValidString(text[:n]) {
-						n--
-					}
-					in.Observations = append(in.Observations, memory.Observation{Source: memory.SourceRef{Type: "run", Ref: ref}, Author: author, At: when, Text: text[:n], TotalBytes: int64(full)})
-					budget -= n
+					prefix := textlimit.ValidPrefix(text, min(4096, budget))
+					in.Observations = append(in.Observations, memory.Observation{Source: memory.SourceRef{Type: "run", Ref: ref}, Author: author, At: when, Text: prefix, TotalBytes: int64(full)})
+					budget -= len(prefix)
 				}
 				in.WorkerThrough, in.WorkerOffset = event.sequence, start+int64(i)+1
 			}

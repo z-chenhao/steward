@@ -7,23 +7,27 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/plugin/recallpolicy"
 	"github.com/z-chenhao/assistant/internal/recall"
 	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/rsi/builtin"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
-func recallPackageSource(t *testing.T) string { return recallPackageVersion(t, "1.0.1") }
+func recallPackageSource(t *testing.T) string {
+	return recallPackageVersion(t, recallpolicy.PackageVersion)
+}
 func recallPackageVersion(t *testing.T, version string) string {
 	t.Helper()
 	source := t.TempDir()
 	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/recall")
-	if version != "1.0.1" {
+	if version != recallpolicy.PackageVersion {
 		path, err := filepath.Abs("../plugin/recallpolicy/plugin.go")
 		if err != nil {
 			t.Fatal(err)
@@ -32,10 +36,10 @@ func recallPackageVersion(t *testing.T, version string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		code := strings.Replace(string(raw), `Version: "1.0.1"`, `Version: "`+version+`"`, 1)
+		code := strings.Replace(string(raw), "const PackageVersion = "+strconv.Quote(recallpolicy.PackageVersion), "const PackageVersion = "+strconv.Quote(version), 1)
 
 		if code == string(raw) {
-			t.Fatal("trace overlay unchanged")
+			t.Fatal("recall version overlay unchanged")
 		}
 		override := filepath.Join(t.TempDir(), "plugin.go")
 		if err = os.WriteFile(override, []byte(code), 0600); err != nil {

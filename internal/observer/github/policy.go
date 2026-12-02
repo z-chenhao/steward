@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 // Method belongs to an accepted observation, independently of the currently
@@ -27,9 +28,5 @@ func ClipText(text string, limit int, suffix string) string {
 	if len(text) <= limit {
 		return text
 	}
-	text = text[:limit]
-	for !utf8.ValidString(text) {
-		text = text[:len(text)-1]
-	}
-	return text + suffix
+	return textlimit.Prefix(text, limit) + suffix
 }

@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/webcontent"
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 )
 
 // Frozen V2 composition serves pre-research-service Runs/references, direct

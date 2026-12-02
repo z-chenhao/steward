@@ -2,7 +2,7 @@ package textlimit
 
 import "testing"
 
-func TestPrefixPreservesWebPreviewBytes(t *testing.T) {
+func TestPrefixPreservesUntrimmedBytes(t *testing.T) {
 	for _, test := range []struct {
 		text  string
 		limit int
@@ -18,5 +18,14 @@ func TestPrefixPreservesWebPreviewBytes(t *testing.T) {
 		if got := Prefix(test.text, test.limit); got != test.want {
 			t.Errorf("Prefix(%q, %d) = %q, want %q", test.text, test.limit, got, test.want)
 		}
+	}
+}
+
+func TestValidPrefixValidatesEvenWhenTextFits(t *testing.T) {
+	if got := ValidPrefix("a\xffb", 8); got != "a" {
+		t.Errorf("ValidPrefix returned %q, want %q", got, "a")
+	}
+	if got := ValidPrefix("a界b", 3); got != "a" {
+		t.Errorf("ValidPrefix returned %q, want %q", got, "a")
 	}
 }

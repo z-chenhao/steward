@@ -2,9 +2,9 @@ package ocr
 
 import (
 	"encoding/json"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/media/ocr/tsvv1"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 type Word = tsvv1.Word
@@ -38,7 +38,7 @@ func parseTSV(raw []byte, width, height int, languages []string) (Document, erro
 func (d Document) Preview(ref string) string {
 	d.DocumentRef = ref
 	if len(d.Text) > 2048 {
-		d.Text = clip(d.Text, 2048)
+		d.Text = textlimit.Prefix(d.Text, 2048)
 		d.Truncated = true
 	}
 	if len(d.Words) > 16 {
@@ -49,17 +49,10 @@ func (d Document) Preview(ref string) string {
 	}
 	for i := range d.Words {
 		if len(d.Words[i].Text) > 128 {
-			d.Words[i].Text = clip(d.Words[i].Text, 128)
+			d.Words[i].Text = textlimit.Prefix(d.Words[i].Text, 128)
 			d.Truncated = true
 		}
 	}
 	raw, _ := json.Marshal(d)
 	return string(raw)
-}
-func clip(s string, n int) string {
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
 }

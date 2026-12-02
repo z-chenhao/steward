@@ -3,7 +3,7 @@ package webaccess
 import (
 	"context"
 
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 

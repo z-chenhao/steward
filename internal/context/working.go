@@ -2,10 +2,10 @@ package context
 
 import (
 	"encoding/json"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/prompt"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 type Budget struct {
@@ -186,14 +186,14 @@ func SummaryRequestWithInstructions(sources, anchors []llm.Message, budget int, 
 			// authorized archive. Summary text and user instructions stay intact.
 			evidence := m.Role == "tool" || m.Origin == "runtime" && m.Source != nil && m.Source.Kind != "working_state" && m.Source.Kind != "previous_main_state" && m.Source.Kind != "task_instruction"
 			if evidence && len(m.Text) > 2400 {
-				m.Text = clipText(m.Text, 2400) + "\n[excerpt truncated; original retained]"
+				m.Text = textlimit.Prefix(m.Text, 2400) + "\n[excerpt truncated; original retained]"
 			}
 			m.ImageRefs = nil
 			if len(m.ToolCalls) > 0 {
 				m.ToolCalls = append([]llm.ToolCall(nil), m.ToolCalls...)
 				for j := range m.ToolCalls {
 					if len(m.ToolCalls[j].Arguments) > 2400 {
-						m.ToolCalls[j].Arguments = clipText(m.ToolCalls[j].Arguments, 2400) + " [excerpt truncated]"
+						m.ToolCalls[j].Arguments = textlimit.Prefix(m.ToolCalls[j].Arguments, 2400) + " [excerpt truncated]"
 					}
 				}
 			}
@@ -217,15 +217,4 @@ func SummaryRequestWithInstructions(sources, anchors []llm.Message, budget int, 
 	raw, _ := json.Marshal(selected)
 	base[1].Text = prefix + string(raw)
 	return base, len(selected), nil
-}
-
-func clipText(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
 }

@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/webcontent"
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 )
 
 // The plugin and the historical caller each supply their own source operation.

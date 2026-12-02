@@ -85,7 +85,7 @@ func TavilyExtractCase() rsi.Case {
 }
 
 func WebVersionCases(version string) []rsi.Case {
-	if version != "1.0.3" && version != webaccess.PackageVersion {
+	if version != "1.0.3" && version != "1.0.4" && version != webaccess.PackageVersion {
 		return nil
 	}
 	const url = "https://www.gov.cn/"

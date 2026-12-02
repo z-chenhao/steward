@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 

@@ -12,6 +12,8 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
+const PackageVersion = "1.0.2"
+
 func Plugin() rsiplugin.Handlers {
 	input := func(ctx context.Context, c rsiplugin.Call) ([]byte, error) {
 		var req contract.Request
@@ -23,7 +25,7 @@ func Plugin() rsiplugin.Handlers {
 		}
 		return rsiplugin.ReadInput(ctx, c.Inputs[0])
 	}
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.1", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: PackageVersion, Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){
 		contract.Contract: func(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
 			raw, err := input(ctx, c)
 			if err != nil {

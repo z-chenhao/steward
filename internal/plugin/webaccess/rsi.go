@@ -11,7 +11,7 @@ import (
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
-const PackageVersion = "1.0.4"
+const PackageVersion = "1.0.5"
 
 // These are repository-private, experimental consumer DTOs. They project only
 // existing public search arguments/source facts, not Config, credential refs,

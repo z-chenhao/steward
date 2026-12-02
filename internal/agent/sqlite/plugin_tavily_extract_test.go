@@ -17,8 +17,8 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm/memory"
 	"github.com/z-chenhao/assistant/internal/plugin/webaccess"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
-	"github.com/z-chenhao/assistant/internal/webcontent/textlimit"
 )
 
 const tavilyFixtureSecret = "unit-test-tavily-credential"

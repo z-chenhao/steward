@@ -126,7 +126,7 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 			if version == "1.14.0" {
 				code = strings.Replace(code, "TextBytes: len(textlimit.Prefix(page.Page.Text, 4096))", "TextBytes: len(page.Page.Text)+(1<<20)", 1)
-				code = strings.Replace(code, `"github.com/z-chenhao/assistant/internal/webcontent/textlimit"`, "", 1)
+				code = strings.Replace(code, `"github.com/z-chenhao/assistant/internal/textlimit"`, "", 1)
 			}
 		} else if name == "normalize_policy.go" {
 			if version == "1.0.1" || version == "1.0.2" {

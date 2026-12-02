@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/recall"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 const semanticSchema = `
@@ -377,12 +377,7 @@ func (s *Store) SemanticCandidates(ctx context.Context, scope recall.Scope, floo
 	if count <= 128 {
 		return s.SemanticContext(ctx, scope, floor)
 	}
-	if len(text) > 4000 {
-		text = text[:4000]
-		for !utf8.ValidString(text) {
-			text = text[:len(text)-1]
-		}
-	}
+	text = textlimit.Prefix(text, 4000)
 	if strings.TrimSpace(text) == "" {
 		return []memory.Fact{}, nil
 	}
