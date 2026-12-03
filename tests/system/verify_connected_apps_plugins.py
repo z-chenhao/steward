@@ -84,7 +84,7 @@ def verify_meeting(evidence, environment, report):
             'meeting preparation did not pass against bundled Host and owned API peer: ' + meeting.stdout[-5000:] + meeting.stderr[-2000:])
     report['checks'].append(dict(readonly_next_day_meeting=True, both_source_links=True, revoked_between_reads=True))
     brief_test = 'TestDailyBriefProductionWorkbenchAndRevocation'
-    brief_env = dict(environment, STEWARD_DAILY_BRIEF_EVIDENCE=str(evidence.parent / 'daily-brief'))
+    brief_env = dict(environment, STEWARD_DAILY_BRIEF_EVIDENCE=str(evidence.resolve().parent / 'daily-brief'))
     brief = owned_run(['go', 'test', '-race', '-json', './internal/app', '-run', '^' + brief_test + '$',
                        '-count=1', '-timeout=10m'], cwd=ROOT, env=brief_env, capture_output=True, text=True, timeout=660)
     brief_log = evidence.with_name(evidence.stem + '-daily-brief-go.jsonl')
@@ -160,7 +160,7 @@ if __name__ == '__main__':
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--evidence', type=Path, required=True)
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--bootstrap-only', action='store_true', help='Run the default CLI and meeting checks')
+    selection.add_argument('--bootstrap-only', action='store_true', help='Run the default CLI, meeting, and daily brief checks')
     selection.add_argument('--mode-pair', type=int, choices=range(1, len(MODE_PAIRS) + 1),
                            help='Run two production lifecycle modes')
     args = parser.parse_args()
