@@ -182,7 +182,7 @@ func (r *Runs) manageAutomation(ctx context.Context, tx *sql.Tx, key string, q a
 				var epoch, v int64
 				err = tx.QueryRowContext(ctx, `SELECT status,task_epoch,version FROM task WHERE task_id=?`, taskID.String).Scan(&status, &epoch, &v)
 				if err == nil && (status == "active" || status == "paused") {
-					err = r.stopTask(ctx, tx, taskID.String, "cancelled", epoch, v)
+					err = r.host.stopTask(ctx, tx, taskID.String, "cancelled", epoch, v)
 				}
 			}
 		} else {

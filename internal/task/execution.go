@@ -26,9 +26,11 @@ type ExecutionList struct {
 }
 type ExecutionDetail struct {
 	Execution
-	Description     string
-	ProgressSummary string
-	RecentRuns      []Execution
-	Instructions    []Instruction
-	Messages        []conversation.Message
+	Branch            *Branch
+	ForkableSequences map[int64]bool
+	Description       string
+	ProgressSummary   string
+	RecentRuns        []Execution
+	Instructions      []Instruction
+	Messages          []conversation.Message
 }

@@ -16,8 +16,15 @@ import (
 //go:embed web-workbench-owner-v1.0.7.json
 var webWorkbenchOwner []byte
 
+//go:embed web-workbench-owner-v1.0.10.json
+var webWorkbenchReleaseOwner []byte
+
 func WebWorkbenchCase(version string) (rsi.Case, error) {
 	var c rsi.Case
+	if version == "1.0.10" {
+		err := json.Unmarshal(webWorkbenchReleaseOwner, &c)
+		return c, err
+	}
 	if err := json.Unmarshal(webWorkbenchOwner, &c); err != nil {
 		return c, err
 	}

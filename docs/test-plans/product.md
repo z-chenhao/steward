@@ -191,7 +191,7 @@ python3 tests/system/runner.py --binary bin/steward --journey first-reply \
 | `--journey` | 从真实入口验证的行为 | 门禁和可核对结果 |
 | --- | --- | --- |
 | `first-reply` | 安装发行包、首次配置和对话、进程崩溃后继续。缺失随包发行的必需插件时，首次 Artifact 写入被拒绝 | `startup` 的真实 CLI、选中的组合、Artifact 和恢复后的最终回复 |
-| `delegated-work` | 通过 Main 启动 Task、委派 Child、交付成果 | `main`、`tasks`、`children`、`artifacts` 的交接、子任务状态和可读产物 |
+| `delegated-work` | 通过 Main 启动 Task、委派 Child、交付成果、从已交付回复分叉 | `main`、`tasks`、`task-branch`、`children`、`artifacts` 的交接、子任务状态和可读产物 |
 | `approved-effects` | 工具获批后执行，未知结果在恢复时保持原身份和尝试次数 | `tools` 的 `unknown_without_evidence_retained`，以及 `codemode`、`code-recovery` 的执行与恢复回执 |
 | `coding-handoff` | 启用工作区、隔离候选、核对审阅报告与已观察的 PR 提交 | `capabilities` 的 `task-code-environments`、`task-code-recovery`、`task-code-exact-report` |
 | `model-recovery` | 换版、回退模型插件后直接在 Chat 发送，原模型收到请求且回复送达 | `model-menu-plugins` 的 `recovery_send`、首个交互截图和请求观察 |

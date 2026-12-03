@@ -16,7 +16,7 @@ import (
 )
 
 func (r *Runs) ConfigureContext(p contextbuilder.Policy) { r.contextPolicy = p }
-func (r *Runs) freezeContext(ctx context.Context, tx *sql.Tx, id string) error {
+func (r *Runs) freezeContext(ctx context.Context, tx *sql.Tx, id string, taskScoped bool) error {
 	p := r.contextPolicy
 	if !p.Valid() {
 		p = contextbuilder.DefaultPolicy()
@@ -42,7 +42,8 @@ func (r *Runs) freezeContext(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	p.ContextualRecall = true
 	p.InputRecall = true
-	p.LayeredMemory = r.memory != nil && r.vault.Ref != ""
+	p.TaskScopedEvidence = taskScoped
+	p.LayeredMemory = !taskScoped && r.memory != nil && r.vault.Ref != ""
 	raw, _ := encoded(p)
 	var parent sql.NullString
 	if e := tx.QueryRowContext(ctx, `SELECT parent_run_id FROM run WHERE run_id=?`, id).Scan(&parent); e != nil {

@@ -301,7 +301,7 @@ func testFeedbackLateMainCannotUndoStop(t *testing.T, managed bool) {
 				if mode == "cancel" {
 					status = "cancelled"
 				}
-				return r.stopTask(context.Background(), tx, id, status, epoch, version)
+				return r.host.stopTask(context.Background(), tx, id, status, epoch, version)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -358,7 +358,7 @@ func testFeedbackCurrentSourceCannotSwitchTargetOrCause(t *testing.T, managed bo
 					if err := tx.QueryRow(`SELECT task_id,task_epoch,version FROM task WHERE task_ref=?`, ref).Scan(&id, &epoch, &version); err != nil {
 						return err
 					}
-					return r.stopTask(context.Background(), tx, id, "paused", epoch, version)
+					return r.host.stopTask(context.Background(), tx, id, "paused", epoch, version)
 				}); err != nil {
 					t.Fatal(err)
 				}

@@ -24,6 +24,19 @@ function keepFeedbackDraft(form:HTMLFormElement,message:string){
  details.append(label,saved);status.append(details);
 }
 
+function liveChildMarkup(id:string,child:Element):string{
+ const html=child.outerHTML;
+ if(id!=='task-messages')return html;
+ // A branch request key belongs to the rendered form. A poll can offer a
+ // different key for the same action while the user still has the first form.
+ const key=child.querySelector('form[action="/task/branch"] input[type="hidden"][name="source_id"]');
+ if(!key)return html;
+ const field=key.cloneNode();
+ if(!(field instanceof Element))return html;
+ field.removeAttribute('value');
+ return html.replace(key.outerHTML,field.outerHTML);
+}
+
 // Cache Host markup, not React's enhanced DOM. Stable keyed islands retain
 // their component state, focus and nodes when unrelated content changes.
 function regionPatcher(ids:readonly string[],scope:ParentNode=document){
@@ -31,7 +44,7 @@ function regionPatcher(ids:readonly string[],scope:ParentNode=document){
  const markup=new Map<string,string>();
  for(const id of ids){
   const region=scope.querySelector<HTMLElement>('#'+id);
-  if(region){markup.set(id,region.innerHTML);for(const child of region.children)originals.set(child,child.outerHTML)}
+  if(region){markup.set(id,region.innerHTML);for(const child of region.children)originals.set(child,liveChildMarkup(id,child))}
  }
  return (id:string,html:string)=>{
   const region=scope.querySelector<HTMLElement>('#'+id);
@@ -56,7 +69,7 @@ function regionPatcher(ids:readonly string[],scope:ParentNode=document){
    const retained=new Set<Element>();
    Array.from(parsed.content.children).forEach((incoming,i)=>{
     const key=(incoming as HTMLElement).dataset.liveKey??`position:${i}`;
-    const old=keyed.get(key),raw=incoming.outerHTML;
+    const old=keyed.get(key),raw=liveChildMarkup(id,incoming);
     let child=old&&originals.get(old)===raw?old:incoming;
     if(id==='execution-side'&&old instanceof HTMLDetailsElement&&incoming instanceof HTMLDetailsElement)incoming.open=old.open;
     if(id==='conversation-messages'&&old&&child!==old&&retainProjectionNodes(old,incoming))child=old;

@@ -20,3 +20,12 @@ func artifactCases() []rsi.Case {
 func artifactBodyCase() rsi.Case {
 	return rsi.Case{InstanceID: "artifact-workbench", Contract: contract.BodyMatch, Input: json.RawMessage(`{"query":"clause"}`), Inputs: []rsi.InputData{{ID: contract.BodyInput, Data: []byte("private clause seven")}}, Expected: json.RawMessage(`{"match":true}`)}
 }
+
+func ArtifactRevisionCases() []rsi.Case {
+	return []rsi.Case{
+		{InstanceID: "artifact-workbench", Contract: contract.Revision, Input: json.RawMessage(`{"media_type":"text/markdown; charset=UTF-8","byte_size":8,"unchanged":false}`), Inputs: []rsi.InputData{{ID: contract.RevisionInput, Data: []byte("# report")}}, Expected: json.RawMessage(`{"decision":"accept"}`)},
+		{InstanceID: "artifact-workbench", Contract: contract.Revision, Input: json.RawMessage(`{"media_type":"text/plain","byte_size":0,"unchanged":true}`), Inputs: []rsi.InputData{{ID: contract.RevisionInput, Data: []byte{}}}, Expected: json.RawMessage(`{"decision":"unchanged"}`)},
+		{InstanceID: "artifact-workbench", Contract: contract.Revision, Input: json.RawMessage(`{"media_type":"text/html","byte_size":8,"unchanged":false}`), Inputs: []rsi.InputData{{ID: contract.RevisionInput, Data: []byte("<script>")}}, Expected: json.RawMessage(`{"decision":"unsupported"}`)},
+		{InstanceID: "artifact-workbench", Contract: contract.Revision, Input: json.RawMessage(`{"media_type":"text/plain","byte_size":1,"unchanged":false}`), Inputs: []rsi.InputData{{ID: contract.RevisionInput, Data: []byte{0xff}}}, Expected: json.RawMessage(`{"decision":"unsupported"}`)},
+	}
+}

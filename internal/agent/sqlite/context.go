@@ -120,13 +120,15 @@ func (r *Runs) prepareWorkingContext(ctx context.Context, c agent.RunClaim, run 
 		}
 	}
 	remaining := min(budget.ModelBytes-contextbuilder.ModelSize(required), budget.FrameBytes-contextbuilder.Size(required))
-	recallBudget := max(0, min(16<<10, remaining/4))
-	in, e = r.recallMessages(ctx, c, run, in, recallBudget, p.ContextualRecall, p.InputRecall)
-	if e != nil {
-		return workingPreparation{}, e
-	}
-	if len(in) > 0 && in[len(in)-1].Source == nil && in[len(in)-1].Origin == "runtime" {
-		in[len(in)-1].Source = &llm.ContextSource{Kind: "recall", Ref: "recall:" + digest(fmt.Sprintf("%s:%d", run.ID, run.Checkpoint.Step))}
+	if !p.TaskScopedEvidence {
+		recallBudget := max(0, min(16<<10, remaining/4))
+		in, e = r.recallMessages(ctx, c, run, in, recallBudget, p.ContextualRecall, p.InputRecall)
+		if e != nil {
+			return workingPreparation{}, e
+		}
+		if len(in) > 0 && in[len(in)-1].Source == nil && in[len(in)-1].Origin == "runtime" {
+			in[len(in)-1].Source = &llm.ContextSource{Kind: "recall", Ref: "recall:" + digest(fmt.Sprintf("%s:%d", run.ID, run.Checkpoint.Step))}
+		}
 	}
 	input, _ := encoded(in)
 	var oldInput, oldPolicy, raw, provenance string

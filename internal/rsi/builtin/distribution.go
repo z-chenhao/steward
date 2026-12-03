@@ -8,6 +8,7 @@ import (
 	artifact "github.com/z-chenhao/assistant/internal/plugin/artifactworkbench/contract"
 	capabilityforms "github.com/z-chenhao/assistant/internal/plugin/capabilityforms/contract"
 	compact "github.com/z-chenhao/assistant/internal/plugin/contextcompact/contract"
+	brief "github.com/z-chenhao/assistant/internal/plugin/dailybrief/contract"
 	docx "github.com/z-chenhao/assistant/internal/plugin/docxreader/contract"
 	feishuchat "github.com/z-chenhao/assistant/internal/plugin/feishuchat/contract"
 	github "github.com/z-chenhao/assistant/internal/plugin/githubfollowup/contract"
@@ -18,6 +19,7 @@ import (
 	referencepricing "github.com/z-chenhao/assistant/internal/plugin/referencepricing/contract"
 	schedule "github.com/z-chenhao/assistant/internal/plugin/schedule/contract"
 	servicewatchdog "github.com/z-chenhao/assistant/internal/plugin/servicewatchdog/contract"
+	taskbranch "github.com/z-chenhao/assistant/internal/plugin/taskbranch/contract"
 	terminalinterface "github.com/z-chenhao/assistant/internal/plugin/terminalinterface/contract"
 	discovery "github.com/z-chenhao/assistant/internal/plugin/tooldiscovery/contract"
 	webworkbench "github.com/z-chenhao/assistant/internal/plugin/webworkbench/contract"
@@ -40,8 +42,10 @@ func bundledPlugins(d *Directories) []bundledPlugin {
 		{"evidence-reader", "steward.evidence-reader", &d.Evidence},
 		{"skill-library", "steward.skill-library", &d.Skills},
 		{"meeting-preparation", "steward.meeting-preparation", &d.MeetingPreparation},
+		{"daily-brief", brief.PluginID, &d.DailyBrief},
 		{"experience-learning", "steward.experience-learning", &d.Experience},
 		{"task-control", "steward.task-control", &d.Task},
+		{"task-branch", taskbranch.PluginID, &d.TaskBranch},
 		{"task-progress", "steward.task-progress", &d.Progress},
 		{"task-feedback", "steward.task-feedback", &d.Feedback},
 		{"delegation", "steward.delegation", &d.Delegation},

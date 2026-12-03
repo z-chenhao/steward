@@ -68,6 +68,36 @@ func safeWorkbenchDOM(source string, p page) bool {
 					return false
 				}
 				expected = map[string]string{"task_ref": d.TaskRef, "epoch": strconv.FormatInt(d.Epoch, 10), "scope": rule.Scope, "version": strconv.FormatInt(rule.Version, 10), "workbench_revision": p.Workbench.ReaderRevision}
+			case "/task/branch":
+				if p.Tasks == nil {
+					return false
+				}
+				var ref string
+				if p.Tasks.Detail != nil {
+					ref = p.Tasks.Detail.TaskRef
+				} else if p.Tasks.Execution != nil {
+					ref = p.Tasks.Execution.TaskRef
+				}
+				var sourceID string
+				for n := form.FirstChild; n != nil; n = n.NextSibling {
+					if n.Data == "input" && attr(n, "name") == "source_id" {
+						sourceID = attr(n, "value")
+					}
+				}
+				for _, m := range p.Tasks.Messages {
+					if m.ForkKey != "" && m.ForkKey == sourceID {
+						expected = map[string]string{"task_ref": ref, "source_id": sourceID, "sequence": strconv.FormatInt(m.Sequence, 10)}
+						break
+					}
+				}
+				if ref == "" || len(expected) == 0 {
+					return false
+				}
+			case "/task/branch/continue":
+				if p.Tasks == nil || p.Tasks.Detail == nil || p.Tasks.Branch == nil || p.Tasks.Branch.Source == nil {
+					return false
+				}
+				expected = map[string]string{"task_ref": p.Tasks.Detail.TaskRef, "source_id": p.SourceID}
 			case "/task/feedback":
 				ref := ""
 				var scan func(*html.Node)

@@ -13,6 +13,7 @@ import (
 	agentsqlite "github.com/z-chenhao/assistant/internal/agent/sqlite"
 	artifact "github.com/z-chenhao/assistant/internal/plugin/artifactworkbench/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/internal/rsi/builtin"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
@@ -23,7 +24,7 @@ func changedArtifactPackage(t *testing.T) string {
 	directory := t.TempDir()
 	replacements := map[string]string{}
 	for file, changes := range map[string][][2]string{
-		"plugin.go": {{`Version: "1.0.2"`, `Version: "1.1.0"`}},
+		"plugin.go": {{`Version: "1.0.3"`, `Version: "1.1.0"`}},
 		"recipe.go": {{"days = 30", "days = 14"}, {"limit = 4096", "limit = 2048"}},
 		"search.go": {{"h := selectionHeap{newest: true}", "h := selectionHeap{}"}, {"h := selectionHeap{}\n\tfor index := 0; index < request.Count; index++ {\n\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn contract.Selection{}, err\n\t\t}\n\t\trow, err := contract.ReadCleanupRow(input)", "h := selectionHeap{newest: true}\n\tfor index := 0; index < request.Count; index++ {\n\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn contract.Selection{}, err\n\t\t}\n\t\trow, err := contract.ReadCleanupRow(input)"}},
 	} {
@@ -94,7 +95,11 @@ func artifactOwnerCases() []rsi.Case {
 func artifactOwnerDecision(t *testing.T, f *fixture, graph rsi.ResolvedGraph, label string, cases []rsi.Case) (rsi.Activation, error) {
 	t.Helper()
 	ctx := context.Background()
-	policy := rsi.Policy{ID: "artifact-policy-" + label, AllowedContracts: []string{artifact.Recipe, artifact.Read, artifact.Search, artifact.Cleanup, artifact.BodyMatch}, AllowedRequests: []string{"input.read"}, Cases: cases}
+	revisions := builtin.ArtifactRevisionCases()
+	for i := range revisions {
+		revisions[i].InstanceID = "artifact"
+	}
+	policy := rsi.Policy{ID: "artifact-policy-" + label, AllowedContracts: []string{artifact.Recipe, artifact.Read, artifact.Search, artifact.Cleanup, artifact.BodyMatch, artifact.Revision}, AllowedRequests: []string{"input.read"}, Cases: append(append([]rsi.Case{}, cases...), revisions...)}
 	if err := f.host.Store.PutPolicy(ctx, policy); err != nil {
 		t.Fatal(err)
 	}

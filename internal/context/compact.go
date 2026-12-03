@@ -10,6 +10,7 @@ import (
 )
 
 type Policy struct {
+	TaskScopedEvidence bool `yaml:"-" json:"task_scoped_evidence,omitempty"`
 	SeparateEvidence   bool `yaml:"-" json:"separate_evidence,omitempty"`
 	EvidenceReuse      bool `yaml:"-" json:"evidence_reuse,omitempty"`
 	MetadataNavigation bool `yaml:"-" json:"metadata_navigation,omitempty"`

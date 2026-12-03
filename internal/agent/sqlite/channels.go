@@ -46,6 +46,9 @@ func (s *Store) BindChannel(ctx context.Context, channel, subject, destination s
 			return agent.ErrConflict
 		}
 		b.Version++
+		if !enabled {
+			return s.revokeChannelBranches(ctx, tx, b.ID)
+		}
 		return nil
 	})
 	return b, err
@@ -183,7 +186,7 @@ func freezeMessageRoute(ctx context.Context, tx *sql.Tx, messageID, runID string
 		if err = tx.QueryRowContext(ctx, `SELECT channel,binding_id FROM channel_preference WHERE singleton=1`).Scan(&channel, &preferred); err != nil {
 			return err
 		}
-		if origin.trialTask != "" {
+		if origin.localTask != "" {
 			binding = origin.binding
 		} else if preferred.Valid {
 			binding = preferred.String

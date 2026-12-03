@@ -50,6 +50,7 @@ type Connection struct {
 }
 type State struct {
 	Meeting     *MeetingGrant     `json:"meeting_preparation,omitempty"`
+	DailyBrief  *DailyBriefGrant  `json:"daily_brief,omitempty"`
 	Revision    int64             `json:"-"`
 	KeyRef      string            `json:"key_ref"`
 	UserID      string            `json:"user_id"`

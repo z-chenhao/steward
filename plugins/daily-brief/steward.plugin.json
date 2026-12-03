@@ -1,0 +1,140 @@
+{
+  "protocol": "steward-rsi-plugins/0.1",
+  "plugin_id": "steward.daily-brief",
+  "version": "1.0.0",
+  "feature_ids": [
+    "F-094"
+  ],
+  "runtime": {
+    "entry": "plugin",
+    "timeout_ms": 30000
+  },
+  "files": [],
+  "provides": [
+    {
+      "contract": "steward.daily-brief/1",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "meetings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "time": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "title",
+                "time"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "mail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "time": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "title",
+                "time"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "meetings",
+          "mail"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "meetings": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 19
+            },
+            "maxItems": 20
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mail": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "question",
+                    "request"
+                  ]
+                },
+                "meeting": {
+                  "type": "integer",
+                  "minimum": -1,
+                  "maximum": 19
+                }
+              },
+              "required": [
+                "mail",
+                "reason",
+                "meeting"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "meetings",
+          "decisions"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "state": {
+    "version": 1,
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "initial": {}
+  },
+  "requests": []
+}

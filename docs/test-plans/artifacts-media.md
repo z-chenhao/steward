@@ -27,6 +27,17 @@
 | [F-012](../features/artifacts-media.md#f-012) | 验证读回字节与哈希、作用域、保留期、并发保存、删除和重启恢复。 | 保护已接通的限定范围；Live/配置另行验证 |
 | [F-013](../features/artifacts-media.md#f-013) | 通过真实消息入口上传图片，在最终供应商请求中验证图片存在，并验证无权限/不支持模型的行为。 | 实际浏览器/CLI → Artifact → Pi → HTTP，区分视觉与纯文本 |
 | [F-014](../features/artifacts-media.md#f-014) | 逐格式验证可获取的内容、原始文件关联、失败反馈和实际任务输出；质量由独立评测衡量。 | DOCX 已有真实上传和 Agent 读取路径，其他格式逐项验收 |
+| [F-080](../features/artifacts-media.md#f-080) | 从原 Task 的已交付文件保存、下载和回看修订，验证重启、原引用、并发冲突、重复提交和权限撤销。 | 首轮手动文本修订。选区改写、富文本和共享留待后续验收。 |
+
+<a id="f-080-task-文本修订"></a>
+
+## F-080 Task 文本修订
+
+参照产品的用户动作是打开已有交付物、直接更改、保留旧稿并导出当前稿。Steward 保持 Task 和已有 Artifact 引用的身份，受当前 Web 与文件授权限制。
+
+- `TestArtifactRevisionActualTaskBrowser` 从有原交付消息的 Task 详情与执行记录进入真实浏览器预览，检查 Markdown／纯文本、桌面／窄屏／明暗主题、无需脚本的表单、编辑前正文、相同提交反馈、冲突草稿、旧稿与最新版打开、普通下载及重启后的同一引用。Web 解绑期间读写失败，重新绑定后的旧表单也失效。使用 `make test-browser-web` 或为该测试设置 `STEWARD_TEST_APP_BROWSER=1` 运行，证据目录可通过 `STEWARD_ARTIFACT_REVISION_EVIDENCE` 指定。
+- `TestArtifactRevisionConcurrentRetriesAreAtomic` 让三个已暂存提交同时争夺同一父版，验证一个新版本、相同提交复用、不同正文冲突，以及三代版本、原字节和 Task 作用域。
+- `TestArtifactRevisionLateRevocationAndPolicyVersions` 在插件裁决和暂存之后触发 Forget、Guardian 停机及 Web 解绑，检查 Artifact 表与版本关系均未接纳草稿。真实独立插件改变 Markdown 资格后，历史内容仍可读取，回退按选中版本恢复编辑，停用拒绝保存。SQLite 竞态跟随 `make test-artifact-plugins`。
 
 ## 层级与关键路径
 

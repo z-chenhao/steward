@@ -1,0 +1,62 @@
+{{define "daily-brief-page"}}
+<section class="workspace-page schedule-editor-page">
+ <div class="page-heading"><div><a class="text-link" href="/tasks/configurations">{{tr "Configurations"}}</a><h1>{{tr "Daily brief"}}</h1></div></div>
+ {{with .DailyBrief}}
+ {{if not .Available}}<p role="status">{{tr "The daily brief plugin is unavailable."}}</p>{{end}}
+ {{if .Revoked}}<p role="status">{{tr "Authorize your sources again to generate a brief."}}</p>{{end}}
+ {{if and .Grant .Available (not .Revoked)}}
+ <form class="form-panel detail-section" method="post" action="/tasks/automation/daily-brief">
+  <input type="hidden" name="grant" value="{{.Grant}}">
+  <div class="setting-row"><label for="brief-date">{{tr "Brief date"}} · {{.Zone}}</label><div class="setting-controls preference-controls"><input id="brief-date" name="date" type="date" required value="{{.Date}}"></div></div>
+  <div class="settings-actions"><button class="control-form-action" name="action" value="generate">{{tr "Generate brief"}}</button></div>
+ </form>
+ {{end}}
+ {{with .Report}}
+ <div aria-live="polite">
+  <p class="field-help">{{tr "Generated"}} <time>{{.Generated}}</time></p>
+  <section class="detail-section" aria-labelledby="brief-calendar-heading">
+   <h2 id="brief-calendar-heading">{{tr "Calendar meetings"}}</h2>
+   {{if eq .Calendar "unselected"}}<p>{{tr "No calendar selected."}}</p>
+   {{else if eq .Calendar "unavailable"}}<p>{{tr "The selected calendar is unavailable."}}</p>
+   {{else if and (eq .Calendar "empty") (not .CalendarLimited)}}<p>{{tr "No timed meetings in this window."}}</p>{{end}}
+   {{if .Meetings}}<ul>{{range .Meetings}}<li><time datetime="{{.DateTime}}">{{.Time}}</time> · {{template "brief-source-link" .}}</li>{{end}}</ul>{{end}}
+   {{if .CalendarLimited}}<p class="field-help">{{tr "Calendar coverage is partial."}}</p>{{end}}
+  </section>
+  <section class="detail-section" aria-labelledby="brief-mail-heading">
+   <h2 id="brief-mail-heading">{{tr "Possible decisions from incoming mail"}}</h2>
+   {{if eq .Mail "unselected"}}<p>{{tr "No mailbox selected."}}</p>
+   {{else if eq .Mail "unavailable"}}<p>{{tr "The selected mailbox is unavailable."}}</p>
+   {{else if and (eq .Mail "empty") (not .MailLimited)}}<p>{{tr "No questions or requests found in the mail subjects."}}</p>{{end}}
+   {{if .Decisions}}<ul>{{range .Decisions}}<li>
+    <time datetime="{{.DateTime}}">{{.Time}}</time> · {{template "brief-source-link" .BriefItem}}
+    <span class="field-help">{{if eq .Reason "question"}}{{tr "Question in subject"}}{{else}}{{tr "Request in subject"}}{{end}}</span>
+    {{with .Meeting}}<div>{{tr "Same topic as"}} {{template "brief-source-link" .}}</div>{{end}}
+   </li>{{end}}</ul>{{end}}
+   {{if .MailLimited}}<p class="field-help">{{tr "Mail coverage is partial."}}</p>{{end}}
+  </section>
+ </div>
+ {{end}}
+ <section class="detail-section" aria-labelledby="brief-sources-heading">
+  <h2 id="brief-sources-heading">{{tr "Brief sources"}}</h2>
+  {{if not .Calendars}}<p><a class="text-link" href="/settings/apps?app=googlecalendar">{{tr "Connect Google Calendar"}}</a></p>{{end}}
+  {{if not .Mailboxes}}<p><a class="text-link" href="/settings/apps?app=gmail">{{tr "Connect Gmail"}}</a></p>{{end}}
+  {{if and .Available (or .Calendars .Mailboxes)}}
+  <form id="brief-sources" class="form-panel" method="post" action="/tasks/automation/daily-brief">
+   <input type="hidden" name="revision" value="{{.Revision}}">
+   <div class="setting-row"><label for="brief-calendar">{{tr "Calendar account"}}</label><select id="brief-calendar" name="calendar"><option value="">{{tr "No calendar selected"}}</option>{{if .CalendarMissing}}<option value="{{.Calendar}}" selected>{{tr "Selected account unavailable"}}</option>{{end}}{{range .Calendars}}<option value="{{.ID}}" {{if eq .ID $.DailyBrief.Calendar}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+   <div class="setting-row"><label for="brief-mail">{{tr "Mail account"}}</label><select id="brief-mail" name="mail"><option value="">{{tr "No mailbox selected"}}</option>{{if .MailMissing}}<option value="{{.Mail}}" selected>{{tr "Selected account unavailable"}}</option>{{end}}{{range .Mailboxes}}<option value="{{.ID}}" {{if eq .ID $.DailyBrief.Mail}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+   <div class="setting-row"><label for="brief-zone">{{tr "Brief time zone"}}</label><div class="setting-controls preference-controls"><input id="brief-zone" name="zone" required maxlength="100" value="{{.Zone}}" autocomplete="off" placeholder="Asia/Shanghai"></div></div>
+   <p class="field-help">{{tr "For the selected day, allow up to 20 timed meetings from the primary calendar and metadata from up to 10 incoming Gmail messages. The mailbox address is used to link to Gmail. The brief appears only here."}}</p>
+  </form>
+  {{end}}
+  {{if .Grant}}<form id="brief-stop" method="post" action="/tasks/automation/daily-brief"><input type="hidden" name="revision" value="{{.Revision}}"></form>{{end}}
+  <div class="form-panel settings-actions">
+   {{if .Grant}}<button class="secondary control-form-action" form="brief-stop" name="action" value="stop">{{tr "Turn off brief"}}</button>{{end}}
+   {{if and .Available (or .Calendars .Mailboxes)}}<button class="control-form-action" form="brief-sources" name="action" value="authorize">{{tr "Allow read-only brief"}}</button>{{end}}
+  </div>
+ </section>
+ {{end}}
+</section>
+{{end}}
+
+{{define "brief-source-link"}}<a class="text-link" href="{{.Link}}" rel="noreferrer"><span>{{.Title}}</span><span aria-hidden="true"> ↗</span></a>{{end}}

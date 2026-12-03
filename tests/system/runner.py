@@ -18,7 +18,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
-CORE = ('startup', 'main', 'tasks', 'children', 'tools', 'artifacts', 'code-recovery',
+CORE = ('startup', 'main', 'tasks', 'task-branch', 'children', 'tools', 'artifacts', 'code-recovery',
         'local-provider', 'account', 'model-menu-plugins', 'feishu-plugins', 'capability-form-plugins', 'channels', 'intelligent-ui', 'ui-interactions')
 GATE_NAMES = (
     'capability-form-plugins',
@@ -54,6 +54,7 @@ GATE_NAMES = (
     'scheduling',
     'spend',
     'startup',
+    'task-branch',
     'task-control',
     'tasks',
     'terminal-input',
@@ -71,7 +72,7 @@ EXTENDED_GATE_ARGS = {'capabilities': ('--scenario-jobs', '2'),
 
 JOURNEYS = {
     'first-reply': ('startup',),
-    'delegated-work': ('main', 'tasks', 'children', 'artifacts'),
+    'delegated-work': ('main', 'tasks', 'task-branch', 'children', 'artifacts'),
     'approved-effects': ('tools', 'codemode', 'code-recovery'),
     'coding-handoff': ('capabilities',),
     'model-recovery': ('model-menu-plugins',),

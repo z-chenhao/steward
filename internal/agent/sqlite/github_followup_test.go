@@ -398,7 +398,7 @@ func TestGitHubUnbindAndForgetRevokeQueuedEvidence(t *testing.T) {
 				if operation == "cancel" {
 					stop = "cancelled"
 				}
-				err = s.Transaction(ctx, func(tx *sql.Tx) error { return r.stopTask(ctx, tx, taskID, stop, epoch, version) })
+				err = s.Transaction(ctx, func(tx *sql.Tx) error { return r.host.stopTask(ctx, tx, taskID, stop, epoch, version) })
 			}
 			if err != nil {
 				t.Fatal(err)

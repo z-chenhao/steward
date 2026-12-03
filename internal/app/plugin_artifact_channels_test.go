@@ -57,7 +57,7 @@ func artifactHTTPMediaPackage(t *testing.T) string {
 	directory := t.TempDir()
 	replace := map[string]string{}
 	for file, change := range map[string][2]string{
-		"plugin.go": {`Version: "1.0.2"`, `Version: "1.2.0"`},
+		"plugin.go": {`Version: "1.0.3"`, `Version: "1.2.0"`},
 		"recipe.go": {`[]string{"image", "audio", "video"}`, `[]string{"audio", "video"}`},
 	} {
 		path, err := filepath.Abs(filepath.Join("../plugin/artifactworkbench", file))
@@ -207,7 +207,7 @@ func TestArtifactDefaultProductionHTTPChannelsFreezeCreationTypeAcrossVersions(t
 		t.Fatal(err)
 	}
 	graph, err := host.Store.Graph(ctx, first.Revision)
-	if err != nil || len(graph.Graph.Bindings) != 41 {
+	if err != nil || len(graph.Graph.Bindings) != len(readDefaultOwnerInventory(t).Instances) {
 		t.Fatal("channel used partial composition", err)
 	}
 	var policyID string

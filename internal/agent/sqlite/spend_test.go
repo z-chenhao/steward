@@ -516,7 +516,7 @@ func TestSpendCancelledEpochRejectsApprovalAndLateUsage(t *testing.T) {
 		if err := tx.QueryRow(`SELECT task_id,task_epoch,version FROM task`).Scan(&id, &epoch, &version); err != nil {
 			return err
 		}
-		return r.stopTask(ctx, tx, id, "cancelled", epoch, version)
+		return r.host.stopTask(ctx, tx, id, "cancelled", epoch, version)
 	})
 	if err != nil {
 		t.Fatal(err)

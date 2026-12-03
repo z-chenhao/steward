@@ -41,6 +41,10 @@ func (s *Server) postFailure(w http.ResponseWriter, r *http.Request, cause error
 	path := "/"
 	query := url.Values{}
 	switch r.URL.Path {
+	case "/task/branch", "/task/branch/continue":
+		if ref := r.PostForm.Get("task_ref"); task.ValidRef(ref) {
+			path = taskURL(ref)
+		}
 	case "/task/github-rule":
 		if ref := r.PostForm.Get("task_ref"); task.ValidRef(ref) {
 			path = taskURL(ref)
@@ -105,6 +109,16 @@ func (s *Server) postFailure(w http.ResponseWriter, r *http.Request, cause error
 					p.FeedbackDraft = ""
 				}
 			}
+		}
+	}
+	if r.URL.Path == "/task/branch" {
+		p.Error = "Could not branch from this reply. Check that the source reply is still available."
+	}
+	if r.URL.Path == "/task/branch/continue" && p.Tasks != nil && p.Tasks.Branch != nil {
+		p.Error = "The instruction could not be sent. Check the task and try again."
+		p.Tasks.BranchDraft = r.PostForm.Get("instruction")
+		if key := r.PostForm.Get("source_id"); task.ValidBranchRequestKey(key) {
+			p.SourceID = key
 		}
 	}
 	if r.URL.Path == "/message" {
