@@ -92,7 +92,7 @@ func TestWebPluginImageActualUpgradeRetainedRunRollbackAndDisable(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := webImageSource(t, 2400, 1200)
+	source := webImageSource(t, 2400, 120)
 	fetches := 0
 	r.webContentFetch = func(c context.Context, _ webcontent.Config, url, mode string) (webaccess.Page, error) {
 		fetches++
@@ -134,7 +134,7 @@ func TestWebPluginImageActualUpgradeRetainedRunRollbackAndDisable(t *testing.T) 
 		if err != nil || config.Width != width || config.Height != height || "image/"+format != kind {
 			t.Fatal(config, format, err)
 		}
-		// The source's quarter-position is RGB(88,44,132). Sampling away from
+		// The source's quarter-position is RGB(88,30,118). Sampling away from
 		// wrapped channel edges tolerates JPEG/resampling variation while
 		// rejecting blank/substituted pixels that header checks cannot detect.
 		decoded, _, err := image.Decode(bytes.NewReader(data))
@@ -142,7 +142,7 @@ func TestWebPluginImageActualUpgradeRetainedRunRollbackAndDisable(t *testing.T) 
 			t.Fatal(err)
 		}
 		red, green, blue, _ := decoded.At(width/4, height/4).RGBA()
-		for index, pair := range [][2]int{{int(red / 257), 88}, {int(green / 257), 44}, {int(blue / 257), 132}} {
+		for index, pair := range [][2]int{{int(red / 257), 88}, {int(green / 257), 30}, {int(blue / 257), 118}} {
 			difference := pair[0] - pair[1]
 			if difference < -16 || difference > 16 {
 				t.Fatal("source image content lost", index, pair, kind)
@@ -151,28 +151,28 @@ func TestWebPluginImageActualUpgradeRetainedRunRollbackAndDisable(t *testing.T) 
 	}
 	native := queue("image-pre-service")
 	base, _ := selectWebVersion(t, h, status.Revision, "1.0.0", 5, 0)
-	check(native, 2000, 1000, "image/jpeg", "Image fetched (2000 x 1000)")
+	check(native, 2000, 100, "image/jpeg", "Image fetched (2000 x 100)")
 	old := queue("image-queued-original")
 	small, pkgSmall := selectWebVersion(t, h, base, "1.20.0", 5, 0)
-	check(old, 2000, 1000, "image/jpeg", "Image fetched (2000 x 1000)")
-	check(queue("image-smaller-new-recipe"), 1200, 600, "image/jpeg", "Evidence image (1200 x 600)")
+	check(old, 2000, 100, "image/jpeg", "Image fetched (2000 x 100)")
+	check(queue("image-smaller-new-recipe"), 1200, 60, "image/jpeg", "Evidence image (1200 x 60)")
 	retained := queue("image-retained-before-retirement")
 	pngRevision, pkgPNG := selectWebVersion(t, h, small, "1.21.0", 5, 0)
 	if err = h.Store.Retire(ctx, pkgSmall); err != nil {
 		t.Fatal(err)
 	}
-	check(retained, 1200, 600, "image/jpeg", "Evidence image (1200 x 600)")
-	check(queue("image-png-new-recipe"), 2000, 1000, "image/png", "Image fetched (2000 x 1000)")
+	check(retained, 1200, 60, "image/jpeg", "Evidence image (1200 x 60)")
+	check(queue("image-png-new-recipe"), 2000, 100, "image/png", "Image fetched (2000 x 100)")
 	activateDelegation(t, h, "image-rollback", pngRevision, base, "web-search-owner-1.0.0")
 	if err = h.Store.Retire(ctx, pkgPNG); err != nil {
 		t.Fatal(err)
 	}
-	check(queue("image-rollback-run"), 2000, 1000, "image/jpeg", "Image fetched (2000 x 1000)")
+	check(queue("image-rollback-run"), 2000, 100, "image/jpeg", "Image fetched (2000 x 100)")
 	retained = queue("image-retained-before-disable")
 	if _, err = h.Store.Deactivate(ctx, "image-disable", base); err != nil {
 		t.Fatal(err)
 	}
-	check(retained, 2000, 1000, "image/jpeg", "Image fetched (2000 x 1000)")
+	check(retained, 2000, 100, "image/jpeg", "Image fetched (2000 x 100)")
 	before := fetches
 	disabled := queue("image-disabled")
 	mustDrain(t, a)

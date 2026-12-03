@@ -186,7 +186,11 @@ export async function traceList(page,context,browser,url,evidence,facts,part='al
  await page.locator('.obs-tree [data-observation-id="generation:'+facts.generation+'"] a[aria-current="true"]').first().waitFor();
  await page.locator('.obs-selected-name').filter({hasText:'Model call'}).waitFor();await stage('model-selected');
  await page.locator('.obs-generation-metrics').waitFor();
- await page.getByRole('link',{name:'Input / Output',exact:true}).click();
+ const inputOutput=page.getByRole('link',{name:'Input / Output',exact:true});
+ const activeInputOutput=inputOutput.and(page.locator('[aria-current=page]'));
+ if(!await activeInputOutput.count())await inputOutput.click();
+ await activeInputOutput.waitFor();
+ await page.locator('.obs-io-input').waitFor();
  if(await page.locator('.obs-detail-tabs a').count()!==2)throw Error('observation repeated overlapping primary tabs');
  if(await sheet.getByText('Trace metrics',{exact:true}).count())throw Error('trace repeats a second metrics footer');
  await traceTimeline(page,evidence);

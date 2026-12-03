@@ -3,12 +3,14 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/prompt"
+	"github.com/z-chenhao/assistant/internal/rsi"
 	"github.com/z-chenhao/assistant/internal/task"
 )
 
@@ -170,7 +172,45 @@ func TestProgressExcludesChildrenLegacyAndInvalidProse(t *testing.T) {
 	testProgressExclusions(t, false)
 }
 func TestProgressPluginProgressExclusions(t *testing.T) { testProgressExclusions(t, true) }
+func progressExclusionModel(text string, clipped bool) func(llm.GenerationRequest) (llm.GenerationResult, error) {
+	return func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		last := req.Messages[len(req.Messages)-1]
+		if last.Role == "tool" || isFollowup(req) {
+			return llm.GenerationResult{Text: "Business result"}, nil
+		}
+		if !isRoot(req) {
+			return calls(task.ManageName, `{"operation":"create","task":"Root request"}`), nil
+		}
+		if last.Text == "Child request" {
+			result := calls("mcp__fixture__echo", `{"text":"PRIVATE_CHILD_TOOL_DATA"}`)
+			result.Text = "PRIVATE_CHILD_PROGRESS"
+			return result, nil
+		}
+		result := calls(agent.RunToolName, `{"task":"Child request"}`)
+		result.Text, result.Clipped = text, clipped
+		return result, nil
+	}
+}
+
 func testProgressExclusions(t *testing.T, managed bool) {
+	source, originalRuns, originalActor, originalProvider := childFixture(t)
+	if managed {
+		installProgressPlugin(t, source, originalRuns)
+	}
+	originalProvider.respond = progressExclusionModel("", false)
+	main := mustSubmit(t, originalActor, "prose", "Delegate")
+	if err := executeTaskRunID(t, originalActor, originalRuns, main.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if scalar(t, source, `SELECT count(*) FROM run WHERE worker_position='root' AND status='queued'`) != 1 {
+		t.Fatal("Main did not prepare the original queued Root")
+	}
+	seed := snapshotLoopDatabases(t, source)
+	if managed {
+		if err := os.CopyFS(rsi.NewCatalog(seed).Root, os.DirFS(rsi.NewCatalog(source.DataRoot()).Root)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		name, text, want           string
 		clipped, legacy, oldLayout bool
@@ -186,31 +226,16 @@ func testProgressExclusions(t *testing.T, managed bool) {
 		{name: "normalized", text: "已核对来源。\n\t 正在比较。", want: "已核对来源。 正在比较。"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, r, a, p := childFixture(t)
+			s, history := restoreLoopStores(t, seed)
+			registry := childFixtureRegistry(t, taskFixtureRegistry(t))
+			r := s.Runs(history, registry)
 			if managed {
-				installProgressPlugin(t, s, r)
+				catalog := rsi.NewCatalog(s.DataRoot())
+				catalog.Launcher = runtimeFeatureHost(t)
+				r.ConfigurePlugins(catalog)
 			}
-			p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-				last := req.Messages[len(req.Messages)-1]
-				if last.Role == "tool" || isFollowup(req) {
-					return llm.GenerationResult{Text: "Business result"}, nil
-				}
-				if !isRoot(req) {
-					return calls(task.ManageName, `{"operation":"create","task":"Root request"}`), nil
-				}
-				if last.Text == "Child request" {
-					result := calls("mcp__fixture__echo", `{"text":"PRIVATE_CHILD_TOOL_DATA"}`)
-					result.Text = "PRIVATE_CHILD_PROGRESS"
-					return result, nil
-				}
-				result := calls(agent.RunToolName, `{"task":"Child request"}`)
-				result.Text, result.Clipped = tc.text, tc.clipped
-				return result, nil
-			}
-			main := mustSubmit(t, a, "prose", "Delegate")
-			if err := executeTaskRunID(t, a, r, main.RunID); err != nil {
-				t.Fatal(err)
-			}
+			p := &loopProvider{store: s, respond: progressExclusionModel(tc.text, tc.clipped)}
+			a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 			if tc.legacy || tc.oldLayout {
 				// Construct frozen progress policy before section consolidation:
 				// either no opt-in or the previous standalone guidance section.

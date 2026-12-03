@@ -181,6 +181,7 @@ func TestRestartAdmissionAndCloseDuringHandshake(t *testing.T) {
 func TestInternalAcknowledgementTimeoutCleansGeneration(t *testing.T) {
 	for _, mode := range []string{"start", "continue", "cancel-stalls"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			fixture := "delayed-ack"
 			if mode == "cancel-stalls" {
 				fixture = mode

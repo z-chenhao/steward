@@ -13,6 +13,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm"
 	artifactcontract "github.com/z-chenhao/assistant/internal/plugin/artifactworkbench/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
 
 // Combine two real independently sealed producers through the ordinary owner
@@ -29,21 +30,14 @@ func artifactCodingComposition(t *testing.T, s *Store, runs *Runs) (rsi.Host, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, artifactHost := artifactOwnerFixture(t)
-	artifactSelected, err := artifactHost.Store.Status(ctx)
+	pkg, err := host.Install(ctx, sealRuntimeFeaturePackage(t, "artifact-workbench"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifactGraph, err := artifactHost.Store.Graph(ctx, artifactSelected.Revision)
-	if err != nil || len(artifactGraph.Graph.Bindings) != 1 {
-		t.Fatal(err)
-	}
-	binding := artifactGraph.Graph.Bindings[0]
-	pkg, err := host.Install(ctx, artifactHost.Catalog.Path(binding.PackageDigest))
-	if err != nil || pkg.Digest != binding.PackageDigest {
-		t.Fatal("composition substituted the actual Artifact package", err)
-	}
-	graph.Graph.Bindings = append(graph.Graph.Bindings, binding)
+	graph.Graph.Bindings = append(graph.Graph.Bindings, rsiplugin.Binding{
+		InstanceID: "artifact-workbench", PackageDigest: pkg.Digest, Config: json.RawMessage("{}"),
+		StateNamespace: "artifact-workbench", StateVersion: 1,
+	})
 	combined, err := host.Prepare(ctx, graph.Graph)
 	if err != nil {
 		t.Fatal(err)

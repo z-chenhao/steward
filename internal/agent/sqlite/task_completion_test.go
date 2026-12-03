@@ -10,6 +10,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/agent"
 	"github.com/z-chenhao/assistant/internal/llm"
 	"github.com/z-chenhao/assistant/internal/task"
+	"github.com/z-chenhao/assistant/internal/tool"
 )
 
 func assertCompleteRejected(t *testing.T, s *Store, r *Runs, a agent.Actor, key string) {
@@ -26,19 +27,81 @@ func assertCompleteRejected(t *testing.T, s *Store, r *Runs, a agent.Actor, key 
 	}
 }
 
+func orderTaskCompletion(t *testing.T, ctx context.Context, first string) func(tool.Event) {
+	t.Helper()
+	laterReady := make(chan struct{})
+	firstFinished := make(chan struct{})
+	return func(event tool.Event) {
+		request, err := task.ParseManage(event.Call.Arguments)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if request.Operation == first {
+			switch event.Kind {
+			case "tool_execution_start":
+				select {
+				case <-laterReady:
+				case <-ctx.Done():
+					t.Error(ctx.Err())
+				}
+			case "tool_execution_end":
+				close(firstFinished)
+			}
+		} else if event.Kind == "tool_execution_start" {
+			close(laterReady)
+			select {
+			case <-firstFinished:
+			case <-ctx.Done():
+				t.Error(ctx.Err())
+			}
+		}
+	}
+}
+
 func TestTaskCompleteRacesAppend(t *testing.T) {
-	for range 10 {
-		s, r, a := controlPolicyFixture(t, nil, "ongoing")
-		controlMain(t, r, a, "create", "create")
-		mustDrain(t, a)
-		controlMain(t, r, a, "race", "complete-race")
-		if scalar(t, s, `SELECT count(*) FROM task WHERE status='active' AND task_epoch=2 AND completion_policy='ongoing'`) != 1 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 || scalar(t, s, `SELECT count(*) FROM run WHERE kind='worker' AND status IN ('queued','running','waiting')`) != 1 {
-			t.Fatal("complete/append race lost work or left an invalid state")
-		}
-		mustDrain(t, a)
-		if scalar(t, s, `SELECT count(*) FROM task WHERE status='active' AND task_epoch=2`) != 1 || scalar(t, s, `SELECT count(*) FROM task_update`) != 2 {
-			t.Fatal("new epoch lost result")
-		}
+	source, runs, actor := controlPolicyFixture(t, nil, "ongoing")
+	controlMain(t, runs, actor, "create", "create")
+	mustDrain(t, actor)
+	seed := snapshotLoopDatabases(t, source)
+	for _, scenario := range []struct{ name, first string }{
+		{"concurrent", ""},
+		{"complete_first", "complete"},
+		{"append_first", "append"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			s, r, a := restoreControlPolicyFixture(t, seed, "ongoing")
+			if scenario.first == "" {
+				controlMain(t, r, a, "race", "complete-race")
+			} else {
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				receipt := mustSubmit(t, a, "race", "complete-race")
+				c, err := r.Claim(ctx, receipt.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sink := orderTaskCompletion(t, ctx, scenario.first)
+				if err := executeTaskRunWithToolEvents(t, a, r, ctx, c, sink); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			accepted := scalar(t, s, `SELECT count(*) FROM task_invocation i JOIN tool_invocation v USING(invocation_id)
+                WHERE json_extract(v.arguments_json,'$.operation')='complete'`)
+			rejected := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name=?
+                AND json_extract(arguments_json,'$.operation')='complete' AND json_extract(result_json,'$.error.code')='INVALID_ARGUMENT'`, task.ManageName)
+			if accepted+rejected != 1 || (scenario.first == "complete" && accepted != 1) || (scenario.first == "append" && rejected != 1) {
+				t.Fatal("completion did not respect the queued Root", scenario.first, accepted, rejected)
+			}
+			if scalar(t, s, `SELECT count(*) FROM task WHERE status='active' AND task_epoch=2 AND completion_policy='ongoing'`) != 1 || scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 || scalar(t, s, `SELECT count(*) FROM run WHERE kind='worker' AND status IN ('queued','running','waiting')`) != 1 {
+				t.Fatal("complete/append race lost work or left an invalid state")
+			}
+			mustDrain(t, a)
+			if scalar(t, s, `SELECT count(*) FROM task WHERE status='active' AND task_epoch=2`) != 1 || scalar(t, s, `SELECT count(*) FROM task_update`) != 2 {
+				t.Fatal("new epoch lost result")
+			}
+		})
 	}
 }
 
@@ -92,11 +155,13 @@ func TestTaskCompleteIdlePoliciesDedupAndAppend(t *testing.T) {
 }
 
 func TestTaskCompleteRejectsNonActiveAndLiveTrees(t *testing.T) {
+	source, runs, actor := controlPolicyFixture(t, nil, "ongoing")
+	controlMain(t, runs, actor, "create", "create")
+	seed := snapshotLoopDatabases(t, source)
 	for _, state := range []string{"paused", "cancelled", "queued", "running", "waiting", "child_queued", "child_waiting"} {
 		t.Run(state, func(t *testing.T) {
-			s, r, a := controlPolicyFixture(t, nil, "ongoing")
+			s, r, a := restoreControlPolicyFixture(t, seed, "ongoing")
 			ctx := context.Background()
-			controlMain(t, r, a, "create", "create")
 			if state == "paused" || state == "cancelled" {
 				op := "pause"
 				if state == "cancelled" {

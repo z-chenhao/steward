@@ -36,7 +36,7 @@ func (r *gatedArtifactReader) Read(p []byte) (int, error) {
 }
 
 func TestArtifactStreamingAllowsStateAndCrossProcessRecovery(t *testing.T) {
-	s := openModels(t)
+	s := openStateFixture(t)
 	owner := artifactOwner(t, s)
 	reader := &gatedArtifactReader{started: make(chan struct{}), release: make(chan struct{})}
 	var release sync.Once

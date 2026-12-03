@@ -6,7 +6,7 @@
 
 产品逻辑与测试分属明确模块。Makefile 和现有 system runner 提供本地入口，CI 自动执行这些入口；发布流水线独立准备原生包和草稿发布。
 
-上下文顺序与逻辑输入冻结属于现有 Go 必过检查：`make test-prompts` 校验 system/history/recall/user 顺序、工具续轮消息前缀字节不变及新输入重新召回；capabilities-race 的既有定向 race 入口包含 Recall 与 ConversationalRecall 回归。不新增 workflow 或更改 `Ubuntu checks` 聚合条件。
+Go 必过检查覆盖上下文顺序与逻辑输入冻结。用 `make test-prompts` 在本地定向校验 system/history/recall/user 顺序、工具续轮消息前缀和新输入重新召回。`capabilities-race` 覆盖 Recall 与 ConversationalRecall 的竞态回归。
 
 Web 的固定资源目录归 `assets.go`，MCP 注册与调用分别维护；系统测试共用的模型 HTTP peer 归 `tests/system/provider_endpoint.py`，不再由渠道 gate 反向导入模型 gate。
 
@@ -77,11 +77,17 @@ flowchart TD
     APP --> DOMAIN["agent / tool / interaction 的结果类型"]
 ```
 
-依赖约束：`computer/sqlite` 不导入 `agent/sqlite` 或 `app`，不接触 provider；`operations/sqlite` 不执行 Runtime 工作，只读取所需快照。Consumer interface 在 Computer 适配器定义，由 Agent 适配器实现绑定。`ExecutionHost.Write` 必须在执行 change 前、同一事务内验证 Code claim，事件必须加入该事务；不能用一个无 fence 的普通 DB callback 代替。
+依赖约束：`computer/sqlite` 不导入 `agent/sqlite` 或 `app`，不接触 provider；`operations/sqlite` 不执行 Runtime 工作，只读取所需快照。[Go Core 依赖检查](../../tests/harness/testdeps/sqlite_adapters_test.go)会拒绝两个 SQLite 适配器直接或间接依赖 App、Agent SQLite、Provider 实现或 Bridge。Consumer interface 在 Computer 适配器定义，由 Agent 适配器实现绑定。`ExecutionHost.Write` 必须在执行 change 前、同一事务内验证 Code claim，事件必须加入该事务；不能用一个无 fence 的普通 DB callback 代替。
 
 Computer 的 Begin 拆为已接纳计划读取、当前实例决策和原子计划写入；Task helper 不调用 BeginTx/Commit，继续与 receipt/epoch/Root 一次提交。JSON canonical encoding、冻结请求、SQL/schema 与模型可见工具定义不变，内部类型改名不改变序列化。
 
+`internal` 下 Go 源码对 RSI 表的字面写入归 `internal/rsi/sqlite`。Host 负责接纳事件和开启事务，适配器在该事务内冻结 Run 绑定并记录生命周期事件。 [存储归属检查](../../tests/harness/testdeps/rsi_sqlite_test.go)
+
 保留的边界：Run、Tool、Task 的多表变更仍集中在权威事务适配器，不能为了减少文件长度而独立提交。`agent/sqlite` 因此仍不是一个很小的包；这部分是事务一致性边界。Provider 协议、沙箱与系统验证脚本不因 Go 拆包而重设计。不建立通用 service/repository/ports 框架替代领域职责。
+
+### Web 导入边界
+
+Web 构建按实际 TypeScript 工程检查 `web/src` 的模块循环，包括类型导入。Intelligent UI 的状态和动作消费者从私有 Host HTTP 层读取响应类型。 [导入检查](../../web/import-boundaries.mjs) · [Host HTTP 契约](../../web/src/intelligent-ui/host-api.ts)
 
 ## 当前流程
 
@@ -113,16 +119,18 @@ Computer 的 Begin 拆为已接纳计划读取、当前实例决策和原子计�
 
 #### 14.1 Go 工程组织
 
-- 一期只使用 `cmd/ + internal/`，暂不创建 `pkg/`；只有未来确实需要对外 SDK 时才增加公共包。
-- `cmd/steward` 是一期唯一的 Go 主进程入口。
+- 产品实现归 `internal/`，版本化插件协议与 SDK 归 [`pkg/rsiplugin`](steward-rsi-plugins.md)。
+- `cmd/steward` 是产品主进程入口。`cmd/plugins/` 提供独立插件可执行入口。
 - `internal/app` 是不包含业务逻辑的 Composition Root，负责依赖组装、启动和关闭。
 - 接口由使用方所在模块定义；SQLite、NATS、飞书、macOS VM 等实现放在对应模块的具名子包中。
 - 不建立通用的 `ports/`、`adapters/`、`controller/`、`service/`、`repository/` 大目录。
 
 ```text
-cmd/steward/
+cmd/steward/              # 产品主进程与 Go Provider Bridge 入口
+cmd/plugins/              # 独立插件可执行入口
+pkg/rsiplugin/            # 版本化插件协议与 Go SDK
 web/                     # TypeScript 展示层；构建产物嵌入 Go Web Adapter
-provider-bridge/          # Pi AI Provider/Auth Bridge；无 Tool/Computer 权限
+provider-bridge/          # 旧部署兼容启动器与协议测试夹具
 internal/
   app/
   config/
@@ -200,25 +208,99 @@ are test levels; using CI does not turn a unit test into an end-to-end test.
 
 [CI](../../.github/workflows/ci.yml) preserves `Ubuntu checks` as the sole required
 aggregate status. A scope job selects documentation-only checks or the full code
-path. Code runs in isolated Ubuntu lanes ordered longest-first to minimize queue
-delay on the critical path, described by the private [CI partition](../../tests/system/ci.py):
+path. The [CI partition](../../tests/system/ci.py) defines isolated Ubuntu jobs.
+The lanes with longer measured durations can request runners as soon as scope
+succeeds. A short release job opens the remaining matrix while those checks
+run. Both matrices use the same setup and evidence rules. GitHub controls when
+each runner starts.
 
-- Software lanes retain all `make test lint` work, `make test-prompts`,
-  `make test-tool-discovery` and `make test-connected-apps` (split across
-  `connected-apps` and `connected-apps-app`), plus `browser-infra` and
-  `browser-apps` partitioning `make test-browser`. JS-only lanes (`frontend`,
-  `provider`) skip Go toolchain/cache setup and Linux sandbox packages so they
-  cannot publish an empty Go cache for Go lanes.
+- Software lanes run all `make test lint` work. The Go partitions cover the
+  prompt test roots, and `make test-prompts` runs them locally as a focused check.
+  The ordinary Go lanes use the `make test-go-core` and `make test-go-domains`
+  selectors and audit the discovered roots against the recorded outcomes.
+  The core checks give SQLite an independent lane. The domain checks give App
+  and SQLite their own lanes. The remaining core and domain packages run up to
+  four at a time after isolated Bridge, recorder, and local environment deadline
+  checks. The App lane uses observed Linux durations to balance its four workers.
+  The lanes also cover `make test-tool-discovery` and `make test-connected-apps`.
+  Connected Apps uses one account race job and three App race shards. Each App
+  shard gives timing-sensitive roots the full CPU budget before running the
+  remaining batches concurrently. The App domain job delegates its overlapping
+  roots to those required race shards.
+  The SQLite jobs delegate overlapping roots to the required Connected Apps,
+  Memory, Artifact, Capabilities, GitHub, MCP, Web, and tool-discovery races.
+  The last two follow the SQLite selectors in `make test-web-access` and
+  `make test-tool-discovery`. The ordinary lanes record delegated roots alongside
+  their results. Local `make test-go` still runs the full ordinary Go inventory.
+  The `browser-infra`, `browser-apps`, and `lint` jobs partition `make test-browser`.
+  App browser recipes run two at a time in each job. The managed Apps Interface
+  tests admit up to two independent versions per recipe with their original Go
+  deadlines. The managed Interface browser lifecycle has a separate
+  five-minute Go invocation from the owner HTTP editorial, settings, and logo
+  checks. The lint job reuses its frontend and browser setup.
+  The `tools-provider` lane builds Steward once for the provider-bridge tests
+  and its product gates. The deadline checks run the production bridge and
+  HTTP transport on Go's test clock with the original timeout values and
+  cancellation assertions.
+  Jobs that compile the SQLite race package use a separate Go build cache.
+  That cache is populated by a job that runs the instrumented SQLite package.
+  Coding uses it for the host test binaries. Its disposable container still
+  runs the cold Steward build with its own Go cache.
+  The App race shards and Connected Apps lifecycle checks share the cache
+  populated by their instrumented App builds.
 - System lanes cover the core gates without duplicate scenarios, plus dedicated
-  plugin and race lanes (`memory-context` / `memory-race` sharding the memory
-  SQLite race inventory 1/2 and 2/2; `web-access-race` / `web-plugins`
+  plugin and race lanes. The SQLite Memory races run in `go-domains-app` (1/3),
+  `memory-race` (2/3), and `memory-context` (3/3). The first shard reuses the App
+  runner after its ordinary checks. The Memory shards also run roots shared
+  with dedicated SQLite races. Other lanes include `web-access-race` / `web-plugins`
   partitioning `make test-web-access`; `capabilities-race`; `artifact-plugins`;
-  `mcp-plugins`; `github-plugins`; `computer-plugins`; `connected-apps-plugins`;
-  `tool-discovery-plugins`; `coding-development`). Each runner builds its own
+  `plugin-contracts` / `mcp-race`; `github-plugins`; `connected-apps-plugins`;
+  and `coding-development`. The MCP, Computer, and tool-discovery product gates
+  use the same build in `plugin-contracts`. Four jobs cover disjoint Web
+  channel shards. The third shares its Steward build with channel transport.
+  On a four-CPU runner, the two groups run concurrently with two Go CPUs
+  each and write separate reports. The first Web shard shares its build with
+  the Feishu product gate. The fourth Web shard shares its build with the
+  Memory maintenance and recall product gates. Connected Apps bootstrap
+  shares its build with the local provider and account product gates.
+  The Feishu and local provider fixtures run serially to preserve their
+  existing CLI command deadlines.
+  The Connected Apps core race lane runs the package checks on one Go CPU
+  while its three SQLite workers run on the other CPUs. Both use the same
+  test selectors and deadlines as the serial local target.
+  Four lifecycle jobs each share one build
+  across their Connected Apps and managed Intelligent UI checks. Connected Apps
+  runs its CLI and meeting checks separately. Intelligent UI keeps its complete
+  visual flow in the startup job. The memory shards own the SQLite
+  race roots shared with the capabilities lane. Each runner builds its own
   binary, records its hash and source state, and owns disposable fixtures and
   a per-step disposable test-binary cache (`STEWARD_TEST_BUILD_CACHE_DIR`).
-  Channels partitions its independent Web and transport scenarios across two
-  runners; the ordinary local gate still runs both groups.
+  The Web group runs up to four independent scenarios at a time when at least
+  16 logical CPUs are available. Smaller runners execute the scenarios serially.
+  Each scenario writes to an isolated directory before the gate assembles the report.
+  The ordinary local gate still runs both groups.
+  Each of the three Artifact SQLite race jobs gives timing-sensitive tests
+  the full CPU budget first. Other Artifact batches run two at a time on a
+  four-CPU runner. Each job then runs its Capabilities shard, with one worker
+  per CPU after the isolated tests. Both suites keep their package deadlines.
+  The Artifact lifecycle job runs the native race checks and the CLI gate.
+  The GitHub plugin job builds the distribution and gives the background
+  watcher race check the full runner CPU budget. The remaining bundle and
+  SQLite races run concurrently, with one Go CPU for the bundle checks.
+  The stock CLI gate runs after all races pass.
+  The Web core race job gives Search and Read the full runner CPU budget.
+  Its other four recipes run in pairs with two Go CPUs per recipe.
+  Web plugin method and image races target the SQLite package that owns them.
+  The Web extraction race runs up to two SQLite batches together, with two Go
+  CPUs per batch on a four-core runner. The Web plugins job runs the SQLite
+  image race and stock CLI gate. The Connected Apps race job owns both Apps
+  bootstrap checks, and the Artifact lifecycle job owns the shipped
+  distribution check.
+  The Main, Task and Child CI job runs up to two gates on its single build.
+  Each gate owns its processes, data and evidence. The runner stops the remaining
+  work if a gate fails and retains the results from any gates that started.
+  Intelligent UI runs up to two independent scenarios at a time and writes
+  each scenario's reports and screenshots to its own evidence directory.
 
 The local Make targets remain sequential and unchanged. Jobs share dependency
 caches, not mutable build outputs, node_modules or application state. Native
@@ -226,23 +308,25 @@ Select behavior and 320px touch/layout assertions remain part of channels.
 Production timeouts and the provider's real 30/90/180-second deadline probes
 remain unchanged. Full race coverage stays in extended regression.
 
-Each lane has a ten-minute failure boundary. The memory SQLite subset reuses
+The memory SQLite subset reuses
 the private race inventory runner: discover the same name-pattern selection,
 partition it across at most three independent processes, and verify every root
 executes exactly once. Each process retains `-race`, `-count=1`, a ten-minute Go
 deadline and one admitted CPU. This avoids a cumulative serial package deadline
 without dropping coverage or creating another scheduler; the existing full-race
 policy remains separate. The ordinary `make test-memory` entry point is unchanged.
-The latency target is under five
-minutes from workflow start to the aggregate result on a warm hosted runner;
-this is measured remotely, not asserted from local runtimes. Cold tool/cache
-installation and hosted queue delays may exceed that target.
+The end-to-end target is under five minutes for each PR, main, and extended
+workflow. Measure the time from workflow creation to its final successful job
+on GitHub, including queue and setup time.
 
-Hosted Ubuntu setup uses the official HTTPS archive instead of the image's
-Azure archive mirror. Package-manager phases have 90-second process boundaries;
-locked npm/browser setup has 120-second stage boundaries with owned-child
-cleanup. Slow or unavailable downloads fail the lane and cannot count as tested
-coverage. Browser revision and installed-package verification remain unchanged.
+Hosted Ubuntu setup keeps the runner's APT index mirror order and gives the
+MIT Ubuntu archive priority for package downloads. APT index and install steps
+have 150-second and 180-second process limits. Locked npm and browser setup has
+a 120-second limit per stage with owned-child cleanup. A dependency download
+failure fails the lane.
+The three jobs that pair Artifact and Capabilities SQLite races and the ordinary
+extended SQLite jobs install the sandbox packages without Tesseract. The
+historical SQLite jobs and product jobs install Tesseract for native OCR coverage.
 
 The dedicated `connected-apps` software lane runs `make test-connected-apps`: focused race checks for the Composio adapter, account lifecycle, migration, approval/replay and registry boundaries. `browser-infra` also runs the maintained Apps lifecycle and shared-help browser gate, retaining its screenshots with other lane evidence. Neither lane needs a live Composio key.
 
@@ -272,6 +356,12 @@ code lanes are accepted only for the explicit successful documentation path.
 The process owner forwards cancellation, allows fixture cleanup and kills
 remaining owned groups. Logs and results include checked commit, lane and run
 attempt. Tests never need an online model account.
+The coding-development artifact keeps the source inventory, input digests,
+build reports, and diagnostics. The downloaded toolchain cache stays on the
+runner. The Coding environment and development checks run concurrently, with
+two Go CPUs allocated to each host check. Each check owns its temporary
+workspace and containers. The development check prepares a fresh image and
+verifies preparation cancellation before driving its browser and database flows.
 
 The partition deliberately avoids per-file test selection, shared executable
 artifacts and a custom parallel process scheduler. Repeated runner setup is the
@@ -285,15 +375,42 @@ validation rather than treated as guaranteed by job timeouts.
 ### Extended regression
 
 [Extended regression](../../.github/workflows/regression.yml) runs weekly and via
-manual dispatch. It executes extended deterministic system flows (`make test-full`),
-the complete Go package race inventory (`race.py --part packages`), and the
-sharded SQLite race inventory (`race.py --part sqlite --shard 1/2` and `2/2`) in
-independent parallel jobs, alongside a separate macOS job checking native
-CLI/startup, the credential adapter and offline VM contracts; actual Guest
-integration remains explicit live validation. Each job uploads failures as well
-as passing results and has a 60-minute outer limit. A failure remains a defect to investigate; it cannot
-be waived into a release pass. Run it before releases and broad protocol/state
-changes, or use the corresponding focused gates during development.
+manual dispatch. Eleven Ubuntu jobs run the product gates, grouped by observed
+runtime. Eight of those jobs also run the required workflow's Web channel,
+Connected Apps lifecycle, and managed Intelligent UI checks. Each job builds
+Steward once and uses that executable for its assigned checks. The local
+`make test-full` command runs the complete gates.
+The first, second, and fourth Web channel jobs and `full-3` run up to two
+product gates at a time after their initial checks.
+Extended Capabilities, Delivery, and Tools run two independent cases at a
+time. The required Tools job uses the same case concurrency.
+Other Ubuntu jobs cover the full Go race inventory across three App shards
+(`race.py --part app --shard K/6`), the other packages (`race.py --part other-packages`),
+eight SQLite shards (`race.py --part sqlite --shard K/8 --exclude-part sqlite-history`),
+and three historical upgrade shards (`race.py --part sqlite-history --shard K/3`).
+The ordinary SQLite shards use median test durations from recent complete
+GitHub runs to distribute the discovered tests across shards and batches.
+The runner gives one CPU to each batch after the isolated tests.
+App and RSI balance batches using hosted race timings. App shards admit up to
+four workers after the timing-sensitive tests. RSI uses up to two workers. The
+driver discovers every test from Go and retains the 15-minute deadline for each
+batch. The short Bridge and recorder checks retain isolated execution in the
+packages job. The remaining packages use up to three Go package workers, with
+one Go CPU per test process.
+SQLite gives the 9 MiB Tool Discovery fixture, the Main handoff, and the managed
+Evidence read under a held WAL writer the full runner CPU budget in their
+assigned shards. They keep their original deadlines.
+Each historical upgrade shard has a 15-minute process with the full test CPU
+budget. It builds the historical seed in version order, then upgrades the
+selected copies in parallel. The migration catalog determines the expected
+upgrade cases, and each assigned case must report one pass. The runner then
+checks its assigned RSI roots under the existing instrumented package deadline.
+The three historical jobs together cover every RSI root.
+Each Ubuntu job retains results on success and failure and has a 60-minute
+outer limit. The 15-minute macOS job checks native CLI/startup, the credential
+adapter and offline VM contracts. Actual Guest integration requires explicit
+live validation. Run extended regression before releases and broad protocol or
+state changes. Use the corresponding focused gates during development.
 
 The tests remain deterministic software regressions. No Golden benchmark,
 semantic Judge, paid model call or clause-audit inventory runs in either workflow.

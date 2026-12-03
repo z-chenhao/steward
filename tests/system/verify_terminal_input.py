@@ -48,7 +48,9 @@ def verify(binary):
                 accepted = len(text.encode()) <= 16384
                 if accepted:
                     try:
-                        t.expect("assistant: "); t.expect("You> ")
+                        t.expect("assistant: ")
+                        t.expect("Steward: idle")
+                        t.expect("You> ")
                     except RuntimeError as error:
                         failed = h.state()
                         raise RuntimeError(f"{name}: runs {[(r['status'], r['error_code']) for r in failed['runs']]}; tools {len(failed['tools'])}; generations {[(g['status'], g['error_code']) for g in failed['generations']]}") from error

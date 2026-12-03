@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -35,7 +34,7 @@ func ocrPackageVariant(t *testing.T, repeat, noPermission bool) string {
 func ocrPackageVersion(t *testing.T, version string, repeat, noPermission bool) string {
 	t.Helper()
 	source := t.TempDir()
-	cmd := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/image-ocr")
+	overlayFile := ""
 	if repeat || version != "1.0.1" {
 		path, err := filepath.Abs("../plugin/imageocr/plugin.go")
 		if err != nil {
@@ -63,11 +62,9 @@ func ocrPackageVersion(t *testing.T, version string, repeat, noPermission bool) 
 		if err = os.WriteFile(overlayPath, overlay, 0600); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command("go", "build", "-overlay", overlayPath, "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/image-ocr")
+		overlayFile = overlayPath
 	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "image-ocr", source, overlayFile)
 	raw, err := os.ReadFile("../../plugins/image-ocr/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

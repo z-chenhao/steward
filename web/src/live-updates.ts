@@ -229,6 +229,7 @@ export function startLiveUpdates(){
  const focusApproval=(id:string)=>{
   const target=document.getElementById(id);
   if(!target)return false;
+  reader?.readHistory();
   target.scrollIntoView({block:'center'});target.focus({preventScroll:true});return true;
  };
  const finishFollow=()=>{

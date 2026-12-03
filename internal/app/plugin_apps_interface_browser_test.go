@@ -53,7 +53,8 @@ func TestAppsConnectViewActualBrowserAndRecoveryLink(t *testing.T) {
 }
 
 func TestAppsDirectoryControlsActualBrowserNavigationFilterAndPagination(t *testing.T) {
-	runAppsInterfaceBrowsers(t, []string{"1.15.0", "1.17.0", "1.18.0", "4.9.0"}, "apps_directory_controls_browser.mjs", "STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE")
+	// The Pages browser case also exercises the full directory flow on 1.17.0.
+	runAppsInterfaceBrowsers(t, []string{"1.15.0", "1.18.0", "4.9.0"}, "apps_directory_controls_browser.mjs", "STEWARD_APP_DIRECTORY_CONTROLS_BROWSER_EVIDENCE")
 }
 
 func TestAppsPagesActualBrowserOriginalControlsAndViews(t *testing.T) {
@@ -82,8 +83,13 @@ func runAppsInterfaceBrowsers(t *testing.T, versions []string, script, evidenceV
 	ctx := context.Background()
 	carrier := filepath.Join(t.TempDir(), "steward")
 	buildTestBinary(t, "../../cmd/steward", carrier)
+	workers := make(chan struct{}, 2)
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			workers <- struct{}{}
+			defer func() { <-workers }()
+
 			root := t.TempDir()
 			cfg, err := config.Load("", func(key string) (string, bool) { return root, key == "STEWARD_DATA_ROOT" })
 			if err != nil {

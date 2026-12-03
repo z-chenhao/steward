@@ -447,7 +447,8 @@ func TestToolQuotasAndDynamicConflictKeys(t *testing.T) {
 			for i := 0; i < 12; i++ {
 				calls = append(calls, llm.ToolCall{ID: fmt.Sprint(i), Name: d.Spec.Name, Arguments: fmt.Sprintf(`{"text":"%d"}`, i)})
 			}
-			s, r, _, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+			s, r, claim, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+			defer keepRunClaim(r, claim)()
 			r.ConfigureToolLimits(limits)
 			for attempts := 0; attempts < 20; attempts++ {
 				_, err := e.Execute(ctx, x, calls)
@@ -581,7 +582,10 @@ func TestToolExpiredApprovalCannotAuthorizeTransientRetry(t *testing.T) {
 		return tool.Outcome{Transient: true, Result: tool.Failure("PROVIDER_UNAVAILABLE")}
 	}
 	calls := effectCall(`{"target":"Alex","text":"draft"}`)
-	s, r, _, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+	s, r, claim, e, x := admitPolicy(t, []tool.Definition{d}, calls)
+	defer keepRunClaim(r, claim)()
+	now := time.Now()
+	r.approvalClock = func() time.Time { return now }
 	r.ConfigureApprovalTTL(100 * time.Millisecond)
 	if _, err := e.Execute(ctx, x, calls); !errors.Is(err, tool.ErrSuspended) {
 		t.Fatal(err)
@@ -590,7 +594,13 @@ func TestToolExpiredApprovalCannotAuthorizeTransientRetry(t *testing.T) {
 	if _, err := e.Execute(ctx, x, calls); !errors.Is(err, tool.ErrSuspended) {
 		t.Fatal(err)
 	}
-	time.Sleep(120 * time.Millisecond)
+	var retryAt int64
+	if err := s.db.QueryRowContext(ctx, `SELECT next_wake_at FROM tool_invocation
+		WHERE wait_reason='retry_backoff'`).Scan(&retryAt); err != nil {
+		t.Fatal("transient failure did not schedule a retry", err)
+	}
+	now = now.Add(120 * time.Millisecond)
+	time.Sleep(time.Until(time.UnixMicro(retryAt)))
 	result, err := e.Execute(ctx, x, calls)
 	if err != nil || result[0].Error == nil || result[0].Error.Code != "APPROVAL_DENIED" || invoked.Load() != 1 {
 		t.Fatal("expired approval reused", result, err, invoked.Load())

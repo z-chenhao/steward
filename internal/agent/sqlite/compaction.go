@@ -12,6 +12,7 @@ import (
 	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/llm"
 	imageocr "github.com/z-chenhao/assistant/internal/plugin/imageocr/contract"
+	rsistore "github.com/z-chenhao/assistant/internal/rsi/sqlite"
 )
 
 func (r *Runs) ConfigureContext(p contextbuilder.Policy) { r.contextPolicy = p }
@@ -57,17 +58,7 @@ func (r *Runs) freezeContext(ctx context.Context, tx *sql.Tx, id string, taskSco
 	if _, e := tx.ExecContext(ctx, `INSERT INTO run_context_policy VALUES(?,?)`, id, raw); e != nil {
 		return e
 	}
-	// Parent binding wins even when it is NULL (a pre-plugin execution).
-	_, e := tx.ExecContext(ctx, `INSERT INTO rsi_run(run_id,graph_revision,managed_services_json)
- SELECT run_id,
- CASE WHEN parent_run_id IS NOT NULL THEN (SELECT graph_revision FROM rsi_run b WHERE b.run_id=run.parent_run_id) ELSE (SELECT active_graph FROM rsi_control WHERE singleton=1) END,
- CASE WHEN parent_run_id IS NOT NULL THEN COALESCE((SELECT managed_services_json FROM rsi_run b WHERE b.run_id=run.parent_run_id),'[]') ELSE (
- SELECT json_group_array(contract) FROM (
- SELECT DISTINCT json_extract(s.value,'$.contract') AS contract FROM rsi_activation a
- JOIN rsi_graph g ON g.revision=json_extract(a.receipt_json,'$.graph_revision'),json_each(g.graph_json,'$.bindings') b
- JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest'),json_each(p.manifest_json,'$.provides') s ORDER BY contract)) END
- FROM run WHERE run_id=?`, id)
-	if e != nil {
+	if e := rsistore.FreezeRunBinding(ctx, tx, id); e != nil {
 		return e
 	}
 	var managedArtifact bool
@@ -87,7 +78,7 @@ func (r *Runs) freezeContext(ctx context.Context, tx *sql.Tx, id string, taskSco
 	if requested := r.host.Artifacts().RetentionDays; requested != nil {
 		choice = *requested
 	}
-	_, e = tx.ExecContext(ctx, `INSERT INTO run_artifact_request(run_id,retention_days)
+	_, e := tx.ExecContext(ctx, `INSERT INTO run_artifact_request(run_id,retention_days)
  SELECT r.run_id,CASE WHEN r.parent_run_id IS NULL THEN ? ELSE
  (SELECT retention_days FROM run_artifact_request WHERE run_id=r.parent_run_id) END
  FROM run r JOIN rsi_run b USING(run_id) WHERE r.run_id=? AND

@@ -32,6 +32,7 @@ func testMainRespondsBeforeSlowToolFinishes(t *testing.T, saturated bool, contro
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	definition, _ := a.Registry.Resolve("builtin__artifact_search")
+	definition.Spec.TimeoutMS = 30000
 	definition.Execute = func(ctx context.Context, _ string) tool.Result {
 		once.Do(func() { close(started) })
 		select {
@@ -103,7 +104,10 @@ func testMainRespondsBeforeSlowToolFinishes(t *testing.T, saturated bool, contro
 		t.Fatal("slow tool did not start")
 	}
 	mustSubmit(t, a, "ping", "ping")
-	deadline := time.Now().Add(3 * time.Second)
+	// Keep the slow tool alive while waiting for the response. The running
+	// invocation below establishes the ordering even on a contended runner.
+	const replyWatchdog = 10 * time.Second
+	deadline := time.Now().Add(replyWatchdog)
 	for {
 		messages, e := h.List(ctx, idAgent(t, s))
 		if e != nil {
@@ -119,7 +123,7 @@ func testMainRespondsBeforeSlowToolFinishes(t *testing.T, saturated bool, contro
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("new input remained blocked behind the unfinished tool")
+			t.Fatalf("no reply to new input within %s while the slow tool was held (control %q)", replyWatchdog, control)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

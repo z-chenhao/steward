@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/webcontent"
 )
@@ -30,13 +30,7 @@ func (p Plugin) fetchLegacy(ctx context.Context, args string) (tool.Result, erro
 		return tool.Failure(e.Error()), nil
 	}
 	full := page.Text
-	if len(page.Text) > 4096 {
-		n := 4096
-		for !utf8.ValidString(page.Text[:n]) {
-			n--
-		}
-		page.Text = page.Text[:n]
-	}
+	page.Text = textlimit.Prefix(page.Text, 4096)
 	return tool.Result{Output: &tool.BinaryOutput{Name: "web-page.txt", MediaType: "text/plain", Reader: io.NopCloser(strings.NewReader(full)), ResultJSON: func(ref string) string {
 		b, _ := json.Marshal(struct {
 			webcontent.Page

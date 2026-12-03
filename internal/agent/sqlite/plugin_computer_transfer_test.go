@@ -114,16 +114,16 @@ func TestComputerPluginTransferIndependentUpgradeRetainedRollbackAndDisable(t *t
 }
 
 func TestComputerPluginTransferPlanBeforeApprovalPreservesArtifactAndUnknown(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "1.25.0")
 	for _, unknown := range []bool{false, true} {
 		t.Run(map[bool]string{true: "unknown", false: "approved"}[unknown], func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, err := h.Store.Status(ctx)
+			s, r, h := seed.restore(t)
+			selected, err := h.Store.Status(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			revision, _ := selectComputerVersion(t, h, first.Revision, "1.25.0")
+			revision := selected.Revision
 			p := &transferSurfaceProvider{unknownRead: unknown}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			b := newComputerPluginExecution(t, s, r)
@@ -198,12 +198,11 @@ func TestComputerPluginTransferPlanBeforeApprovalPreservesArtifactAndUnknown(t *
 }
 
 func TestComputerPluginTransferRejectsChangedExplicitMetadataAndInvalidDefault(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, version := range []string{"1.23.0", "1.24.0"} {
 		t.Run(version, func(t *testing.T) {
-			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, err := h.Store.Status(ctx)
+			s, r, h := seed.restore(t)
+			first, err := h.Store.Status(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -225,14 +224,14 @@ func TestComputerPluginTransferRejectsChangedExplicitMetadataAndInvalidDefault(t
 }
 
 func TestComputerPluginTransferLateForgetGuardianAndAcceptanceFailure(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine", "write-fault"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
+			s, r, h := seed.restore(t)
 			p := &transferSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
-			b := bridges[0]
+			b := newComputerPluginExecution(t, s, r)
 			selected, err := h.Store.Status(ctx)
 			if err != nil {
 				t.Fatal(err)

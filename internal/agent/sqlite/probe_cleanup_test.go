@@ -80,9 +80,8 @@ func TestProbeCleanupPeer(t *testing.T) {
 }
 
 func TestProbeCleanupFailureClosesIngressAfterPeerReplacement(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	s := openModels(t)
+	ctx := context.Background()
+	s := openStateFixture(t)
 	c := control(s)
 	p, err := s.Models().AddProfile(ctx, modelInput())
 	if err != nil {
@@ -106,10 +105,12 @@ func TestProbeCleanupFailureClosesIngressAfterPeerReplacement(t *testing.T) {
 	}
 	events := countRows(t, s, "event_outbox")
 	c.Probe = peer
-	_, err = c.Test(ctx, p.ProfileID)
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err = c.Test(probeCtx, p.ProfileID)
 	probeErr := err
-	if !errors.Is(err, llm.GenerationCancelled) || !errors.Is(err, llm.ProviderUnavailable) || ctx.Err() != nil {
-		t.Fatalf("unexpected probe failure %v caller=%v", err, ctx.Err())
+	if !errors.Is(err, llm.GenerationCancelled) || !errors.Is(err, llm.ProviderUnavailable) || probeCtx.Err() != nil {
+		t.Fatalf("unexpected probe failure %v caller=%v", err, probeCtx.Err())
 	}
 	if _, err = os.ReadFile(marker); err != nil {
 		t.Fatal("no cancellation observed by real peer", err)
@@ -126,7 +127,7 @@ func TestProbeCleanupFailureClosesIngressAfterPeerReplacement(t *testing.T) {
 		t.Fatal(e)
 	}
 	effective := agent.EffectiveReadiness(ctx, d, c, peer)
-	t.Logf("retired PID=%s replacement PID=%s; Test error=%v; caller=%v; Available=%v readiness=%s ingress=%v", before[0].ModelID, after[0].ModelID, probeErr, ctx.Err(), c.Available(ctx, p.ProfileID), effective.Readiness, effective.AgentIngressEnabled)
+	t.Logf("retired PID=%s replacement PID=%s; Test error=%v; caller=%v; Available=%v readiness=%s ingress=%v", before[0].ModelID, after[0].ModelID, probeErr, probeCtx.Err(), c.Available(ctx, p.ProfileID), effective.Readiness, effective.AgentIngressEnabled)
 	if effective.AgentIngressEnabled || effective.Readiness != agent.Degraded || c.Available(ctx, p.ProfileID) || d.ConfigVersion != 3 {
 		t.Fatal("failed cleanup retained ingress or config readiness", effective)
 	}

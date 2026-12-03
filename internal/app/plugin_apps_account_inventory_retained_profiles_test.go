@@ -24,10 +24,37 @@ func TestAppsAccountInventoryAllRetainedPreServiceProfilesKeepOriginalColdRead(t
 	if e = json.Unmarshal(raw, &owner); e != nil {
 		t.Fatal(e)
 	}
+	ctx := context.Background()
+	seed := t.TempDir()
+	seedConfig, err := config.Load("", func(k string) (string, bool) { return seed, k == "STEWARD_DATA_ROOT" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedApp, err := OpenRuntimeWithSecrets(ctx, seedConfig, memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if seedApp != nil {
+			_ = seedApp.Close()
+		}
+	})
+	seedApp.eventsRequired.Store(false)
+	seedHost := seedApp.Plugins()
+	seedHost.Catalog.Launcher = carrier
+	current, currentPolicy := prepareAccountInventoryVersion(t, ctx, seedHost, "1.8.0")
+	activateInterface(t, ctx, seedHost, "", current, currentPolicy, "inventory-retained-current")
+	if err := seedApp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	seedApp = nil
+
 	for _, name := range []string{"apps-accounts-pre-auth-v1", "apps-accounts-pre-session-v1", "apps-accounts-pre-check-v1", "apps-accounts-pre-close-v1", "apps-accounts-pre-reconnect-v1", "apps-accounts-pre-settings-v1"} {
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
 			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS(seed)); err != nil {
+				t.Fatal(err)
+			}
 			cfg, err := config.Load("", func(k string) (string, bool) { return root, k == "STEWARD_DATA_ROOT" })
 			if err != nil {
 				t.Fatal(err)
@@ -41,8 +68,6 @@ func TestAppsAccountInventoryAllRetainedPreServiceProfilesKeepOriginalColdRead(t
 			a.eventsRequired.Store(false)
 			host := a.Plugins()
 			host.Catalog.Launcher = carrier
-			current, currentPolicy := prepareAccountInventoryVersion(t, ctx, host, "1.8.0")
-			activateInterface(t, ctx, host, "", current, currentPolicy, "inventory-retained-current")
 			pkg, err := host.Install(ctx, retainedAccountPackage(t, name))
 			if err != nil {
 				t.Fatal(err)

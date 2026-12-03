@@ -8,7 +8,7 @@ import {build} from '../web/node_modules/esbuild/lib/main.js';
 let browser,script;
 before(async()=>{
  browser=await chromium.launch({headless:true,ignoreDefaultArgs:['--hide-scrollbars'],...(process.env.STEWARD_BROWSER_EXECUTABLE?{executablePath:process.env.STEWARD_BROWSER_EXECUTABLE}:{})});
- const paths=['local-time','components/ui/sheet','components/ui/split-view','workers','computer','live-updates','markdown'];
+ const paths=['local-time','components/ui/sheet','components/ui/split-view','workers','computer','live-updates','markdown','shell'];
  script=(await build({stdin:{contents:paths.map(p=>'export * from "./src/'+p+'"').join('\n'),resolveDir:fileURLToPath(new URL('../web/',import.meta.url))},jsx:'automatic',bundle:true,format:'iife',globalName:'ui',write:false})).outputFiles[0].text;
 });
 after(async()=>{await browser?.close()});
@@ -87,6 +87,26 @@ test('Mermaid retries a failed loader, exposes its description and keeps its sou
  await page.evaluate(()=>ui.enhanceDiagrams(document.querySelector('#one')));await page.locator('#one pre[aria-label]').waitFor();
  await page.evaluate(()=>ui.enhanceDiagrams(document.querySelector('#two')));await page.getByRole('img',{name:'Flow · B to C'}).waitFor();
  await page.locator('#two summary').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('#two code').isVisible(),true);assert.equal(reads,2);
+});
+
+test('a growing draft keeps the latest message above the composer',async t=>{
+ const page=await open(t,`<style>
+  .thread{padding-bottom:calc(var(--composer-height,220px) + 24px)}
+  .conversation-footer{position:fixed;bottom:0}
+  textarea{display:block;field-sizing:content;min-height:36px;max-height:180px}
+ </style><main data-live-view="/"><section class="thread">
+  <article style="height:1800px">Earlier conversation</article>
+  <article id="latest">Latest answer</article>
+ </section><footer class="conversation-footer"><textarea aria-label="Draft"></textarea></footer></main>`,
+ async(path,req)=>{if(path==='/api/updates'){await req.fulfill({status:304});return true}});
+ await page.evaluate(()=>{ui.enhanceShell();ui.startLiveUpdates().start()});
+ const draft=page.getByRole('textbox',{name:'Draft'});
+ const footer=page.locator('.conversation-footer');
+ await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--composer-height')!=='');
+ const originalHeight=await footer.evaluate(node=>node.offsetHeight);
+ await draft.fill('One more line of draft\n'.repeat(12));
+ await page.waitForFunction(height=>parseInt(document.documentElement.style.getPropertyValue('--composer-height'),10)>height+50,originalHeight);
+ await page.waitForFunction(()=>document.querySelector('#latest').getBoundingClientRect().bottom<=document.querySelector('.conversation-footer').getBoundingClientRect().top);
 });
 
 test('the newest reading gesture owns a delayed Latest messages response',{timeout:45000},async t=>{

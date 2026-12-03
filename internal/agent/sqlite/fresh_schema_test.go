@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
@@ -51,6 +52,64 @@ func schemaDB(t *testing.T) *sql.DB {
 	return db
 }
 
+// These migrations each insert exactly one row on an empty database. Use the
+// original expressions, including the per-database connector identity.
+var freshSchemaSeeds = []struct {
+	table   string
+	version int
+}{
+	{"channel_preference", 25},
+	{"connected_apps", 46},
+	{"rsi_control", 52},
+	{"rsi_retention", 90},
+}
+
+func schemaSeedRow(t *testing.T, db *sql.DB, table string) (row []any, connectorID string) {
+	t.Helper()
+	projection := "*"
+	if table == "connected_apps" {
+		projection += `,json_extract(document_json,'$.user_id'),json_remove(document_json,'$.user_id')`
+	}
+	rows, err := db.Query("SELECT " + projection + " FROM " + table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rows.Next() {
+		t.Fatal("missing startup seed row in", table, rows.Err())
+	}
+	row = make([]any, len(columns))
+	destinations := make([]any, len(row))
+	for i := range row {
+		destinations[i] = &row[i]
+	}
+	if err := rows.Scan(destinations...); err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatal("expected one startup seed row in", table, rows.Err())
+	}
+	if table == "connected_apps" {
+		connectorID, _ = row[len(row)-2].(string)
+		value, prefixed := strings.CutPrefix(connectorID, "steward_")
+		decoded, err := hex.DecodeString(value)
+		if !prefixed || err != nil || len(decoded) != 16 || hex.EncodeToString(decoded) != value {
+			t.Fatal("invalid generated startup connector identity")
+		}
+		for i, name := range columns[:len(columns)-2] {
+			if name == "document_json" {
+				row[i] = row[len(row)-1]
+			}
+		}
+		row = row[:len(row)-2]
+	}
+	return row, connectorID
+}
+
 func TestFreshSchemaSnapshotMatchesHistory(t *testing.T) {
 	ctx := context.Background()
 	history := schemaDB(t)
@@ -74,36 +133,78 @@ func TestFreshSchemaSnapshotMatchesHistory(t *testing.T) {
 	for _, object := range schemaObjects(t, history, "rowid") {
 		fmt.Fprintln(&generated, object.SQL+";")
 	}
-	if *updateStateSchema {
-		if err := os.WriteFile("schema.sql", []byte(generated.String()), 0644); err != nil {
-			t.Fatal(err)
+	seeded := make(map[string]bool, len(freshSchemaSeeds))
+	for _, seed := range freshSchemaSeeds {
+		prefix := "INSERT INTO " + seed.table + " "
+		_, after, found := strings.Cut(migrationAt(seed.version), prefix)
+		if !found {
+			t.Fatal("missing startup seed statement in migration", seed.version)
 		}
-		return // The embedded bytes belong to the preceding build; re-run to verify.
-	}
-	if freshSchemaSQL != generated.String() {
-		t.Fatal("derived empty schema drifted; regenerate with -update-state-schema")
+		statement, _, found := strings.Cut(after, ";")
+		if !found {
+			t.Fatal("unterminated startup seed statement in migration", seed.version)
+		}
+		fmt.Fprintln(&generated, prefix+statement+";")
+		seeded[seed.table] = true
 	}
 	fresh := schemaDB(t)
-	if err := migrate(ctx, fresh, migrations[:freshSchemaVersion]); err != nil {
-		t.Fatal(err)
+	if *updateStateSchema {
+		if _, err := fresh.ExecContext(ctx, generated.String()); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if freshSchemaSQL != generated.String() {
+			t.Fatal("derived empty schema drifted; regenerate with -update-state-schema")
+		}
+		if err := migrate(ctx, fresh, migrations[:freshSchemaVersion]); err != nil {
+			t.Fatal(err)
+		}
+		var version int
+		if err := fresh.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != freshSchemaVersion {
+			t.Fatal("fresh snapshot version", version, err)
+		}
 	}
 	if got, want := schemaObjects(t, fresh, "type,name"), schemaObjects(t, history, "type,name"); !reflect.DeepEqual(got, want) {
 		t.Fatal("fresh schema differs from the historical tables, indexes or triggers")
+	}
+	sequence := func(db *sql.DB) string {
+		t.Helper()
+		var entries string
+		if err := db.QueryRow(`SELECT json_group_array(json_array(name,seq)) FROM
+			(SELECT name,seq FROM sqlite_sequence ORDER BY name,seq)`).Scan(&entries); err != nil {
+			t.Fatal(err)
+		}
+		return entries
+	}
+	if sequence(fresh) != sequence(history) {
+		t.Fatal("fresh sqlite_sequence rows differ from history")
 	}
 	for _, object := range schemaObjects(t, history, "name") {
 		if object.Type != "table" {
 			continue
 		}
-		var oldCount, newCount int
+		if seeded[object.Name] {
+			want, historyID := schemaSeedRow(t, history, object.Name)
+			got, freshID := schemaSeedRow(t, fresh, object.Name)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal("startup seed differs from history in", object.Name)
+			}
+			if object.Name == "connected_apps" && historyID == freshID {
+				t.Fatal("new databases reused a startup connector identity")
+			}
+			continue
+		}
 		name := `"` + strings.ReplaceAll(object.Name, `"`, `""`) + `"`
-		if err := history.QueryRow("SELECT count(*) FROM " + name).Scan(&oldCount); err != nil {
-			t.Fatal(err)
+		for _, db := range []*sql.DB{history, fresh} {
+			var count int
+			if err := db.QueryRow("SELECT count(*) FROM " + name).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("unexpected startup rows in %s: %d (%v)", object.Name, count, err)
+			}
 		}
-		if err := fresh.QueryRow("SELECT count(*) FROM " + name).Scan(&newCount); err != nil {
+	}
+	if *updateStateSchema {
+		if err := os.WriteFile("schema.sql", []byte(generated.String()), 0644); err != nil {
 			t.Fatal(err)
-		}
-		if oldCount != 0 || newCount != oldCount {
-			t.Fatalf("initial data differs for %s: %d -> %d; a schema-only snapshot cannot supply seed data", object.Name, oldCount, newCount)
 		}
 	}
 }

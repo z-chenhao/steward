@@ -164,14 +164,9 @@ func TestFeedbackPluginIndependentUpgradeRetainsAcceptedQuestionsAndResponseData
 		t.Fatal(err)
 	}
 	q := task.ManageRequest{Operation: "request_input", TaskRef: target, Prompt: "Exact retained question"}
-	raw, _ := json.Marshal(q)
-	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-		if req.Messages[len(req.Messages)-1].Role == "tool" || isRoot(req) || isFollowup(req) {
-			return llm.GenerationResult{Text: "observed"}, nil
-		}
-		return calls(task.ManageName, string(raw)), nil
-	}
-	pending := mustSubmit(t, a, "retained-question", "Ask the exact saved question")
+	const pendingInput = "Ask the exact saved question"
+	p.respond = feedbackActionReply(pendingInput, q)
+	pending := mustSubmit(t, a, "retained-question", pendingInput)
 	activateFeedback(t, h, "feedback-rollback", second, first.Revision, "feedback-owner-fixture")
 	if err = h.Store.Retire(ctx, pkg); err != nil {
 		t.Fatal(err)
@@ -239,9 +234,10 @@ func TestFeedbackPluginIndependentUpgradeRetainsAcceptedQuestionsAndResponseData
 		t.Fatal("feedback created action authorization")
 	}
 	count := scalar(t, s, `SELECT count(*) FROM task_feedback`)
+	rejected := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE json_extract(result_json,'$.error.code')='PROVIDER_UNAVAILABLE'`)
 	feedbackAction(t, a, p, "feedback-disabled-new", task.ManageRequest{Operation: "request_input", TaskRef: rolled.TaskRef, Prompt: "Do not silently restore a native recipe"})
-	if scalar(t, s, `SELECT count(*) FROM task_feedback`) != count || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE json_extract(result_json,'$.error.code')='PROVIDER_UNAVAILABLE'`) == 0 {
-		t.Fatal("disabled recipe revived native feedback creation")
+	if scalar(t, s, `SELECT count(*) FROM task_feedback`) != count || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE json_extract(result_json,'$.error.code')='PROVIDER_UNAVAILABLE'`) != rejected+1 {
+		t.Fatal("disabled feedback did not reject exactly the new request while retaining the accepted questions")
 	}
 }
 

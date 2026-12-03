@@ -26,63 +26,149 @@ jobs:
       - name: CLI, startup, credential adapter and offline VM contracts
         run: go test -count=1 ./cmd/steward ./internal/startup ./internal/llm/secret ./internal/computer/macosvm/...
   full:
-    name: Extended product flows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/ci-inputs
-        with:
-          frontend: 'true'
-          browser: 'true'
-      - name: Extended product flows
-        run: exec python3 tests/system/process_step.py --name full --phase test -- make test-full
-      - name: Retain results, including failures
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extended-full-${{ github.sha }}-${{ github.run_attempt }}
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 14
-  race-packages:
-    name: Race detector / packages
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/ci-inputs
-      - name: Race detector packages
-        run: exec python3 tests/system/process_step.py --name race-packages --phase test -- python3 tests/system/race.py --part packages
-      - name: Retain results, including failures
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extended-race-packages-${{ github.sha }}-${{ github.run_attempt }}
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 14
-  race-sqlite:
-    name: Race detector / sqlite ${{ matrix.shard }}
+    name: Extended product flows / ${{ matrix.lane }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/2', '2/2']
+        lane: [full-1, full-2, full-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.lane == 'full-1'
+        uses: ./.github/actions/app-race-go
+      - uses: ./.github/actions/ci-inputs
+        with:
+          go: ${{ matrix.lane == 'full-1' && 'false' || 'true' }}
+          frontend: ${{ matrix.lane == 'full-3' && 'true' || 'false' }}
+          browser: 'true'
+      - name: Extended product flows
+        env:
+          CI_LANE: ${{ matrix.lane }}
+        run: exec python3 tests/system/ci.py --extended-product "$CI_LANE"
+      - name: Retain results, including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extended-full-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  product-shards:
+    name: Extended product flows / ${{ matrix.lane }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: channels-web-1, browser: 'true'}
+          - {lane: channels-web-2, browser: 'true'}
+          - {lane: channels-web-3, browser: 'true'}
+          - {lane: channels-web-4, browser: 'true'}
+          - {lane: plugin-lifecycle-1, browser: 'true'}
+          - {lane: plugin-lifecycle-2, browser: 'true'}
+          - {lane: plugin-lifecycle-3, browser: 'true'}
+          - {lane: plugin-lifecycle-4, browser: 'true'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: startsWith(matrix.lane, 'plugin-lifecycle-')
+        uses: ./.github/actions/app-race-go
+      - uses: ./.github/actions/ci-inputs
+        with:
+          go: ${{ startsWith(matrix.lane, 'plugin-lifecycle-') && 'false' || 'true' }}
+          browser: ${{ matrix.browser }}
+      - name: Extended product flow shard
+        env:
+          CI_LANE: ${{ matrix.lane }}
+        run: exec python3 tests/system/ci.py --extended-product "$CI_LANE"
+      - name: Retain results, including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extended-product-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  race-packages:
+    name: Race detector / ${{ matrix.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: app-1, part: app, shard: '1/3'}
+          - {id: app-2, part: app, shard: '2/3'}
+          - {id: app-3, part: app, shard: '3/3'}
+          - {id: other-packages, part: other-packages, shard: ''}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.part == 'app'
+        uses: ./.github/actions/app-race-go
+      - uses: ./.github/actions/ci-inputs
+        with:
+          go: ${{ matrix.part == 'app' && 'false' || 'true' }}
+      - name: Race detector packages
+        env:
+          RACE_ID: ${{ matrix.id }}
+          RACE_PART: ${{ matrix.part }}
+          RACE_SHARD: ${{ matrix.shard }}
+        run: |
+          args=(--part "$RACE_PART")
+          if [ -n "$RACE_SHARD" ]; then args+=(--shard "$RACE_SHARD"); fi
+          if [ "$RACE_PART" = other-packages ]; then args+=(--exclude-part rsi); fi
+          exec python3 tests/system/process_step.py --name "race-$RACE_ID" --phase test -- python3 tests/system/race.py "${args[@]}"
+      - name: Retain results, including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extended-race-${{ matrix.id }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+  race-sqlite:
+    name: Race detector / ${{ matrix.part }} ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: sqlite, shard: '1/8'}
+          - {part: sqlite, shard: '2/8'}
+          - {part: sqlite, shard: '3/8'}
+          - {part: sqlite, shard: '4/8'}
+          - {part: sqlite, shard: '5/8'}
+          - {part: sqlite, shard: '6/8'}
+          - {part: sqlite, shard: '7/8'}
+          - {part: sqlite, shard: '8/8'}
+          - {part: sqlite-history, shard: '1/3'}
+          - {part: sqlite-history, shard: '2/3'}
+          - {part: sqlite-history, shard: '3/3'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-inputs
+        with:
+          sqlite-race-cache: 'true'
+          ocr: ${{ matrix.part == 'sqlite-history' && 'true' || 'false' }}
       - name: Race detector sqlite shard
         env:
+          RACE_PART: ${{ matrix.part }}
           RACE_SHARD: ${{ matrix.shard }}
-        run: exec python3 tests/system/process_step.py --name "race-sqlite-${RACE_SHARD//\//-}" --phase test -- python3 tests/system/race.py --part sqlite --shard "$RACE_SHARD"
+        run: |
+          args=(--part "$RACE_PART" --shard "$RACE_SHARD")
+          if [ "$RACE_PART" = sqlite ]; then args+=(--exclude-part sqlite-history); fi
+          if [ "$RACE_PART" = sqlite-history ]; then args+=(--include-rsi); fi
+          exec python3 tests/system/process_step.py --name "race-$RACE_PART-${RACE_SHARD//\//-}" --phase test -- python3 tests/system/race.py "${args[@]}"
       - name: Retain results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

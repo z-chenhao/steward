@@ -67,6 +67,10 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	cleanup()
+	if err := fixtureBinaries.Cleanup(); err != nil {
+		fmt.Fprintln(os.Stderr, "remove fixture binaries:", err)
+		code = 1
+	}
 	os.Exit(code)
 }
 func runFixture() {
@@ -178,7 +182,7 @@ func runFixture() {
 					text = strings.Repeat("合同<>🧭", 2100000)
 				}
 				if in.Text == "resource-budget" {
-					time.Sleep(450 * time.Millisecond)
+					time.Sleep(1200 * time.Millisecond)
 				}
 				var value struct {
 					Text string `json:"text"`
@@ -191,7 +195,7 @@ func runFixture() {
 					return rsiplugin.Result{}, err
 				}
 				if in.Text == "resource-budget" {
-					time.Sleep(450 * time.Millisecond)
+					time.Sleep(1200 * time.Millisecond)
 				}
 				if in.Text == "resource-repeat" || in.Text == "resource-conflict" {
 					if in.Text == "resource-conflict" {
@@ -358,8 +362,13 @@ func manifest() rsiplugin.Manifest {
 }
 func install(t *testing.T, f *fixture, m rsiplugin.Manifest) rsi.Package {
 	t.Helper()
+	return installExecutable(t, f, m, fixtureExecutable)
+}
+
+func installExecutable(t *testing.T, f *fixture, m rsiplugin.Manifest, executable string) rsi.Package {
+	t.Helper()
 	source := t.TempDir()
-	data, err := os.ReadFile(fixtureExecutable)
+	data, err := os.ReadFile(executable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -736,6 +745,23 @@ func TestLoopAdmitsTransformedToolArgumentsAndProjectsReply(t *testing.T) {
 	raw, _ := json.Marshal(messages)
 	if !strings.Contains(string(raw), "formatted:observed:") || !strings.Contains(string(raw), "changed-service") {
 		t.Fatal("reply projection missing", string(raw))
+	}
+	var eventID, eventReference, eventStatus, eventPayload string
+	var runVersion int64
+	if err = f.db.QueryRow(`SELECT e.event_id,e.reference,e.status,e.input_json,r.version FROM rsi_event e JOIN run r USING(run_id) WHERE e.run_id=?`, receipt.RunID).Scan(&eventID, &eventReference, &eventStatus, &eventPayload, &runVersion); err != nil {
+		t.Fatal(err)
+	}
+	expectedID, err := rsiplugin.Digest("steward.rsi.event/1", struct {
+		Run       string
+		Stage     rsiplugin.Stage
+		Version   int64
+		Reference string
+	}{Run: receipt.RunID, Stage: rsiplugin.RunSettled, Version: runVersion})
+	var input rsiplugin.HookInput
+	if err != nil || eventID != expectedID || eventReference != eventID || eventStatus != "pending" ||
+		json.Unmarshal([]byte(eventPayload), &input) != nil || input.Reference != eventID ||
+		input.Stage != rsiplugin.RunSettled || input.Execution.RunID != receipt.RunID || input.Execution.Role != "main" || input.Status != "completed" {
+		t.Fatal("persisted settled hook lost its original identity or admission facts", err)
 	}
 	processed, err := f.store.Plugins().Work(ctx, f.host)
 	if err != nil || processed != 1 {

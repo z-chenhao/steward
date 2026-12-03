@@ -68,7 +68,7 @@ func TestConnectedAppsMigrationV45PreservesUIAndRollsBack(t *testing.T) {
 
 func TestConnectedAppsDisabledAccountWithdrawsTools(t *testing.T) {
 	ctx := context.Background()
-	store := openAppsStore(t)
+	store := openStateFixture(t)
 	p := newAppsPeer(t, store)
 	connection := connectTestApp(t, p, "personal")
 	state, _ := store.LoadApps(ctx)
@@ -269,15 +269,6 @@ func newAppsPeer(t *testing.T, s *Store) *appsPeer {
 	p.service.Client = composio.Client{Endpoint: peer.URL}
 	return p
 }
-func openAppsStore(t *testing.T) *Store {
-	t.Helper()
-	s, err := Open(context.Background(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
-}
 func connectTestApp(t *testing.T, p *appsPeer, alias string) connectedapps.Connection {
 	t.Helper()
 	ctx := context.Background()
@@ -303,7 +294,7 @@ func connectTestApp(t *testing.T, p *appsPeer, alias string) connectedapps.Conne
 }
 func TestConnectedAppsLifecyclePersistentIsolationAndRevocation(t *testing.T) {
 	ctx := context.Background()
-	s := openAppsStore(t)
+	s := openStateFixture(t)
 	p := newAppsPeer(t, s)
 	v, err := p.service.View(ctx, "gmail", "", "")
 	if err != nil || v.Suggested || v.Unavailable || len(v.Catalog.Items) != 1 {
@@ -356,7 +347,7 @@ func TestConnectedAppsApprovedExecutionReplayAndUnknown(t *testing.T) {
 	for _, scenario := range []string{"success", "unknown", "revoked", "descriptor-drift", "wrong-user"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
-			initial := openAppsStore(t)
+			initial := openStateFixture(t)
 			p := newAppsPeer(t, initial)
 			c := connectTestApp(t, p, "personal")
 			defs, err := appstools.Definitions(ctx, p.service)
@@ -523,7 +514,7 @@ func TestConnectedAppsRealCodeModeDiscoveryApprovalAndFrozenConnection(t *testin
 
 func TestConnectedAppsPublicToolkitRequiresExplicitEnableAndNoAuthTool(t *testing.T) {
 	ctx := context.Background()
-	s := openAppsStore(t)
+	s := openStateFixture(t)
 	state, _ := s.LoadApps(ctx)
 	state.KeyRef = "env:COMPOSIO_API_KEY"
 	if err := s.SaveApps(ctx, state, state.Revision); err != nil {
@@ -578,7 +569,7 @@ func TestConnectedAppsPublicToolkitRequiresExplicitEnableAndNoAuthTool(t *testin
 }
 
 func TestConnectedAppsDisconnectNeverRevokesAMismatchedAccount(t *testing.T) {
-	s := openAppsStore(t)
+	s := openStateFixture(t)
 	peer := newAppsPeer(t, s)
 	c := connectTestApp(t, peer, "personal")
 	peer.wrongUser.Store(true)
@@ -593,7 +584,7 @@ func TestConnectedAppsDisconnectNeverRevokesAMismatchedAccount(t *testing.T) {
 
 func TestConnectedAppsAuthorizationReuseAndExplicitReconnect(t *testing.T) {
 	ctx := context.Background()
-	s := openAppsStore(t)
+	s := openStateFixture(t)
 	p := newAppsPeer(t, s)
 	state, _ := s.LoadApps(ctx)
 	if err := p.service.Configure(ctx, "env:COMPOSIO_API_KEY", state.Revision); err != nil {

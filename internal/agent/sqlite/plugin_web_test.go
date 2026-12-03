@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -97,7 +98,7 @@ func webVersionPackage(t *testing.T, version string) string {
 			if strings.HasPrefix(version, "0.9.") {
 				code = strings.Replace(code, ", RouteContract: routeService", "", 1)
 			}
-			code = strings.Replace(code, `Version: "1.0.3"`, `Version: "`+version+`"`, 1)
+			code = strings.Replace(code, "const PackageVersion = "+strconv.Quote(webaccess.PackageVersion), "const PackageVersion = "+strconv.Quote(version), 1)
 			if version == "1.3.0" {
 				code = strings.Replace(code, `Index: index,`, `Index: index+99,`, 1)
 			}
@@ -121,10 +122,11 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 		} else if name == "fetch_policy.go" {
 			if version == "1.13.0" {
-				code = strings.Replace(code, "Preview(page.Page.Text, 4096)", "Preview(page.Page.Text, 1024)", 1)
+				code = strings.Replace(code, "textlimit.Prefix(page.Page.Text, 4096)", "textlimit.Prefix(page.Page.Text, 1024)", 1)
 			}
 			if version == "1.14.0" {
-				code = strings.Replace(code, "TextBytes: len(Preview(page.Page.Text, 4096))", "TextBytes: len(page.Page.Text)+(1<<20)", 1)
+				code = strings.Replace(code, "TextBytes: len(textlimit.Prefix(page.Page.Text, 4096))", "TextBytes: len(page.Page.Text)+(1<<20)", 1)
+				code = strings.Replace(code, `"github.com/z-chenhao/assistant/internal/textlimit"`, "", 1)
 			}
 		} else if name == "normalize_policy.go" {
 			if version == "1.0.1" || version == "1.0.2" {
@@ -136,8 +138,8 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 			if version == "1.15.0" {
 				code = strings.Replace(code, "LimitBytes: 20000", "LimitBytes: 30000", 1)
-				code = strings.Replace(code, "Preview(row.Title, 1024)", "Preview(row.Title, 2048)", 1)
-				code = strings.Replace(code, "Preview(row.Content, 2048)", "Preview(row.Content, 4096)", 1)
+				code = strings.Replace(code, "textlimit.Prefix(row.Title, 1024)", "textlimit.Prefix(row.Title, 2048)", 1)
+				code = strings.Replace(code, "textlimit.Prefix(row.Content, 2048)", "textlimit.Prefix(row.Content, 4096)", 1)
 			}
 			if version == "1.16.0" {
 				code = strings.Replace(code, "for index, row := range input.Rows {", "for offset := range input.Rows { index:=len(input.Rows)-1-offset; row:=input.Rows[index]", 1)
@@ -147,7 +149,7 @@ func webVersionPackage(t *testing.T, version string) string {
 			}
 		} else if name == "research_policy.go" {
 			if version == "1.9.0" {
-				code = strings.Replace(code, "Preview(preview.Pages[i].Text, 4096)", "Preview(preview.Pages[i].Text, 1024)", 1)
+				code = strings.Replace(code, "textlimit.Prefix(preview.Pages[i].Text, 4096)", "textlimit.Prefix(preview.Pages[i].Text, 1024)", 1)
 			}
 			if version == "1.10.0" {
 				code = strings.Replace(code, "Source: index}", "Source: index+99}", 1)
@@ -167,7 +169,7 @@ func webVersionPackage(t *testing.T, version string) string {
 				code = strings.Replace(code, "plan.MatchStart, plan.MatchEnd = start, end", "plan.MatchStart, plan.MatchEnd = start+1, end", 1)
 			}
 		} else if version == "1.15.0" {
-			code = strings.Replace(code, "Preview(source.Title, 1024)", "Preview(source.Title, 2048)", 1)
+			code = strings.Replace(code, "textlimit.Prefix(source.Title, 1024)", "textlimit.Prefix(source.Title, 2048)", 1)
 		} else if version == "1.4.0" {
 			code = strings.Replace(code, `if !SourceFallbackAllowed(err) {`, `if false {`, 1)
 		} else if version == "1.5.0" {
@@ -248,9 +250,7 @@ func selectWebVersion(t *testing.T, h rsi.Host, baseline, version string, count,
 		policy.AllowedContracts = policy.AllowedContracts[:8]
 		policy.Cases = policy.Cases[:10]
 	}
-	if version == "1.0.3" {
-		policy.Cases = append(policy.Cases, builtin.ExaLongSourceCase())
-	}
+	policy.Cases = append(policy.Cases, builtin.WebVersionCases(version)...)
 	if version == "0.9.4" {
 		policy.AllowedContracts = policy.AllowedContracts[:7]
 		policy.Cases = policy.Cases[:8]

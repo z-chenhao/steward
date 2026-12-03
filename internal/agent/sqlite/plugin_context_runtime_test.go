@@ -46,6 +46,11 @@ func installContextPlugin(t *testing.T, s *Store, r *Runs) rsi.Host {
 
 func installRuntimeFeature(t *testing.T, s *Store, r *Runs, name string, policy rsi.Policy, config ...json.RawMessage) rsi.Host {
 	t.Helper()
+	return installRuntimePackage(t, s, r, name, policy, sealRuntimeFeaturePackage(t, name), config...)
+}
+
+func sealRuntimeFeaturePackage(t *testing.T, name string) string {
+	t.Helper()
 	source := t.TempDir()
 	buildTestBinary(t, "../../../cmd/plugins/"+name, filepath.Join(source, "plugin"))
 	raw, err := os.ReadFile("../../../plugins/" + name + "/steward.plugin.json")
@@ -64,7 +69,7 @@ func installRuntimeFeature(t *testing.T, s *Store, r *Runs, name string, policy 
 	if err = os.WriteFile(filepath.Join(source, "steward.plugin.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	return installRuntimePackage(t, s, r, name, policy, source, config...)
+	return source
 }
 
 func installRuntimePackage(t *testing.T, s *Store, r *Runs, name string, policy rsi.Policy, source string, config ...json.RawMessage) rsi.Host {

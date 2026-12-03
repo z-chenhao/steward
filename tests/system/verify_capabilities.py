@@ -206,6 +206,12 @@ def check_managed_skill_receipts(h, revision):
 def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
     report = {'version': 1, 'scope': 'MCP/Skill and native file/command contracts; approvals, isolated persistent execution, CAS and unknown effects',
               'checks': [], 'crashes': [], 'cleanup': False, 'scenario_jobs': scenario_jobs}
+    # The tool scenarios retain real command output, approval and recovery
+    # receipts in the model context.
+    metadata = dict(name='Capability workload', provider_kind='openai_compatible',
+                    endpoint='http://127.0.0.1:1/v1', wire_api='openai_completions',
+                    model_id='fixture-model', context_window=16384, max_output_tokens=1024,
+                    compatibility={'tool_result_format': 'openai'}, capabilities={'text_input': True})
     with tempfile.TemporaryDirectory(prefix='steward-capabilities-') as temp:
         root = Path(temp)
         cases = []
@@ -217,14 +223,6 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
             name, fn, mode, kind = item
             folder = root / name
             folder.mkdir()
-            metadata = None
-            if name in ('task-code-environments', 'task-code-recovery', 'task-code-exact-report', 'tool-loading', 'main-business', 'discovery'):
-                # Keep coding calls/approvals and repeated publication recovery
-                # receipts inside the profile's protected-context budget.
-                metadata = dict(name='Capability workload', provider_kind='openai_compatible',
-                                endpoint='http://127.0.0.1:1/v1', wire_api='openai_completions',
-                                model_id='fixture-model', context_window=16384, max_output_tokens=1024,
-                                compatibility={'tool_result_format': 'openai'}, capabilities={'text_input': True})
             h = prepare(binary, folder, mode, metadata)
             try:
                 if fixture_context:
@@ -607,10 +605,10 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
 
         def task_code_exact_report(h):
             source, _ = enable_task_code_source(h)
-            def owner(*args, text=None, ok=True):
+            def owner(*args, text=None, ok=True, config_path=None):
                 # Control operations use the production composition; only model
                 # execution below uses the explicit protocol peer fixture.
-                result = fixture_run([str(h.binary), '-config', str(h.root/'config.yaml'), *args],
+                result = fixture_run([str(h.binary), '-config', str(config_path or h.root/'config.yaml'), *args],
                                      input=text, text=True, capture_output=True, env=h.env, cwd=h.root, timeout=320)
                 require(not ok or result.returncode==0, f'{args}: {result.stderr}')
                 return json.loads(result.stdout) if ok else result
@@ -623,7 +621,16 @@ def run(binary, selected=None, fixture_context=None, scenario_jobs=1):
             git('add', '.')
             git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'exact owner fixture')
             head, original = git('rev-parse', 'HEAD'), tree(source)
-            owner('artifact', 'save', 'bootstrap.txt', 'text/plain', text='Activate the actual managed owner composition.')
+            # Use the owner bootstrap for a deployment without the optional
+            # Web parser. The Coding task keeps its configured JavaScript runtime.
+            from codemode_peer import runtime_yaml
+            runtime = runtime_yaml()
+            configured = (h.root/'config.yaml').read_text()
+            require(configured.endswith(runtime), 'coding fixture JavaScript configuration missing')
+            bootstrap_config = h.root/'bootstrap-config.yaml'
+            bootstrap_config.write_text(configured.removesuffix(runtime))
+            owner('artifact', 'save', 'bootstrap.txt', 'text/plain',
+                  text='Activate the actual managed owner composition.', config_path=bootstrap_config)
             h.send('exact-task', 'Delegate capabilities: '+json.dumps([dict(name='builtin__read', arguments=dict(path='AGENTS.md'))]))
             h.command('chat', 'work')
             with closing(sqlite3.connect(h.root/'data/state.db')) as db:

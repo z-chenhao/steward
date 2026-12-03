@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,8 +24,12 @@ func actualInterfaceProfile(t *testing.T) contract.Profile {
 }
 func actualInterfaceProfileLocale(t *testing.T, locale string) contract.Profile {
 	t.Helper()
+	return newAppsPresentationFixture(t).profile(t, locale)
+}
+func (f appsPresentationFixture) profile(t *testing.T, locale string) contract.Profile {
+	t.Helper()
 	var profile contract.BrowserProfile
-	raw := actualAppsPresentationResult(t, contract.BrowserProfileInterface, json.RawMessage(`{"locale":"`+locale+`"}`))
+	raw := f.read(t, contract.BrowserProfileInterface, json.RawMessage(`{"locale":"`+locale+`"}`))
 	if err := rsiplugin.DecodeResult(raw, &profile); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +37,16 @@ func actualInterfaceProfileLocale(t *testing.T, locale string) contract.Profile 
 }
 func actualAppsPresentationResult(t *testing.T, service string, input json.RawMessage) json.RawMessage {
 	t.Helper()
-	ctx := context.Background()
+	return newAppsPresentationFixture(t).read(t, service, input)
+}
+
+type appsPresentationFixture struct {
+	runner  rsi.Runner
+	binding rsiplugin.Binding
+}
+
+func newAppsPresentationFixture(t *testing.T) appsPresentationFixture {
+	t.Helper()
 	dir := t.TempDir()
 	carrier := filepath.Join(t.TempDir(), "steward")
 	for _, target := range []struct{ out, path string }{{filepath.Join(dir, "plugin"), "../../../cmd/plugins/apps-interface"}, {carrier, "../../../cmd/steward"}} {
@@ -72,13 +84,20 @@ func actualAppsPresentationResult(t *testing.T, service string, input json.RawMe
 		t.Fatal(err)
 	}
 	catalog := rsi.Catalog{Root: t.TempDir(), Launcher: carrier}
-	pkg, err := catalog.Install(ctx, dir)
+	pkg, err := catalog.Install(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := rsi.Runner{Catalog: catalog}
+	return appsPresentationFixture{
+		runner:  rsi.Runner{Catalog: catalog},
+		binding: rsiplugin.Binding{InstanceID: "interface", PackageDigest: pkg.Digest},
+	}
+}
+
+func (f appsPresentationFixture) read(t *testing.T, service string, input json.RawMessage) json.RawMessage {
+	t.Helper()
 	var result rsiplugin.Result
-	if err := runner.Invoke(ctx, rsiplugin.Binding{InstanceID: "interface", PackageDigest: pkg.Digest}, "call", rsiplugin.Call{OperationID: "owner-read", Contract: service, Input: input, State: rsiplugin.State{Value: json.RawMessage(`{}`)}}, &result); err != nil {
+	if err := f.runner.Invoke(t.Context(), f.binding, "call", rsiplugin.Call{OperationID: "owner-read", Contract: service, Input: input, State: rsiplugin.State{Value: json.RawMessage(`{}`)}}, &result); err != nil {
 		t.Fatal(err)
 	}
 	return result.Output

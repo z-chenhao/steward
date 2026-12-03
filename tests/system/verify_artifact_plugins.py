@@ -295,10 +295,15 @@ def actual_app(binary, evidence, app_test=None, test2json=None):
     env = dict(os.environ, STEWARD_TEST_APP_DEFAULT_BUNDLE=str(binary))
     pattern = '^('+'|'.join(APP_TESTS)+')$'
     require((app_test is None) == (test2json is None), 'precompiled App and test2json must be supplied together')
-    command = (['go', 'test', './internal/app', '-run', pattern, '-count=1', '-json'] if app_test is None else
-        [str(test2json), '-t', '-p', 'internal/app', str(app_test), '-test.run='+pattern, '-test.v=test2json', '-test.timeout=6m'])
+    use_race = app_test is None and env.get('STEWARD_TEST_ARTIFACT_APP_RACE') == '1'
+    if app_test is None:
+        race = ['-race', '-p', '1', '-timeout=15m'] if use_race else []
+        command = ['go', 'test', *race, './internal/app', '-run', pattern, '-count=1', '-json']
+    else:
+        command = [str(test2json), '-t', '-p', 'internal/app', str(app_test),
+                   '-test.run='+pattern, '-test.v=test2json', '-test.timeout=6m']
     result = owned_run(command, cwd=ROOT if app_test is None else ROOT / 'internal/app',
-                       env=env, capture_output=True, text=True, timeout=369)
+                       env=env, capture_output=True, text=True, timeout=None if use_race else 369)
     log = evidence.with_suffix('.app.jsonl')
     log.write_text(result.stdout + result.stderr)
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]

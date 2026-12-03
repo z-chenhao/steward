@@ -45,27 +45,28 @@ func TestAppsLocalizationActualV2MatchesOriginalHostDisplayText(t *testing.T) {
 
 func actualLocalizedAppPolicies(t *testing.T) map[string]AppInterfacePolicy {
 	t.Helper()
+	fixture := newAppsPresentationFixture(t)
 	policies := map[string]AppInterfacePolicy{}
 	var card contract.CardView
 	var sidebar contract.SidebarView
 	var markup contract.Markup
-	if err := rsiplugin.DecodeResult(actualAppsPresentationResult(t, contract.CardViewInterface, json.RawMessage(`{}`)), &card); err != nil {
+	if err := rsiplugin.DecodeResult(fixture.read(t, contract.CardViewInterface, json.RawMessage(`{}`)), &card); err != nil {
 		t.Fatal(err)
 	}
-	if err := rsiplugin.DecodeResult(actualAppsPresentationResult(t, contract.SidebarViewInterface, json.RawMessage(`{}`)), &sidebar); err != nil {
+	if err := rsiplugin.DecodeResult(fixture.read(t, contract.SidebarViewInterface, json.RawMessage(`{}`)), &sidebar); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := rsiplugin.DecodeResult(actualAppsPresentationResult(t, contract.PagesMarkupInterface, json.RawMessage(`{}`)), &markup); err != nil {
+	if err := rsiplugin.DecodeResult(fixture.read(t, contract.PagesMarkupInterface, json.RawMessage(`{}`)), &markup); err != nil {
 		t.Fatal(err)
 	}
 	for _, locale := range []string{"en", "zh-CN"} {
-		p, err := ManagedLocalizedAppInterface("fixture-original", actualInterfaceProfileLocale(t, locale))
+		p, err := ManagedLocalizedAppInterface("fixture-original", fixture.profile(t, locale))
 		if err != nil {
 			t.Fatal(err)
 		}
 		var composition contract.AccountComposition
-		if err := rsiplugin.DecodeResult(actualAppsPresentationResult(t, contract.AccountCompositionInterface, json.RawMessage(`{"locale":"`+locale+`"}`)), &composition); err != nil {
+		if err := rsiplugin.DecodeResult(fixture.read(t, contract.AccountCompositionInterface, json.RawMessage(`{"locale":"`+locale+`"}`)), &composition); err != nil {
 			t.Fatal(err)
 		}
 		p, err = ManagedAppAccountComposition(p, composition)

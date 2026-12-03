@@ -64,6 +64,24 @@ def snapshot_source(source):
     return inventory
 
 
+class StageFailed(RuntimeError):
+    pass
+
+
+def install_locked_node_dependencies(run, evidence, name, command):
+    timeout = 600
+    started = time.monotonic()
+    try:
+        run(name, command, timeout=timeout)
+    except StageFailed:
+        # npm cannot retry a tarball stream that stalls after response headers.
+        diagnostic = (evidence / (name + '.log')).read_text(errors='replace')
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0 or 'npm error code EIDLETIMEOUT' not in diagnostic.splitlines():
+            raise
+        run(name + '-retry', command, timeout=remaining)
+
+
 def prepare(evidence, cache, socket):
     check_output_path(evidence)
     check_output_path(cache)
@@ -98,7 +116,7 @@ def prepare(evidence, cache, socket):
                     if capture:
                         log.write(output or '')
                     if child.returncode:
-                        raise RuntimeError('coding image stage failed: ' + name)
+                        raise StageFailed('coding image stage failed: ' + name)
             step['outcome'] = 'passed'
             return (output or '').strip() if capture else None
         finally:
@@ -189,7 +207,9 @@ def prepare(evidence, cache, socket):
         run('copy-source', docker + ['cp', str(source) + '/.', cid + ':/opt/steward/source/'])
         run('go-dependencies', docker + ['exec', '--workdir', '/opt/steward/source', cid, 'go', 'mod', 'download'], timeout=600)
         for i, component in enumerate(PACKAGES):
-            run('node-dependencies-' + str(i), docker + ['exec', '--workdir', '/opt/steward/source', cid, 'npm', 'ci', '--prefix', component, '--ignore-scripts', '--prefer-offline', '--fetch-retries=0', '--fetch-timeout=30000'], timeout=600)
+            command = docker + ['exec', '--workdir', '/opt/steward/source', cid, 'npm', 'ci', '--prefix', component,
+                                '--ignore-scripts', '--prefer-offline', '--fetch-retries=0', '--fetch-timeout=30000']
+            install_locked_node_dependencies(run, evidence, 'node-dependencies-' + str(i), command)
         cli = '/opt/steward/source/guest-browser/node_modules/playwright-core/cli.js'
         run('browser-libraries', docker + ['exec', cid, 'node', cli, 'install-deps', 'chromium'], timeout=900)
         run('locked-browser', docker + ['exec', cid, 'node', cli, 'install', 'chromium'], timeout=600)

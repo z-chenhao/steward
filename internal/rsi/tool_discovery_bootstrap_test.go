@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,9 +45,7 @@ func corruptDiscoveryBootstrapPackage(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bundle := t.TempDir()
-	if out, err := exec.Command("go", "build", "-overlay", overlay, "-o", filepath.Join(bundle, "plugin"), "../../cmd/plugins/tool-discovery").CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "tool-discovery", bundle, overlay)
 	raw, err = os.ReadFile("../../plugins/tool-discovery/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

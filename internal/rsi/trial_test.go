@@ -57,7 +57,9 @@ func trialPlan(t *testing.T) trial.Plan {
 		TargetPolicy: rsi.Policy{ID: "owner-candidate", AllowedContracts: []string{"steward.echo/1"},
 			Cases: []rsi.Case{{InstanceID: "test", Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"gate"}`), Expected: json.RawMessage(`{"text":"gate-candidate-generated"}`)}}},
 		Generate: trial.Invocation{Contract: "steward.trial-draft/1", Input: json.RawMessage(`{}`)}, ProposalService: "steward.trial-proposal/1",
-		Observe: trial.Invocation{Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"effect"}`)}, Expected: json.RawMessage(`{"text":"effect-candidate-generated"}`), MaxCases: 7, TimeoutMS: 15000, RollbackMS: 8000,
+		Observe: trial.Invocation{Contract: "steward.echo/1", Input: json.RawMessage(`{"text":"effect"}`)}, Expected: json.RawMessage(`{"text":"effect-candidate-generated"}`), MaxCases: 7,
+		// Give the full verification and rollback sequences time on race runners.
+		TimeoutMS: 60_000, RollbackMS: 15_000,
 	}
 }
 

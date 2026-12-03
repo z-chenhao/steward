@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/z-chenhao/assistant/internal/agent"
+	contextbuilder "github.com/z-chenhao/assistant/internal/context"
 	"github.com/z-chenhao/assistant/internal/conversation"
 	conversationsqlite "github.com/z-chenhao/assistant/internal/conversation/sqlite"
 	"github.com/z-chenhao/assistant/internal/llm"
@@ -76,7 +78,7 @@ func activateLoop(t *testing.T, s *Store, input llm.ProfileInput) llm.Profile {
 }
 func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.Actor, *loopProvider) {
 	t.Helper()
-	s := openModels(t)
+	s := openStateFixture(t)
 	activateLoop(t, s, modelInput())
 	h, err := conversationsqlite.Open(context.Background(), filepath.Dir(s.path))
 	if err != nil {
@@ -93,19 +95,63 @@ func loopFixture(t *testing.T) (*Store, *Runs, *conversationsqlite.Store, agent.
 	r := s.Runs(h, registry)
 	p := &loopProvider{store: s, respond: func(request llm.GenerationRequest) (llm.GenerationResult, error) {
 		last := request.Messages[len(request.Messages)-1]
-		if last.Role == "tool" {
+		if len(request.Tools) == 0 && strings.Contains(last.Text, contextbuilder.SummaryEvidenceMarker) {
+			return llm.GenerationResult{Text: "Earlier exchanges were answered."}, nil
+		}
+		if last.Role == "tool" || last.Origin == "runtime" && last.Source != nil && last.Source.Kind == "tool_results" {
 			return llm.GenerationResult{Text: "result: " + last.Text}, nil
 		}
-		if last.Role != "user" {
+		if !contextbuilder.IsInput(last) {
 			return llm.GenerationResult{}, llm.InvalidProviderResponse
 		}
-		args, _ := json.Marshal(struct {
-			Text string `json:"text"`
-		}{last.Text})
-		return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "same-id", Name: "builtin__artifact_search", Arguments: string(args)}}}, nil
+		return echoLoopInput(last.Text), nil
 	}}
 	a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 	return s, r, h, a, p
+}
+
+func snapshotLoopDatabases(t *testing.T, store *Store) string {
+	t.Helper()
+	ctx := t.Context()
+	seed := t.TempDir()
+	if _, err := store.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "state.db")); err != nil {
+		t.Fatal(err)
+	}
+	history, err := sql.Open("sqlite", filepath.Join(filepath.Dir(store.path), "conversation.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = history.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(seed, "conversation.db"))
+	if err = errors.Join(err, history.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return seed
+}
+
+func restoreLoopStores(t *testing.T, seed string) (*Store, *conversationsqlite.Store) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(seed)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	history, err := conversationsqlite.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = history.Close() })
+	return s, history
+}
+
+func echoLoopInput(text string) llm.GenerationResult {
+	args, _ := json.Marshal(struct {
+		Text string `json:"text"`
+	}{text})
+	return llm.GenerationResult{ToolCalls: []llm.ToolCall{{ID: "same-id", Name: "builtin__artifact_search", Arguments: string(args)}}}
 }
 
 // Match the production actor's lease renewal for tests driving a Run directly.
@@ -172,7 +218,58 @@ func TestLoopHostLeavesRoomForBridgeGenerationAndCleanup(t *testing.T) {
 }
 
 func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
+	const inputCount = 32
 	s, r, h, a, p := loopFixture(t)
+	// Hold the first tool until the model sees its real pending receipt. The
+	// remaining calls can finish either before or after their synchronous window.
+	deferred := make(chan struct{})
+	release := sync.OnceFunc(func() { close(deferred) })
+	t.Cleanup(release)
+	definition, _ := a.Registry.Resolve("builtin__artifact_search")
+	execute := definition.Execute
+	var first sync.Once
+	definition.Execute = func(ctx context.Context, args string) tool.Result {
+		first.Do(func() {
+			select {
+			case <-deferred:
+			case <-ctx.Done():
+			}
+		})
+		return execute(ctx, args)
+	}
+	registry, err := tool.NewRegistry([]tool.Definition{definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Registry, r.registry = registry, registry
+	respond := p.respond
+	inputRequests := make(map[string]int, inputCount)
+	lastInputRef := ""
+	p.respond = func(request llm.GenerationRequest) (llm.GenerationResult, error) {
+		last := request.Messages[len(request.Messages)-1]
+		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
+			release()
+		}
+		if len(request.Tools) > 0 {
+			// Deferred tool evidence can follow the current user input.
+			for i := len(request.Messages) - 1; i >= 0; i-- {
+				msg := request.Messages[i]
+				if !contextbuilder.IsInput(msg) {
+					continue
+				}
+				if msg.Source == nil || msg.Source.Ref == "" {
+					return llm.GenerationResult{}, llm.InvalidProviderResponse
+				}
+				if msg.Source.Ref != lastInputRef {
+					lastInputRef = msg.Source.Ref
+					inputRequests[msg.Text]++
+					return echoLoopInput(msg.Text), nil
+				}
+				break
+			}
+		}
+		return respond(request)
+	}
 	ctx := context.Background()
 	other, err := Open(ctx, filepath.Dir(s.path))
 	if err != nil {
@@ -182,9 +279,9 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 	a2 := a
 	a2.Store = other.Runs(h, a.Registry)
 	var wg sync.WaitGroup
-	receipts := make(chan agent.Receipt, 32)
-	errs := make(chan error, 32)
-	for i := 0; i < 32; i++ {
+	receipts := make(chan agent.Receipt, inputCount)
+	errs := make(chan error, inputCount)
+	for i := range inputCount {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -232,19 +329,52 @@ func TestLoopConcurrentIngressOneMainAndIdempotentConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(messages) != 64 {
-		t.Fatal("semantic message count", len(messages))
+	seenGenerations := make(map[string]bool, len(p.requests))
+	pendingRequests, receivedDeferred := 0, false
+	for _, request := range p.requests {
+		if seenGenerations[request.GenerationID] {
+			t.Fatal("provider replayed a frozen generation", request.GenerationID)
+		}
+		seenGenerations[request.GenerationID] = true
+		last := request.Messages[len(request.Messages)-1]
+		if last.Role == "tool" && strings.Contains(last.Text, `"status":"pending"`) {
+			pendingRequests++
+		}
+		for _, message := range request.Messages {
+			receivedDeferred = receivedDeferred || message.Source != nil && message.Source.Kind == "tool_results"
+		}
+	}
+	if pendingRequests == 0 || !receivedDeferred {
+		t.Fatal("model did not receive the held tool's pending receipt and deferred result")
+	}
+	if len(inputRequests) != inputCount {
+		t.Fatalf("provider saw %d distinct inputs, want %d", len(inputRequests), inputCount)
+	}
+	for i := range inputCount {
+		if input := fmt.Sprintf("message %d", i); inputRequests[input] != 1 {
+			t.Fatalf("provider saw %q %d times", input, inputRequests[input])
+		}
+	}
+	invocations := scalar(t, s, `SELECT count(*) FROM tool_invocation`)
+	uniqueResults := scalar(t, s, `SELECT count(DISTINCT arguments_json) FROM tool_invocation WHERE status='succeeded' AND attempt_count=1`)
+	if invocations != inputCount || uniqueResults != inputCount {
+		t.Fatalf("got %d invocations and %d distinct single-attempt results, want %d each", invocations, uniqueResults, inputCount)
+	}
+	// A pending receipt can receive its own acknowledgement before the final
+	// result arrives. Every committed reply still needs exactly one delivery.
+	deliveries := scalar(t, s, `SELECT count(*) FROM delivery_request`)
+	matched := scalar(t, s, `SELECT count(*) FROM main_reply JOIN delivery_request USING(message_id, delivery_id)`)
+	if deliveries < inputCount || deliveries > inputCount+pendingRequests || matched != deliveries || len(messages) != inputCount+deliveries {
+		t.Fatalf("conversation=%d deliveries=%d matched=%d pending acknowledgements=%d", len(messages), deliveries, matched, pendingRequests)
 	}
 	for i, m := range messages {
-		if m.Sequence != int64(i+1) {
-			t.Fatal("sequence gap")
+		role := "user"
+		if i >= inputCount {
+			role = "assistant"
 		}
-		if i < 32 && m.Role != "user" {
-			t.Fatal("trace leaked into conversation")
+		if m.Sequence != int64(i+1) || m.Role != role {
+			t.Fatalf("conversation message %d: sequence=%d role=%s, want %s", i, m.Sequence, m.Role, role)
 		}
-	}
-	if len(p.requests) != 64 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE status='succeeded'`) != 32 || scalar(t, s, `SELECT count(*) FROM delivery_request`) != 32 {
-		t.Fatal("wrong provider/tool/delivery counts")
 	}
 	if scalar(t, s, `SELECT count(*) FROM run WHERE status='completed'`) != 1 {
 		t.Fatal("run not complete")
@@ -273,16 +403,63 @@ func TestLoopSteeringAtBoundaryAndProfileSwitchOnlyNewRuns(t *testing.T) {
 	s, r, h, a, p := loopFixture(t)
 	first := mustSubmit(t, a, "first", "original")
 	legacyMainInputs(t, r, first.RunID)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	entered, release := make(chan struct{}), make(chan struct{})
+	firstToolFinished := make(chan struct{})
+	var finishFirst sync.Once
+	a.Sink = func(event agent.Event) {
+		if event.Kind == "tool_execution_end" {
+			finishFirst.Do(func() { close(firstToolFinished) })
+		}
+	}
 	original := p.respond
 	once := sync.Once{}
+	var lastInputRef string
 	p.respond = func(request llm.GenerationRequest) (llm.GenerationResult, error) {
-		once.Do(func() { close(entered); <-release })
+		once.Do(func() {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		})
+		for i := len(request.Messages) - 1; i >= 0; i-- {
+			message := request.Messages[i]
+			if !contextbuilder.IsInput(message) {
+				continue
+			}
+			if message.Source == nil || message.Source.Ref == "" {
+				return llm.GenerationResult{}, llm.InvalidProviderResponse
+			}
+			if message.Source.Ref != lastInputRef {
+				lastInputRef = message.Source.Ref
+				if message.Text == "steer two" {
+					select {
+					case <-firstToolFinished:
+					case <-ctx.Done():
+						return llm.GenerationResult{}, ctx.Err()
+					}
+				}
+				return echoLoopInput(message.Text), nil
+			}
+			break
+		}
 		return original(request)
 	}
 	done := make(chan error, 1)
-	go func() { done <- a.Drain(context.Background()) }()
-	<-entered
+	go func() {
+		defer close(done)
+		done <- a.Drain(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	second := mustSubmit(t, a, "second", "steer one")
 	third := mustSubmit(t, a, "third", "steer two")
 	if second.RunID != first.RunID || third.RunID != first.RunID {
@@ -307,9 +484,14 @@ func TestLoopSteeringAtBoundaryAndProfileSwitchOnlyNewRuns(t *testing.T) {
 			t.Fatal("active Run switched model")
 		}
 	}
-	last := p.requests[1].Messages
-	if last[len(last)-2].Text != "steer one" || last[len(last)-1].Text != "steer two" {
-		t.Fatal("steering joined, reordered or lost")
+	var inputs []string
+	for _, message := range p.requests[1].Messages {
+		if contextbuilder.IsInput(message) {
+			inputs = append(inputs, message.Text)
+		}
+	}
+	if len(inputs) != 3 || inputs[0] != "original" || inputs[1] != "steer one" || inputs[2] != "steer two" {
+		t.Fatal("steering joined, reordered or lost", inputs)
 	}
 	if scalar(t, s, `SELECT count(*) FROM delivery_request`) != 1 {
 		t.Fatal("stale generation delivered")
@@ -375,6 +557,12 @@ func TestLoopOldClaimsFenceEveryMutationAndModelAcceptance(t *testing.T) {
 	current, err := r.Claim(ctx, receipt.RunID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got, err := r.Load(ctx, old); !errors.Is(err, agent.ErrClaimLost) || got.ID != "" {
+		t.Fatal("expired claim loaded the current Run", got.ID, err)
+	}
+	if _, err := r.Trace(ctx, old, agent.Event{Kind: "agent_start", OccurredAt: time.Now()}); !errors.Is(err, agent.ErrClaimLost) {
+		t.Fatal("expired claim wrote a Run trace", err)
 	}
 	checks := []func() error{
 		func() error { _, err := r.StopRequested(ctx, old); return err },

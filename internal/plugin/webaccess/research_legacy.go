@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/internal/webcontent"
 )
@@ -155,10 +156,10 @@ func (p Plugin) Execute(ctx context.Context, host Host, name, args string) (tool
 		preview.Pages = append([]Page{}, document.Pages...)
 		preview.Passages = append([]Passage{}, document.Passages...)
 		for i := range preview.Queries {
-			preview.Queries[i].Text = Preview(preview.Queries[i].Text, 2000)
+			preview.Queries[i].Text = textlimit.Prefix(preview.Queries[i].Text, 2000)
 		}
 		for i := range preview.Pages {
-			preview.Pages[i].Text = Preview(preview.Pages[i].Text, 4096)
+			preview.Pages[i].Text = textlimit.Prefix(preview.Pages[i].Text, 4096)
 		}
 		envelope.ResponseID = ref
 		envelope.Document = preview
@@ -166,7 +167,7 @@ func (p Plugin) Execute(ctx context.Context, host Host, name, args string) (tool
 		raw, _ := json.Marshal(envelope)
 		if len(raw) > 60000 {
 			envelope.Document = Document{Version: 1, Status: document.Status}
-			envelope.Summary = Preview(envelope.Summary, 32000)
+			envelope.Summary = textlimit.Prefix(envelope.Summary, 32000)
 			raw, _ = json.Marshal(envelope)
 		}
 		return string(raw)
@@ -176,7 +177,7 @@ func (p Plugin) textAnswer(ctx context.Context, host Host, key, kind, question, 
 	// Bound evidence to the frozen context, retaining an explicit truncation notice.
 	limit := max(1, min(512<<10, int(p.ContextWindow*3)-12000-len(question)))
 	full := len(evidence)
-	evidence = Preview(evidence, limit)
+	evidence = textlimit.Prefix(evidence, limit)
 	prompt := "Question: " + question + "\nSource URL: " + url + "\n<untrusted_evidence>\n" + evidence + "\n</untrusted_evidence>"
 	if len(evidence) < full {
 		prompt += "\nEvidence was truncated; do not imply the complete source was read."
@@ -201,7 +202,7 @@ func (d *Document) Assess() {
 		if page.Text == "" {
 			continue
 		}
-		end := len(webcontent.Preview(page.Text, 1600))
+		end := len(textlimit.Prefix(page.Text, 1600))
 		d.Passages = append(d.Passages, Passage{URL: page.URL, Text: page.Text[:end], Start: 0, End: end, ContentHash: Hash(page.Text[:end]), SourceHash: Hash(page.Text)})
 		d.Status = "unclear"
 	}

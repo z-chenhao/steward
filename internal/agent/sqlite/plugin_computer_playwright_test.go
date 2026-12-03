@@ -111,16 +111,16 @@ func TestComputerPluginPlaywrightIndependentUpgradeRetainedRollbackAndDisable(t 
 }
 
 func TestComputerPluginPlaywrightFrozenBeforeApprovalAndUnknownNeverReplanned(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "1.20.0")
 	for _, unknown := range []bool{false, true} {
 		t.Run(map[bool]string{true: "unknown", false: "approved"}[unknown], func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, err := h.Store.Status(ctx)
+			s, r, h := seed.restore(t)
+			selected, err := h.Store.Status(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			revision, _ := selectComputerVersion(t, h, first.Revision, "1.20.0")
+			revision := selected.Revision
 			p := &playwrightSurfaceProvider{unknownFill: unknown}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			b := newComputerPluginExecution(t, s, r)
@@ -180,12 +180,11 @@ func TestComputerPluginPlaywrightFrozenBeforeApprovalAndUnknownNeverReplanned(t 
 }
 
 func TestComputerPluginPlaywrightRejectsChangedSelectorAndExplicitTimeout(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, v := range []string{"1.19.0", "1.21.0"} {
 		t.Run(v, func(t *testing.T) {
-			ctx := context.Background()
-			var h rsi.Host
-			s, r, _, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
-			first, err := h.Store.Status(ctx)
+			s, r, h := seed.restore(t)
+			first, err := h.Store.Status(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -204,14 +203,14 @@ func TestComputerPluginPlaywrightRejectsChangedSelectorAndExplicitTimeout(t *tes
 }
 
 func TestComputerPluginPlaywrightLateForgetGuardianAndAcceptanceFailure(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine", "write-fault"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var h rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { h = installComputerPlugin(t, s, r) })
+			s, r, h := seed.restore(t)
 			p := &playwrightSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
-			b := bridges[0]
+			b := newComputerPluginExecution(t, s, r)
 			cap := playwrightCapability(t, b)
 			selected, err := h.Store.Status(ctx)
 			if err != nil {

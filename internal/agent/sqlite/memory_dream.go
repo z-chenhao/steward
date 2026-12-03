@@ -17,6 +17,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/recall"
 	"github.com/z-chenhao/assistant/internal/recall/lexical"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 // scheduleDream coalesces observations into bounded background work. It uses
@@ -223,13 +224,7 @@ func (r *Runs) dreamInput(ctx context.Context, scope recall.Scope, event string,
 		if !ok {
 			return in, recall.ErrUnavailable
 		}
-		query = strings.Join(terms, " ")
-		if len(query) > 4000 {
-			query = query[:4000]
-			for !utf8.ValidString(query) {
-				query = query[:len(query)-1]
-			}
-		}
+		query = textlimit.Prefix(strings.Join(terms, " "), 4000)
 		if query != "" {
 			start := time.UnixMicro(floor).UTC()
 			hits, e := reader.Search(ctx, scope, recall.Query{Query: query, Limit: 48, TimeRange: &recall.TimeRange{Start: &start}})

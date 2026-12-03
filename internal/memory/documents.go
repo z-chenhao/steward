@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/recall"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 // Layers describe representations, independently of the legacy Core/Recall tier.
@@ -110,11 +111,5 @@ func InjectedText(text string) string {
 	if len(lines) > 200 {
 		text = strings.Join(lines[:200], "")
 	}
-	if len(text) > 25_000 {
-		text = text[:25_000]
-		for !utf8.ValidString(text) {
-			text = text[:len(text)-1]
-		}
-	}
-	return text
+	return textlimit.Prefix(text, 25_000)
 }

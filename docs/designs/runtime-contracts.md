@@ -104,7 +104,9 @@ Main、Root、Child、工具调用与私有 Curator 使用普通对象 ID。宿�
 
 State Store 按 `migrations/NNN_*.sql` 的连续编号加载二进制内的 SQL。启动校验目录与 Store 声明的当前版本一致。新增 migration 时同步更新 Store 版本和系统测试夹具的 schema 期望。
 
-`state.db` 的空库初始化可使用从前二十一个历史 migration 生成的 schema，减少重复 ALTER 引起的 schema 解析。快照对应 schema version 21，不是另一种磁盘格式；既有库照常逐版升级，快照之后的新增迁移仍逐版执行。生成文件绑定历史脚本摘要，漂移时 fail-closed；创建、版本更新和后续 migration 在同一个 immediate transaction 内。测试必须验证表/索引/触发器及初始数据与逐版重放一致、失败全回滚，以及提交前后 kill/restart。
+并发启动时，迁移事务获取写锁遇到 `SQLITE_BUSY` 最多再尝试两次，每次沿用 SQLite 的等待预算和调用方的取消信号。事务取得写锁后读取当前 schema 版本，迁移与提交失败直接返回。
+
+`state.db` 空库用前 91 个迁移生成的 schema 和启动记录初始化，避免反复解析历史 ALTER。连接器身份每次建库独立生成。既有库和快照之后的迁移逐版升级。生成文件绑定历史脚本摘要，漂移时拒绝建库。创建、版本更新和后续迁移在同一个 immediate transaction 内。测试核对 schema、启动行与 SQLite 序列和逐版重放一致，并验证失败回滚及提交前后重启。
 
 <a id="contract-162-最小持久化模型"></a>
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,10 +20,7 @@ func TestUIDocumentPluginIsolatedMatchesOriginalNativeOracle(t *testing.T) {
 	requireSandbox(t)
 	ctx := context.Background()
 	source := t.TempDir()
-	command := exec.Command("go", "build", "-o", filepath.Join(source, "plugin"), "../../cmd/plugins/intelligent-ui")
-	if out, err := command.CombinedOutput(); err != nil {
-		t.Fatal(string(out), err)
-	}
+	buildFixturePlugin(t, "intelligent-ui", source, "")
 	data, err := os.ReadFile("../../plugins/intelligent-ui/steward.plugin.json")
 	if err != nil {
 		t.Fatal(err)

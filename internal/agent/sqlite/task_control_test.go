@@ -25,6 +25,13 @@ func controlFixture(t *testing.T, root func(llm.GenerationRequest) (llm.Generati
 func controlPolicyFixture(t *testing.T, root func(llm.GenerationRequest) (llm.GenerationResult, error), policy string, managed ...bool) (*Store, *Runs, agent.Actor) {
 	t.Helper()
 	s, r, a, p := taskFixture(t)
+	configureControlPolicyFixture(t, r, &a, p, root, policy, len(managed) > 0 && managed[0])
+	return s, r, a
+}
+
+func configureControlPolicyFixture(t *testing.T, r *Runs, a *agent.Actor, p *loopProvider, root func(llm.GenerationRequest) (llm.GenerationResult, error), policy string, managed bool) {
+	t.Helper()
+	s := p.store
 	defs := []tool.Definition{agent.AgentToolDefinition()}
 	for _, spec := range a.Registry.Describe() {
 		d, _ := a.Registry.Resolve(spec.Name)
@@ -35,7 +42,7 @@ func controlPolicyFixture(t *testing.T, root func(llm.GenerationRequest) (llm.Ge
 		t.Fatal(err)
 	}
 	r.registry, a.Registry = registry, registry
-	if len(managed) > 0 && managed[0] {
+	if managed {
 		installTaskPlugin(t, s, r)
 	}
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
@@ -85,7 +92,6 @@ func controlPolicyFixture(t *testing.T, root func(llm.GenerationRequest) (llm.Ge
 		}
 		return calls(task.ManageName, args...), nil
 	}
-	return s, r, a
 }
 
 // controlMain is only for a fixture without a live Drain. Once Drain starts,
@@ -598,6 +604,17 @@ func TestTaskControlV8MigrationPreservesStateAndRollsBack(t *testing.T) {
 	}
 }
 
+func restoreControlPolicyFixture(t *testing.T, seed, policy string) (*Store, *Runs, agent.Actor) {
+	t.Helper()
+	s, history := restoreLoopStores(t, seed)
+	registry := taskFixtureRegistry(t)
+	r := s.Runs(history, registry)
+	p := &loopProvider{store: s}
+	a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
+	configureControlPolicyFixture(t, r, &a, p, nil, policy, false)
+	return s, r, a
+}
+
 func TestTaskControlAppendPauseCancelRace(t *testing.T) {
 	for _, policy := range []string{"once", "ongoing"} {
 		t.Run(policy, func(t *testing.T) { testTaskControlAppendPauseCancelRace(t, policy) })
@@ -605,9 +622,11 @@ func TestTaskControlAppendPauseCancelRace(t *testing.T) {
 }
 
 func testTaskControlAppendPauseCancelRace(t *testing.T, policy string) {
+	source, runs, actor := controlPolicyFixture(t, nil, policy)
+	controlMain(t, runs, actor, "create", "create")
+	seed := snapshotLoopDatabases(t, source)
 	for range 10 {
-		s, r, a := controlPolicyFixture(t, nil, policy)
-		controlMain(t, r, a, "create", "create")
+		s, r, a := restoreControlPolicyFixture(t, seed, policy)
 		controlMain(t, r, a, "race", "race")
 		if scalar(t, s, `SELECT count(*) FROM task_instruction`) != 1 {
 			t.Fatal("concurrent append lost/duplicated")

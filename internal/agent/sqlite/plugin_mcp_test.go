@@ -26,8 +26,13 @@ import (
 
 func mcpPluginDefinitions(t *testing.T, description ...string) ([]tool.Definition, string) {
 	t.Helper()
-	bin := runtimeFeatureHost(t)
 	root := t.TempDir()
+	return mcpPluginDefinitionsAt(t, root, description...), root
+}
+
+func mcpPluginDefinitionsAt(t *testing.T, root string, description ...string) []tool.Definition {
+	t.Helper()
+	bin := runtimeFeatureHost(t)
 	text := ""
 	if len(description) == 1 {
 		text = description[0]
@@ -36,7 +41,7 @@ func mcpPluginDefinitions(t *testing.T, description ...string) ([]tool.Definitio
 	if err != nil {
 		t.Fatal(err)
 	}
-	return defs, root
+	return defs
 }
 
 func mcpVersionPackage(t *testing.T, version string) string {
@@ -296,28 +301,56 @@ func TestMCPPluginActualApprovalAndUnknownNeverRepeats(t *testing.T) {
 }
 
 func TestMCPPluginLateForgetAndGuardianCannotPublishPrivateResult(t *testing.T) {
+	defs, peer := mcpPluginDefinitions(t)
+	if err := os.WriteFile(filepath.Join(peer, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"PRIVATE_MCP_RESULT"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, runs, actor, provider := childFixture(t, append(defs, codemode.Definition())...)
+	runs.ConfigureJavaScript(realCodeRuntime(t))
+	catalog := rsi.NewCatalog(source.DataRoot())
+	catalog.Launcher = runtimeFeatureHost(t)
+	runs.ConfigurePlugins(catalog)
+	host := rsi.Host{Catalog: catalog, Store: source.Plugins()}
+	revision, _ := selectMCPVersion(t, host, "", "1.0.1")
+	respond := delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
+		if req.Messages[len(req.Messages)-1].Role == "tool" {
+			return llm.GenerationResult{Text: "observed"}, nil
+		}
+		raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__read({text:"read authorized source"});`})
+		return calls(codemode.ToolName, string(raw)), nil
+	})
+	provider.respond = respond
+	main := mustSubmit(t, actor, "mcp-private", "Read the authorized source")
+	if err := executeTaskRunID(t, actor, runs, main.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if scalar(t, source, `SELECT count(*) FROM run WHERE worker_position='root' AND status='queued'`) != 1 {
+		t.Fatal("Main did not prepare the authorized read")
+	}
+	root := snapshotLoopDatabases(t, source)
+	if err := os.CopyFS(rsi.NewCatalog(root).Root, os.DirFS(catalog.Root)); err != nil {
+		t.Fatal(err)
+	}
+	peerSeed := filepath.Join(t.TempDir(), "peer")
+	if err := os.Rename(peer, peerSeed); err != nil {
+		t.Fatal(err)
+	}
+	seed := mcpConfigurationSeed{root: root, revision: revision, peer: peer, peerSeed: peerSeed}
 	for _, point := range []string{"after_mcp_source", "after_mcp_method", "before_mcp_method_commit"} {
 		for _, mode := range []string{"forget", "quarantine"} {
 			t.Run(point+"/"+mode, func(t *testing.T) {
 				ctx := context.Background()
-				defs, root := mcpPluginDefinitions(t)
-				if err := os.WriteFile(filepath.Join(root, "mcp-result.json"), []byte(`{"content":[{"type":"text","text":"PRIVATE_MCP_RESULT"}]}`), 0600); err != nil {
-					t.Fatal(err)
-				}
-				s, r, a, p := childFixture(t, append(defs, codemode.Definition())...)
+				defs := seed.originalPeer(t)
+				s, history := restoreLoopStores(t, seed.root)
+				registry := childFixtureRegistry(t, taskFixtureRegistry(t), append(defs, codemode.Definition())...)
+				r := s.Runs(history, registry)
 				r.ConfigureJavaScript(realCodeRuntime(t))
-				catalog := rsi.NewCatalog(filepath.Dir(s.path))
+				catalog := rsi.NewCatalog(s.DataRoot())
 				catalog.Launcher = runtimeFeatureHost(t)
 				r.ConfigurePlugins(catalog)
 				h := rsi.Host{Catalog: catalog, Store: s.Plugins()}
-				revision, _ := selectMCPVersion(t, h, "", "1.0.1")
-				p.respond = delegateToolWork(func(req llm.GenerationRequest) (llm.GenerationResult, error) {
-					if req.Messages[len(req.Messages)-1].Role == "tool" {
-						return llm.GenerationResult{Text: "observed"}, nil
-					}
-					raw, _ := json.Marshal(map[string]string{"source": `return await tools.mcp__managed__read({text:"read authorized source"});`})
-					return calls(codemode.ToolName, string(raw)), nil
-				})
+				p := &loopProvider{store: s, respond: respond}
+				a := agent.Actor{Store: r, Provider: p, Registry: registry, Ready: func(context.Context) bool { return true }}
 				reached, sources := 0, 0
 				owner := idAgent(t, s)
 				var fired2 atomic.Bool
@@ -336,11 +369,10 @@ func TestMCPPluginLateForgetAndGuardianCannotPublishPrivateResult(t *testing.T) 
 						if err := s.Transaction(ctx, func(tx *sql.Tx) error { return r.revokeMemory(ctx, tx, owner) }); err != nil {
 							t.Fatal(err)
 						}
-					} else if err := h.Store.Quarantine(ctx, revision); err != nil {
+					} else if err := h.Store.Quarantine(ctx, seed.revision); err != nil {
 						t.Fatal(err)
 					}
 				}
-				mustSubmit(t, a, "mcp-private", "Read the authorized source")
 				_ = a.Drain(ctx) // revocation may interrupt its already-running Loop
 				if reached != 1 || sources != 2 {
 					t.Fatal("did not reach the actual managed result boundary", reached, sources)
@@ -520,7 +552,8 @@ func TestMCPPluginActualPagedFiveHundredToolsUseCompleteFrozenCatalog(t *testing
 	mustSubmit(t, a, "mcp-five-hundred", "Read the last catalog page's source")
 	mustDrain(t, a)
 	if sources != 11 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND json_extract(result_json,'$.text')='actual last-page source'`) != 1 {
-		t.Fatal("managed rediscovery skipped pages or lost the actual last-page tool", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND json_extract(result_json,'$.error.code')='TIMEOUT'`)
+		t.Fatalf("managed rediscovery skipped pages or lost the actual last-page tool: source callbacks=%d/11, timed-out invocations=%d", sources, timeouts)
 	}
 	if scalar(t, s, `SELECT count(*) FROM code_event WHERE json_extract(message_json,'$.toolName')='describeTool'`) == 0 {
 		t.Fatal("actual CodeMode progressive description did not run")
@@ -561,7 +594,8 @@ func TestMCPPluginOriginalFrameWithFortyThousandTextBlocks(t *testing.T) {
 	mustSubmit(t, a, "mcp-original-frame", "Read the full original peer response")
 	mustDrain(t, a)
 	if sources != 2 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND coalesce(json_extract(result_json,'$.text'),'')=''`) != 1 {
-		t.Fatal("managed method narrowed the original peer frame support", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='failed' AND json_extract(error_json,'$.code')='TIMEOUT'`)
+		t.Fatalf("managed method did not accept the original peer frame: source callbacks=%d, timed-out invocations=%d", sources, timeouts)
 	}
 }
 
@@ -600,7 +634,8 @@ func TestMCPPluginOriginalSixteenPageFourThousandNinetySixEntryCatalog(t *testin
 		t.Fatal(err)
 	}
 	if sources != 17 || scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND status='succeeded' AND json_extract(result_json,'$.text')='original sixteen-page boundary'`) != 1 {
-		t.Fatal("managed method narrowed the original catalog boundary", sources)
+		timeouts := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE tool_name='mcp__managed__read' AND json_extract(result_json,'$.error.code')='TIMEOUT'`)
+		t.Fatalf("managed method did not accept the original peer catalog: source callbacks=%d/17, timed-out invocations=%d", sources, timeouts)
 	}
 	var toolsJSON string
 	if err := s.db.QueryRow(`SELECT c.tools_json FROM run r JOIN capability_snapshot c ON c.snapshot_id=r.capability_snapshot_id JOIN tool_invocation i USING(run_id) WHERE i.tool_name='mcp__managed__read'`).Scan(&toolsJSON); err != nil {

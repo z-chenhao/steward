@@ -10,7 +10,7 @@
 
 ## 当前架构
 
-Steward 是本地 Go 模块化单体，使用独立 Node 模型 Bridge 和 QuickJS 运行时。Main 与 Worker 共用一套 Agent Loop；Root/Child 表示 Worker 在执行树中的位置。SQLite 保存权威领域状态，JetStream 提供事件唤醒。Web 资源嵌入应用，不需要独立前端服务。
+Steward 是本地 Go 模块化单体。模型协议在同一 Steward 二进制启动的独立 Go Provider Bridge 进程中执行，Code Mode 由独立的 QuickJS 运行时执行。Main 与 Worker 共用一套 Agent Loop。Root 和 Child 表示 Worker 在执行树中的位置。SQLite 保存权威领域状态，JetStream 提供事件唤醒。Web 资源嵌入应用。模型进程和凭据边界由[模型连接设计](model-connections.md)维护。
 
 ```mermaid
 flowchart TD
@@ -18,7 +18,7 @@ flowchart TD
     I --> A["Actor / Scheduler / Claim"]
     A --> L["共享 Agent Loop"]
     C["Conversation / 可配置 Memory 与 Recall / Skills"] --> L
-    L <--> B["Node Provider Bridge → 选定模型"]
+    L <--> B["Go Provider Bridge → 选定模型"]
     L --> T["统一 ToolExecutor / Security / Approval"]
     T <--> J["配置型 JavaScript / QuickJS"]
     T --> X["默认文件与命令 / MCP / macOS Computer"]

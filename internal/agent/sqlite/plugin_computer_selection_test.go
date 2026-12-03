@@ -252,11 +252,11 @@ func TestComputerPluginSelectionAdditionPreservesPriorThreeServicePackageAndRun(
 }
 
 func TestComputerPluginSelectionLateForgetAndGuardianRejectInput(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var host rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
+			s, r, host := seed.restore(t)
 			provider := &selectionSurfaceProvider{value: "one target end"}
 			r.ConfigureComputer(provider, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			selected, err := host.Store.Status(ctx)
@@ -282,7 +282,7 @@ func TestComputerPluginSelectionLateForgetAndGuardianRejectInput(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			b := bridges[0]
+			b := newComputerPluginExecution(t, s, r)
 			token := computerPluginBind(t, b)
 			observed, err := computerPluginCall(t, b, "guarded-selection-observe", "invoke", token, "getAXState")
 			view := computerPluginValue(t, observed, err)

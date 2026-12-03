@@ -102,12 +102,34 @@ func TestRecallPluginCandidateSnapshotSurvivesCorpusDriftAndForget(t *testing.T)
 	if _, err = s.db.Exec(`UPDATE recall_candidate_snapshot SET payload='changed' WHERE run_id=?`, run.ID); err == nil {
 		t.Fatal("mutable source snapshot")
 	}
+	retainedCalls := scalar(t, s, `SELECT count(*) FROM rsi_call WHERE run_id=?`, run.ID)
+	if scalar(t, s, `SELECT count(*) FROM rsi_call WHERE run_id=? AND result_json IS NOT NULL`, run.ID) == 0 {
+		t.Fatal("expected a retained Recall call before Forget")
+	}
+	if _, err := s.db.Exec(`INSERT INTO rsi_event (event_id,run_id,stage,step,reference,source_status,reason,input_json,status) VALUES('old-recall-event',?,'after_step',1,'original-ref','succeeded','','{"input":"retained"}','completed')`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	scopedNamespace := run.ID + ":recall"
+	if scalar(t, s, `SELECT count(*) FROM rsi_state WHERE namespace=?`, scopedNamespace) != 1 {
+		t.Fatal("expected Run-scoped Recall state before Forget")
+	}
+	if _, err := s.db.Exec(`INSERT INTO rsi_state (namespace,plugin_id,format_version,schema_hash,version,value_json) VALUES('recall-global','steward.recall',1,'scope-schema',1,'{"input":"allowed"}')`); err != nil {
+		t.Fatal(err)
+	}
 	r.plugins = nil // Forget clears retained bodies even if this embedder no longer mounts plugins.
 	if err = r.write(ctx, func(tx *sql.Tx) error { return r.revokeMemory(ctx, tx, run.AgentID) }); err != nil {
 		t.Fatal(err)
 	}
 	if scalar(t, s, `SELECT count(*) FROM recall_candidate_snapshot WHERE run_id=? AND payload IS NOT NULL`, run.ID) != 0 || scalar(t, s, `SELECT count(*) FROM rsi_call WHERE run_id=? AND result_json IS NOT NULL`, run.ID) != 0 {
 		t.Fatal("Forget retained derived content")
+	}
+	if scalar(t, s, `SELECT count(*) FROM rsi_call WHERE run_id=? AND result_json IS NULL`, run.ID) != retainedCalls ||
+		scalar(t, s, `SELECT count(*) FROM rsi_event WHERE event_id='old-recall-event' AND status='completed' AND reference='original-ref' AND input_json IS NULL`) != 1 {
+		t.Fatal("Forget must preserve call and event identity while erasing payloads")
+	}
+	if scalar(t, s, `SELECT count(*) FROM rsi_state WHERE namespace=?`, scopedNamespace) != 0 ||
+		scalar(t, s, `SELECT count(*) FROM rsi_state WHERE namespace='recall-global' AND value_json='{"input":"allowed"}'`) != 1 {
+		t.Fatal("Forget must erase Run-scoped state and retain global state")
 	}
 	if _, err = r.searchRecall(ctx, c, "recall-auto:0", "", recall.Scope{UserID: "local", AgentID: run.AgentID}, recall.Query{Query: "launch"}, 4096); !errors.Is(err, agent.ErrClaimLost) {
 		t.Fatal("privacy revocation bypassed", err)

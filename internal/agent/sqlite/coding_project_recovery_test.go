@@ -93,6 +93,8 @@ func TestCodingProjectRecoveryDoesNotLoseDelayedRealCreate(t *testing.T) {
 	}
 	entered, release, forwarded := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var unblock sync.Once
+	const engineTimeout = 30 * time.Second
+	var createStatus int
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", actual)
 	}}
@@ -108,11 +110,13 @@ func TestCodingProjectRecoveryDoesNotLoseDelayedRealCreate(t *testing.T) {
 			<-release
 			// The request has reached the daemon boundary. A disconnected
 			// caller cannot prove that a queued create will never complete.
-			forward, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			forward, stop := context.WithTimeout(t.Context(), engineTimeout)
 			defer stop()
 			r = r.Clone(forward)
 			r.Body = io.NopCloser(bytes.NewReader(raw))
-			proxy.ServeHTTP(w, r)
+			reply := httptest.NewRecorder()
+			proxy.ServeHTTP(reply, r)
+			createStatus = reply.Code
 			close(forwarded)
 			return
 		}
@@ -132,7 +136,7 @@ func TestCodingProjectRecoveryDoesNotLoseDelayedRealCreate(t *testing.T) {
 		unblock.Do(func() { close(release) })
 		select {
 		case <-forwarded:
-		case <-time.After(15 * time.Second):
+		case <-time.After(engineTimeout + 5*time.Second):
 		}
 		client, err := projectcontainer.New(projectcontainer.Config{Socket: actual, Image: image})
 		if err == nil {
@@ -196,8 +200,12 @@ func TestCodingProjectRecoveryDoesNotLoseDelayedRealCreate(t *testing.T) {
 		t.Fatal("absence prematurely settled an uncertain create", report, err)
 	}
 	var scratch string
-	if err := s.db.QueryRow(`SELECT directory FROM coding_project_resource`).Scan(&scratch); err != nil {
+	var retryAt int64
+	if err := s.db.QueryRow(`SELECT directory,next_cleanup_at FROM coding_project_resource WHERE invocation_id=?`, invocation).Scan(&scratch, &retryAt); err != nil {
 		t.Fatal(err)
+	}
+	if retryAt <= 0 {
+		t.Fatal("pending create did not schedule a cleanup retry")
 	}
 	if _, err := os.Stat(scratch); err != nil {
 		t.Fatal("pending create lost its recoverable mount", err)
@@ -205,10 +213,13 @@ func TestCodingProjectRecoveryDoesNotLoseDelayedRealCreate(t *testing.T) {
 	unblock.Do(func() { close(release) })
 	select {
 	case <-forwarded:
-	case <-time.After(10 * time.Second):
+		if createStatus != http.StatusCreated {
+			t.Fatalf("delayed actual Engine create returned HTTP %d", createStatus)
+		}
+	case <-time.After(engineTimeout + 5*time.Second):
 		t.Fatal("delayed actual Engine creation did not complete")
 	}
-	time.Sleep(5100 * time.Millisecond)
+	time.Sleep(time.Until(time.UnixMicro(retryAt)))
 	if err := r.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}

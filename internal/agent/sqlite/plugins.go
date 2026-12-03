@@ -10,6 +10,7 @@ import (
 	"github.com/z-chenhao/assistant/internal/llm"
 	webextract "github.com/z-chenhao/assistant/internal/plugin/webextract/contract"
 	"github.com/z-chenhao/assistant/internal/rsi"
+	rsistore "github.com/z-chenhao/assistant/internal/rsi/sqlite"
 	"github.com/z-chenhao/assistant/internal/tool"
 	"github.com/z-chenhao/assistant/pkg/rsiplugin"
 )
@@ -19,7 +20,9 @@ func (r *Runs) ConfigurePlugins(c rsi.Catalog) {
 	r.plugins = &rsi.Host{Catalog: c, Store: r.host.Plugins()}
 }
 func (r *Runs) pluginHost(c agent.RunClaim) rsi.Host {
-	return r.pluginHostWithFence(func(ctx context.Context, tx *sql.Tx) error { return fence(ctx, tx, c) })
+	return r.pluginHostWithFence(func(ctx context.Context, tx *sql.Tx) error {
+		return checkRunClaim(ctx, tx, c, r.host.stateClaimFence)
+	})
 }
 func (r *Runs) pluginHostWithFence(guard func(context.Context, *sql.Tx) error) rsi.Host {
 	h := *r.plugins
@@ -368,26 +371,8 @@ func (r *Runs) enqueuePluginEvent(ctx context.Context, tx *sql.Tx, run string, s
 		call.Arguments = json.RawMessage(args)
 		input.ToolCall = &call
 	}
-	key, err := rsiplugin.Digest("steward.rsi.event/1", struct {
-		Run       string
-		Stage     rsiplugin.Stage
-		Version   int64
-		Reference string
-	}{run, stage, version, reference})
-	if err != nil {
-		return err
-	}
-	if reference == "" {
-		reference = key
-	}
 	input.Reference = reference
 	input.Status = status
 	input.Reason = reason
-	_, err = tx.ExecContext(ctx, `INSERT INTO rsi_event(event_id,run_id,stage,step,reference,source_status,reason,input_json,status) VALUES(?,?,?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING`, key, run, string(stage), step, reference, status, reason, encodePluginInput(input))
-	return err
-}
-
-func encodePluginInput(input rsiplugin.HookInput) string {
-	raw, _ := json.Marshal(input)
-	return string(raw)
+	return rsistore.EnqueueHook(ctx, tx, input, version)
 }

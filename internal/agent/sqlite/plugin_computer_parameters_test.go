@@ -195,12 +195,12 @@ func TestComputerPluginParametersCannotReplaceExplicitTextBeforeApproval(t *test
 }
 
 func TestComputerPluginParametersLateForgetGuardianAndAcceptanceFailure(t *testing.T) {
+	seed := prepareComputerPluginSeed(t, "")
 	for _, cause := range []string{"forget", "stop", "quarantine", "write-fault"} {
 		t.Run(cause, func(t *testing.T) {
 			ctx := context.Background()
-			var host rsi.Host
-			s, r, bridges, _ := computerPluginClaims(t, func(s *Store, r *Runs) { host = installComputerPlugin(t, s, r) })
-			b := bridges[0]
+			s, r, host := seed.restore(t)
+			b := newComputerPluginExecution(t, s, r)
 			p := &parameterSurfaceProvider{}
 			r.ConfigureComputer(p, computer.Compatibility{}, computer.RestorationManifest{Version: 1})
 			token := computerPluginBind(t, b)

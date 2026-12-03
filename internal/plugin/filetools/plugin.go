@@ -18,7 +18,7 @@ func readFile(ctx context.Context, c rsiplugin.Call, id string) ([]byte, error) 
 }
 
 func Plugin() rsiplugin.Handlers {
-	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.1", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){
+	return rsiplugin.Handlers{PluginID: contract.PluginID, Version: "1.0.2", Services: map[string]func(context.Context, rsiplugin.Call) (rsiplugin.Result, error){
 		contract.WindowContract: func(ctx context.Context, c rsiplugin.Call) (rsiplugin.Result, error) {
 			var f contract.WindowFacts
 			if err := rsiplugin.Decode(c.Input, &f); err != nil {
@@ -51,33 +51,13 @@ func Plugin() rsiplugin.Handlers {
 	}}
 }
 
-// Match the existing Python splitlines(keepends=True) semantics, including CRLF
-// and Unicode separators. Stream through the file; an 8MiB newline-only input
-// must not allocate a slice for eight million lines.
-func lineEnd(data []byte, start int) int {
-	for p := start; p < len(data); {
-		r, size := utf8.DecodeRune(data[p:])
-		p += size
-		switch r {
-		case '\r':
-			if p < len(data) && data[p] == '\n' {
-				p++
-			}
-			return p
-		case '\n', '\v', '\f', '\x1c', '\x1d', '\x1e', '\u0085', '\u2028', '\u2029':
-			return p
-		}
-	}
-	return len(data)
-}
-
 func selectWindow(data []byte, f contract.WindowFacts) contract.Window {
 	if f.AsArtifact || !utf8.Valid(data) {
 		return contract.Window{Artifact: true}
 	}
 	start, line := 0, 1
 	for line < f.Offset && start < len(data) {
-		start = lineEnd(data, start)
+		start = contract.LineEnd(data, start)
 		line++
 	}
 	result := contract.Window{Start: start, End: start, NextOffset: f.Offset}
@@ -85,7 +65,7 @@ func selectWindow(data []byte, f contract.WindowFacts) contract.Window {
 		return result
 	}
 	for count := 0; count < f.Limit && result.End < len(data); count++ {
-		end := lineEnd(data, result.End)
+		end := contract.LineEnd(data, result.End)
 		if end-start > f.OutputBytes {
 			if count == 0 {
 				end = start + f.OutputBytes

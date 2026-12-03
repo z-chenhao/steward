@@ -126,7 +126,7 @@ orca tab create --url https://go.dev/doc/ --json
 
 `TestMCPPluginCurrentConfigurationFencesDispatchReleaseAndCommit` 在实际 list 后、call 后和完成事务前移除／替换原配置，不能派发旧动作或转发到替换 peer；效果已发生的撤销及 Guardian stop／quarantine 在原回执记录 unknown，恢复不重放。只改目录描述仍允许原冻结动作，不把展示改动当成执行撤权。
 
-required `mcp-plugins` lane 先运行 MCP 与原查询恢复的 race 回归。SQLite 按原测试范围和发现顺序分批，每批最多八个根测试，顺序执行并各自保留 15 分钟超时；证据核对每个选中的根测试恰好一次。随后经正常 provider bridge、真实 CodeMode 和受限 stdio peer 验证标准30包首启（包括四个 Apps 包）、原文多块返回、目录投影、冷进程首个依赖调用、确切审批和 unknown 不重发。通过所有者控制面选定明确缺少 MCP 与 Apps 工具方法的组合，验证运行时不会补选 MCP；从已迁移组合只移除 MCP，保留其余功能并拒绝新 MCP 调用，随后全局停用和停止均不得被冷启动覆盖。该初始组装沿用当前 SDK，不冒充归档二十一包发行版。所有 SQLite 证据读取关闭连接并使用一致读事务；本地 peer 不等于真实供应商 Live。
+必需的 `mcp-race` 任务运行 MCP 竞态回归，工件查询恢复由 `artifact-plugins` 覆盖。SQLite 每批最多八个根测试，最多三批并行，每批有 15 分钟时限。证据核对每个选中的根测试恰好一次。并行的 `mcp-plugins` 任务经正常 provider bridge、真实 CodeMode 和受限 stdio peer 验证标准30包首启（包括四个 Apps 包）、原文多块返回、目录投影、冷进程首个依赖调用、确切审批和 unknown 不重发。通过所有者控制面选定明确缺少 MCP 与 Apps 工具方法的组合，验证运行时不会补选 MCP；从已迁移组合只移除 MCP，保留其余功能并拒绝新 MCP 调用，随后全局停用和停止均不得被冷启动覆盖。该初始组装沿用当前 SDK，不冒充归档二十一包发行版。所有 SQLite 证据读取关闭连接并使用一致读事务；本地 peer 不等于真实供应商 Live。
 
 MCP 现有本地 stdio 范围的托管迁移已验收，持续回归须保留默认构建／源码与预构建安装／首启／冷重启、独立换版／回退／停用、旧 Run／Child 与兼容清理，并同时运行完整软件、prompts、memory、MCP／Web／RSI race 及核心和适用功能系统门禁。Linux ARM64 使用实际解释器与生产 bubblewrap 验证同一正常业务链及六项生命周期场景，并清理自建容器；这不证明完整 Linux 产品、真实 Guest 或远程认证／供应商 Live。共享 unknown 查询恢复另按[工具验收方案](tools-approvals.md)保护未冻结操作不能获得后来安装的查询权限。
 
@@ -324,7 +324,7 @@ Apps 图标与目录：`TestAppLogosBundledForEverySuggestedApp` 检查每个推
 
 `TestWebPluginResearchLateForgetAndGuardianAtPublicationBoundary` 在实际方法返回后和原 Tool 提交前分别触发 Forget／原图隔离，无成功私密结果或 Artifact。`TestWebPluginResearchBudgetApprovalBeforeAuxiliaryModel` 核对原审批回执、model_generation 的预算拒绝与模型调用为零；不把既有公开通用错误标签误当作预算绕过。`TestWebPluginResearchPendingModelCannotPublishOrRepeat` 的供应方返回正文但不完成原模型回执，结果必须 unknown、无 Artifact，真实 release／claim 后也不能重新调用模型。
 
-`TestWebPluginResearchLargeCompleteEvidenceDoesNotUsePureResultLimit` 通过八个原 URL 保存超过 20 MiB 的完整文档；每页原文与 URL 必须相等，预览保持 4096 字节，不能因为纯输入／结果上限裁短全文。直接 Tool 长用例按生产 Actor 的同一租约机制续租，不修改生产超时。全部根进入 `make test-web-access` 的必需 race 选择器，Forget 根另在 memory race 可达性检查中保留。
+`TestWebPluginResearchLargeCompleteEvidenceDoesNotUsePureResultLimit` 通过八个原 URL 保存超过 20 MiB 的完整文档；每页原文与 URL 必须相等，预览保持 4096 字节，不能因为纯输入／结果上限裁短全文。直接 Tool 长用例按生产 Actor 的同一租约机制续租，不修改生产超时。`make test-web-access` 在本地运行全部 Web 竞态用例。必需 CI 将同时匹配 Memory 选择器的 SQLite Web 用例交给三个 Memory 分片，其余用例由 Web 作业执行。
 
 这些证明研究／搜索／读取真实接入，不代表旧 fetch、解析／规范化、完整 Child／媒体资源和默认分发已接纳；整体还需完成迁移后运行固定源码完整软件、适用 prompt、memory／system 及默认分发门禁。
 
@@ -651,7 +651,7 @@ required Apps 竞态使用[同一动态分批机制](engineering.md#apps-竞态�
 
 完整分发 fixture 的清单读取器须和其他账户读取器一样绑定真实 Steward 载体，并实际投影 Check 后的当前状态；不能只靠启动 Owner 用例证明业务调用。标准组合还须以真实目录查询拒绝验证独立账户页面仍显示原 active 账户；不替换读取器、原图或事实来制造成功。
 
-当前标准分发为40包。Connected Apps SQLite race 通过原执行器按同一命名选择集分批，每根恰好一次，CPU 并发、15分钟单批报警和完整性核对保留。实际 App 系统验收的 managed33／managed32／prior30／prior29／prior28／prior24／prior23／prior22 八个独立组合分别运行，各保留20分钟报警；每个原子组合必须恰好一次 pass，不能因累计前序时间跳过后续版本、审批、unknown 或冷恢复。
+当前标准分发为 41 包。Connected Apps SQLite race 按命名选择集分批，每根恰好一次，每批有 15 分钟时限。实际 App 系统验收使用独立进程运行 managed33／managed32／prior30／prior29／prior28／prior24／prior23／prior22 八个组合。按 CPU 容量最多并行四个，每组有 20 分钟时限。每个组合必须恰好通过一次，证据按模式顺序合并。
 
 MCP 插件回归复用现有普通 CLI 的 `-test-mcp-server` 入口，仍运行同一个 Steward-owned fake 协议服务；Host 保留 race 检测，peer 避免 race 测试进程的退出等待干扰16页／4096条目录与原30秒 CodeMode边界。GitHub SQLite 回归复用具完整性核对的8根分批执行器，各根测试仍只运行一次。
 

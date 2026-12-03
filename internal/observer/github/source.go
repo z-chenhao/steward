@@ -107,7 +107,7 @@ func (row sourceRow) project(limit int, suffix string) (Observation, error) {
 		// A PR merges once. Refreshed metadata is still evidence of the same merge.
 		e.Key = fmt.Sprintf("%s:%d", e.Kind, e.SourceID)
 	}
-	e.Body = Preview(row.body, limit, suffix)
+	e.Body = ClipText(row.body, limit, suffix)
 	return e, nil
 }
 func (r reader) page(ctx context.Context, cfg Config, head string, self int64, kind string, page int) ([]sourceRow, error) {

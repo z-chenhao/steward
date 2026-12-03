@@ -50,7 +50,7 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 		return limit
 	}
 	oldEnd, newEnd := clip(8000), clip(6000)
-	name, args := webaccess.ContentName, `{"url":"https://example.com/"}`
+	var generation llm.GenerationResult
 	p.respond = func(req llm.GenerationRequest) (llm.GenerationResult, error) {
 		if len(req.Tools) == 0 {
 			return llm.GenerationResult{Text: "The exact evidence is retained in the original artifact; continue reading the requested source."}, nil
@@ -58,14 +58,14 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 		if req.Messages[len(req.Messages)-1].Role == "tool" {
 			return llm.GenerationResult{Text: "evidence observed"}, nil
 		}
-		return calls(name, args), nil
+		return generation, nil
 	}
 	sequence := 0
-	queue := func(ref string) string {
+	queue := func(refs ...string) string {
 		t.Helper()
 		sequence++
 		parts := conversation.Text("Read this exact evidence")
-		if ref != "" {
+		for _, ref := range refs {
 			parts = append(parts, conversation.ContentPart{Type: "file", ArtifactRef: ref})
 		}
 		receipt, err := r.Submit(ctx, fmt.Sprintf("web-read-%d", sequence), parts)
@@ -74,11 +74,10 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 		}
 		return receipt.RunID
 	}
-	result := func(id string) tool.Result {
+	result := func(id, name, callID string) tool.Result {
 		t.Helper()
-		mustDrain(t, a)
 		var raw string
-		if err := s.db.QueryRow(`SELECT result_json FROM tool_invocation WHERE run_id=? AND tool_name=?`, id, name).Scan(&raw); err != nil {
+		if err := s.db.QueryRow(`SELECT result_json FROM tool_invocation WHERE run_id=? AND tool_name=? AND provider_call_id=?`, id, name, callID).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		var out tool.Result
@@ -89,8 +88,10 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 	}
 	produce := func() string {
 		t.Helper()
-		name, args = webaccess.ContentName, `{"url":"https://example.com/"}`
-		out := result(queue(""))
+		generation = calls(webaccess.ContentName, `{"url":"https://example.com/"}`)
+		run := queue()
+		mustDrain(t, a)
+		out := result(run, webaccess.ContentName, "0")
 		var envelope struct {
 			ResponseID string `json:"responseId"`
 		}
@@ -99,10 +100,8 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 		}
 		return envelope.ResponseID
 	}
-	read := func(ref string, want int) {
+	assertRead := func(out tool.Result, want int) {
 		t.Helper()
-		name, args = webaccess.ReadName, fmt.Sprintf(`{"responseId":%q}`, ref)
-		out := result(queue(ref))
 		if want == 0 {
 			if out.Error == nil || out.Error.Code != "PROVIDER_UNAVAILABLE" {
 				t.Fatal("native fallback or hidden failure", out)
@@ -114,54 +113,74 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 			t.Fatal("interpreter/bytes changed", value.Offset, value.NextOffset, value.TotalBytes, out.Error)
 		}
 	}
+	type reading struct {
+		ref string
+		end int
+	}
+	readArgs := func(ref string) string { return fmt.Sprintf(`{"responseId":%q}`, ref) }
+	read := func(cases ...reading) {
+		t.Helper()
+		refs := make([]string, 0, len(cases))
+		args := make([]string, 0, len(cases))
+		for _, item := range cases {
+			refs = append(refs, item.ref)
+			args = append(args, readArgs(item.ref))
+		}
+		generation = calls(webaccess.ReadName, args...)
+		run := queue(refs...)
+		mustDrain(t, a)
+		if count := scalar(t, s, `SELECT count(*) FROM tool_invocation WHERE run_id=? AND tool_name=?`, run, webaccess.ReadName); count != len(cases) {
+			t.Fatal("unexpected read receipts", count, len(cases))
+		}
+		for index, item := range cases {
+			assertRead(result(run, webaccess.ReadName, fmt.Sprint(index)), item.end)
+		}
+	}
+
 	native := produce()
 	h := installRuntimeFeature(t, s, r, "web-access", webOwnerPolicy(5, 0))
 	first, err := h.Store.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read(native, oldEnd) // original UTF-8 clipping, not rune-count offsets
+	read(reading{native, oldEnd}) // original UTF-8 clipping, not rune-count offsets
 	old := produce()
 	rawDocument, _ := json.Marshal(webaccess.Document{Version: 1, Pages: []webaccess.Page{{Text: full}}})
 	imported := putArtifact(t, s, artifactOwner(t, s), string(rawDocument))
-	name, args = webaccess.ReadName, fmt.Sprintf(`{"responseId":%q}`, imported)
+	generation = calls(webaccess.ReadName, readArgs(imported))
 	queued := queue(imported) // actual immutable Run admitted before replacement
 	second, pkg := selectWebVersion(t, h, first.Revision, "1.7.0", 5, 0)
-	out := result(queued)
+	mustDrain(t, a)
+	out := result(queued, webaccess.ReadName, "0")
 	var queuedValue webaccess.Slice
 	if out.Error != nil || json.Unmarshal([]byte(out.Text), &queuedValue) != nil || queuedValue.NextOffset != oldEnd {
 		t.Fatal("queued reader rebound", out)
 	}
-	read(old, oldEnd)
-	read(imported, newEnd)
+	read(reading{old, oldEnd}, reading{imported, newEnd})
 	newRef := produce()
-	read(newRef, newEnd)
+	read(reading{newRef, newEnd})
 	// This is a real rollback, retirement and new execution, without rewriting
 	// the published reference or repairing its original binding in the fixture.
 	activateDelegation(t, h, "web-read-rollback", second, first.Revision, "web-search-owner")
 	if err = h.Store.Retire(ctx, pkg); err != nil {
 		t.Fatal(err)
 	}
-	read(newRef, newEnd)
-	read(imported, oldEnd)
+	read(reading{newRef, newEnd}, reading{imported, oldEnd})
 	if _, err = h.Store.Deactivate(ctx, "web-read-disable", first.Revision); err != nil {
 		t.Fatal(err)
 	}
-	read(old, oldEnd)
-	read(newRef, newEnd)
-	read(native, oldEnd)
-	read(imported, 0)
+	read(reading{old, oldEnd}, reading{newRef, newEnd}, reading{native, oldEnd}, reading{imported, 0})
 	if err = h.Store.Stop(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	read(old, 0)
+	read(reading{old, 0})
 	if err = h.Store.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Store.Quarantine(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	read(newRef, 0)
+	read(reading{newRef, 0})
 	lateFence := 0
 	s.MainBoundary = func(point string) {
 		if point != "before_web_read_commit" {
@@ -173,7 +192,7 @@ func TestWebPluginReadPublishedInterpreterSurvivesUpgradeRetirementAndDisable(t 
 			t.Fatal(err)
 		}
 	}
-	name, args = webaccess.ReadName, fmt.Sprintf(`{"responseId":%q}`, old)
+	generation = calls(webaccess.ReadName, readArgs(old))
 	blocked := queue(old)
 	if err := a.Drain(ctx); !errors.Is(err, rsi.ErrRevoked) || lateFence != 1 {
 		t.Fatal("original interpreter revoked after method but before receipt", lateFence, err)
@@ -323,6 +342,8 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		ref = putArtifact(t, s, artifactOwner(t, s), `{"version":1,"pages":[{"text":"`+strings.Repeat("x", 10000)+`"}]}`)
 		calls[0].Arguments = fmt.Sprintf(`{"responseId":%q}`, ref)
 	})
+	stopRenew := keepRunClaim(r, claim)
+	defer stopRenew()
 	grantWebReadFixture(t, s, claim, ref)
 	initial, err := h.Store.Status(ctx)
 	if err != nil {
@@ -336,6 +357,7 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		t.Fatal(err)
 	}
 	selectWebVersion(t, h, initial.Revision, "1.7.0", 5, 0)
+	stopRenew()
 	if err = r.Release(ctx, claim); err != nil {
 		t.Fatal(err)
 	}
@@ -347,6 +369,7 @@ func TestWebPluginReadOriginalVersionAfterRealReleaseRecoveryAndClaim(t *testing
 		t.Fatal(err)
 	}
 	defer r.Release(ctx, next)
+	defer keepRunClaim(r, next)()
 	recovered := tool.Executor{Registry: executor.Registry, Store: r.ToolStore(next), Concurrency: 1}
 	results, err := recovered.Execute(ctx, exchange, calls)
 	if err != nil || len(results) != 1 || results[0].Error != nil {

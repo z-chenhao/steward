@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/z-chenhao/assistant/internal/llm"
+	"github.com/z-chenhao/assistant/internal/textlimit"
 )
 
 const maxGenerationEvents = 4096
@@ -127,20 +127,13 @@ func (s *eventStream) accept(e llm.GenerationEvent) {
 	d := eventDelivery{event: llm.GenerationEvent{GenerationID: s.id, Sequence: e.Sequence, Kind: e.Kind}}
 	switch e.Kind {
 	case "text_delta":
-		n := len(e.Text)
-		if n > s.remaining {
-			n = s.remaining
-			for n > 0 && !utf8.ValidString(e.Text[:n]) {
-				n--
-			}
-			d.clipped = true
-		}
-		d.event.Text = strings.Clone(e.Text[:n])
+		d.clipped = len(e.Text) > s.remaining
+		d.event.Text = strings.Clone(textlimit.Prefix(e.Text, s.remaining))
 		if d.clipped {
 			// Once cut, the result must stay a prefix of the original text.
 			s.remaining = 0
 		} else {
-			s.remaining -= n
+			s.remaining -= len(d.event.Text)
 		}
 	case "ui_delta":
 		if e.ToolCall == nil || e.ToolCall.Name != "builtin__intelligent_ui_show" || e.ToolCall.ID == "" || len(e.ToolCall.ID) > 256 || s.previewBytes+len(e.ToolCall.Arguments) > MaxOutputBytes {

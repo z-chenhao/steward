@@ -144,6 +144,60 @@ func TestMigrationForwardRollbackAndFutureVersion(t *testing.T) {
 	}
 }
 
+func TestMigrationWaitsForConcurrentSchemaWriter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	dsn := filepath.Join(t.TempDir(), "state.db") + "?_txlock=immediate&_pragma=busy_timeout(250)"
+	writer, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	tx, err := writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE prior (value TEXT); PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	started, result := make(chan struct{}), make(chan error, 1)
+	go func() {
+		close(started)
+		result <- migrate(ctx, db, []string{
+			"CREATE TABLE prior (value TEXT)",
+			"INSERT INTO prior VALUES ('migrated')",
+		})
+	}()
+	<-started
+	select {
+	case err := <-result:
+		t.Fatalf("migration returned while another writer held the lock: %v", err)
+	case <-time.After(350 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	var value string
+	if err := db.QueryRowContext(ctx, "SELECT value FROM prior").Scan(&value); err != nil || value != "migrated" {
+		t.Fatalf("migration did not see the committed schema: %q, %v", value, err)
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+		t.Fatalf("schema version = %d, want 2: %v", version, err)
+	}
+}
+
 func TestOpenRejectsUnsupportedSchemaAndUnwritableRoot(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(context.Background(), dir)
