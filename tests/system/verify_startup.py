@@ -17,6 +17,7 @@ import sqlite3
 import tarfile
 import tempfile
 import threading
+import time
 
 from terminal_driver import Terminal
 from fixture_pool import run as owned_run, run_cases
@@ -26,6 +27,7 @@ from verify_main import MainHarness, assert_final, require
 from verify_tui import local_setup
 
 ROOT = Path(__file__).resolve().parents[2]
+COLD_STARTUP_TIMEOUT = 60
 
 
 class StartupHarness(MainHarness):
@@ -148,8 +150,10 @@ def verify_install():
         thread.start()
         try:
             # Bare steward, no YAML, no preselected model, no external broker.
+            started = time.monotonic()
             with Terminal(h.args(), h.env, folder) as terminal:
-                terminal.expect('State: setup_required')
+                terminal.expect('State: setup_required', timeout=COLD_STARTUP_TIMEOUT)
+                report['first_setup_seconds'] = round(time.monotonic() - started, 3)
                 require(h.command('status')['readiness'] == 'setup_required', 'startup selected an implicit model')
                 local_setup(terminal, f'http://127.0.0.1:{server.server_port}/v1')
                 terminal.send('One-command startup verification')
