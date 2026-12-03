@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/z-chenhao/assistant/internal/automation"
 	"github.com/z-chenhao/assistant/internal/memory"
 	"github.com/z-chenhao/assistant/internal/observability"
 	"github.com/z-chenhao/assistant/internal/task"
@@ -27,6 +28,8 @@ func pageRoute(path string) (tab, view, title string) {
 		return "/tasks", "attention", "Needs your attention"
 	case path == "/tasks/configurations":
 		return "/tasks", "tasks", "Configurations"
+	case path == dailyBriefPath:
+		return "/tasks", "daily-brief", "Daily brief"
 	case path == "/tasks" || path == "/progress":
 		return "/tasks", "tasks", "Execution records"
 	case strings.HasPrefix(path, "/tasks/executions/") && pageLeaf(strings.TrimPrefix(path, "/tasks/executions/")):
@@ -75,7 +78,7 @@ func (s *Server) pageError(w http.ResponseWriter, r *http.Request, err error) {
 		code = 404
 		message = "This item could not be found in your workspace."
 	}
-	if errors.Is(err, task.ErrInvalid) || errors.Is(err, observability.ErrInvalid) || errors.Is(err, memory.ErrInspectionInvalid) {
+	if errors.Is(err, task.ErrInvalid) || errors.Is(err, observability.ErrInvalid) || errors.Is(err, memory.ErrInspectionInvalid) || errors.Is(err, automation.ErrInvalid) {
 		code = 400
 		message = "This page link is invalid. Return to the list and choose an item."
 	}
@@ -132,5 +135,5 @@ func pageLeaf(value string) bool {
 // Task definitions and schedule editors belong to configuration; dispatched
 // rounds and the attention inbox retain the execution category.
 func taskConfigurationPage(path string) bool {
-	return path == "/tasks/configurations" || strings.HasPrefix(path, "/tasks/schedules/") || strings.HasPrefix(path, "/tasks/") && task.ValidRef(strings.TrimPrefix(path, "/tasks/"))
+	return path == "/tasks/configurations" || path == dailyBriefPath || strings.HasPrefix(path, "/tasks/schedules/") || strings.HasPrefix(path, "/tasks/") && task.ValidRef(strings.TrimPrefix(path, "/tasks/"))
 }

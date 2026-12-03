@@ -28,8 +28,10 @@ func artifactChangedPackage(t *testing.T, version string) string {
 	t.Helper()
 	directory := t.TempDir()
 	replacements := map[string]string{}
-	changesByFile := map[string][][2]string{"plugin.go": {{`Version: "1.0.2"`, `Version: "` + version + `"`}}}
+	changesByFile := map[string][][2]string{"plugin.go": {{`Version: "1.0.3"`, `Version: "` + version + `"`}}}
 	switch version {
+	case "1.0.4":
+		changesByFile["revision.go"] = [][2]string{{`(kind == "text/plain" || kind == "text/markdown")`, `kind == "text/plain"`}}
 	case "1.1.0":
 		changesByFile["recipe.go"] = [][2]string{{"days = 30", "days = 14"}, {`"tool-output.txt"`, `"evolved-output.log"`}, {`"text/plain"`, `"text/x-log"`}, {`"Saved artifact."`, `"Archived output."`}, {`"Final artifacts selected."`, `"Selected final artifacts."`}}
 	case "1.2.0":

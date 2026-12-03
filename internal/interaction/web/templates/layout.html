@@ -36,7 +36,8 @@
  {{if .Error}}{{if not (and .Settings (eq .Settings.Section "preferences"))}}<div class="page-feedback feedback error" role="alert"{{if .Schedule}} id="schedule-page-error"{{end}}>{{appPageText . .Error}}</div>{{end}}{{end}}
  {{if and .Notice (ne .Notice "Language saved.")}}<div class="{{if and .Settings .Settings.TargetModel}}sr-only{{else}}page-feedback feedback success{{end}}" role="status">{{appPageText . .Notice}}</div>{{end}}
  {{if .FormDraft}}<details class="page-feedback rich-answer-form" open><summary>{{tr "Your unsent answers"}}</summary>{{range .FormDraft}}<label>{{.Label}}<textarea readonly rows="2">{{.Value}}</textarea></label>{{end}}</details>{{end}}
- {{if eq .View "meeting-preparation"}}{{template "meeting-preparation-page" .}}
+ {{if eq .View "daily-brief"}}{{template "daily-brief-page" .}}
+ {{else if eq .View "meeting-preparation"}}{{template "meeting-preparation-page" .}}
  {{else if eq .View "app-accepted"}}{{template "app-accepted-page" .}}
  {{else if eq .View "app-service"}}{{template "app-service-page" .}}
  {{else if eq .View "apps"}}{{template "apps-page" .}}
@@ -82,5 +83,5 @@
 </nav>
 {{end}}
 
-{{define "list-refresh"}}{{if eq .View "tasks"}}{{template "list-refresh-link" (taskListURL .Tasks "cursor" "")}}{{else if .Memory}}{{if not .Memory.Selected}}{{template "list-refresh-link" (memoryURL .Memory.Query "cursor" "")}}{{end}}{{else if .Trace}}{{if and (not .Trace.Tree) (not .Trace.Task)}}{{template "list-refresh-link" (traceClearURL .Trace "cursor")}}{{end}}{{end}}{{end}}
+{{define "list-refresh"}}{{if eq .View "tasks"}}{{if and .CanOpenDailyBrief (eq .Path "/tasks/configurations")}}<a class="button secondary control-toolbar-button" href="/tasks/automation/daily-brief">{{tr "Daily brief"}}</a>{{end}}{{template "list-refresh-link" (taskListURL .Tasks "cursor" "")}}{{else if .Memory}}{{if not .Memory.Selected}}{{template "list-refresh-link" (memoryURL .Memory.Query "cursor" "")}}{{end}}{{else if .Trace}}{{if and (not .Trace.Tree) (not .Trace.Task)}}{{template "list-refresh-link" (traceClearURL .Trace "cursor")}}{{end}}{{end}}{{end}}
 {{define "list-refresh-link"}}<a class="button secondary control-toolbar-button control-toolbar-quiet" data-list-refresh href="{{.}}">{{template "icon-refresh"}}<span>{{tr "Refresh"}}</span></a>{{end}}

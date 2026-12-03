@@ -48,26 +48,43 @@ func (s *Service) SetMeetingGrant(ctx context.Context, revision int64, calendar,
 	if _, e := time.LoadLocation(zone); e != nil {
 		return ErrInvalid
 	}
-	pin := func(id, toolkit string) (SourcePin, error) {
-		c := find(&st, id)
-		if c == nil || c.Toolkit != toolkit || c.Public || c.AccountID == "" || c.Status != "active" {
-			return SourcePin{}, ErrDenied
-		}
-		return SourcePin{c.ID, BindingHash(st, *c)}, nil
-	}
-	cal, err := pin(calendar, "googlecalendar")
+	cal, err := pinSource(st, calendar, "googlecalendar")
 	if err != nil {
 		return err
 	}
 	var inbox SourcePin
 	if mail != "" {
-		inbox, err = pin(mail, "gmail")
+		inbox, err = pinSource(st, mail, "gmail")
 		if err != nil {
 			return err
 		}
 	}
 	st.Meeting = &MeetingGrant{ID: rand.Text(), Calendar: cal, Mail: inbox, CalendarOnly: mail == "", Zone: zone}
 	return s.Store.SaveApps(ctx, st, revision)
+}
+
+func sourceConnection(st *State, id, toolkit string) (*Connection, error) {
+	c := find(st, id)
+	if c == nil || c.Toolkit != toolkit || c.Public || c.AccountID == "" || c.Status != "active" {
+		return nil, ErrDenied
+	}
+	return c, nil
+}
+
+func pinSource(st State, id, toolkit string) (SourcePin, error) {
+	c, err := sourceConnection(&st, id, toolkit)
+	if err != nil {
+		return SourcePin{}, err
+	}
+	return SourcePin{c.ID, BindingHash(st, *c)}, nil
+}
+
+func resolveSourcePin(st State, pin SourcePin, toolkit string) (Connection, error) {
+	c, err := sourceConnection(&st, pin.ID, toolkit)
+	if err != nil || BindingHash(st, *c) != pin.Hash {
+		return Connection{}, ErrDenied
+	}
+	return *c, nil
 }
 
 // Re-read the granted bindings before every content read and before publishing
@@ -83,21 +100,14 @@ func (s *Service) withMeetingAccounts(ctx context.Context, g MeetingGrant, read 
 		return ErrDenied
 	}
 	client := s.client(st)
-	check := func(pin SourcePin, toolkit string) (Connection, error) {
-		c := find(&st, pin.ID)
-		if c == nil || c.Public || c.Toolkit != toolkit || c.Status != "active" || BindingHash(st, *c) != pin.Hash {
-			return Connection{}, ErrDenied
-		}
-		return *c, nil
-	}
-	cal, err := check(g.Calendar, "googlecalendar")
+	cal, err := resolveSourcePin(st, g.Calendar, "googlecalendar")
 	if err != nil {
 		return err
 	}
 	accounts := []Connection{cal}
 	var mailbox Connection
 	if !g.CalendarOnly {
-		mailbox, err = check(g.Mail, "gmail")
+		mailbox, err = resolveSourcePin(st, g.Mail, "gmail")
 		if err != nil {
 			return err
 		}
@@ -185,20 +195,25 @@ func (s *Service) ReadMeetingEvidence(ctx context.Context, g MeetingGrant, start
 	}
 	if len(out.Subjects) > 0 {
 		err = run(func(c composio.Client, user string, _, inbox Connection) error {
-			address, e := c.MailboxAddress(ctx, user, inbox.AccountID)
-			if e != nil {
-				return e
-			}
-			m, e := mail.ParseAddress(address)
-			if e != nil || m.Address != address {
-				return ErrInvalid
-			}
-			out.Mailbox = address
-			return nil
+			var e error
+			out.Mailbox, e = mailboxAddress(ctx, c, user, inbox.AccountID)
+			return e
 		})
 		if err != nil {
 			return MeetingEvidence{}, err
 		}
 	}
 	return out, nil
+}
+
+func mailboxAddress(ctx context.Context, client composio.Client, user, account string) (string, error) {
+	address, err := client.MailboxAddress(ctx, user, account)
+	if err != nil {
+		return "", err
+	}
+	m, err := mail.ParseAddress(address)
+	if err != nil || m.Address != address {
+		return "", ErrInvalid
+	}
+	return address, nil
 }

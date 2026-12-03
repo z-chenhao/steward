@@ -11,6 +11,7 @@ import tempfile
 import threading
 
 from provider_endpoint import Endpoint
+from owner_inventory import expected_inventory
 from verify_capabilities import CapabilityHarness
 from verify_main import require
 
@@ -74,7 +75,7 @@ def selected(h, configured=True):
             "SELECT p.plugin_id FROM rsi_graph g,json_each(g.graph_json,'$.bindings') b "
             "JOIN rsi_package p ON p.digest=json_extract(b.value,'$.package_digest') WHERE g.revision=?",
             (value['graph_revision'],))}
-    require(value['epoch'] == 1 and not value['stopped'] and len(packages) == 41 and
+    require(value['epoch'] == 1 and not value['stopped'] and len(packages) == len(expected_inventory()['instances']) and
             {'steward.apps-directory', 'steward.apps-accounts', 'steward.apps-logos',
              'steward.apps-interface', 'steward.github-pr-followup','steward.artifact-workbench'}.issubset(packages),
             'complete default composition was not selected')

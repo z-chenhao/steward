@@ -246,7 +246,7 @@ func (a *App) runtimeRegistry(ctx context.Context, cfg config.Config, fixture st
 	if err != nil {
 		return nil, err
 	}
-	if fixture == "core" || fixture == "codemode" || fixture == "children" || fixture == "approval" || fixture == "approval-never" {
+	if fixture == "core" || fixture == "codemode" || fixture == "children" || fixture == "approval" || fixture == "approval-never" || fixture == "task-branch" {
 		defs := []tool.Definition{}
 		for _, spec := range registry.Describe() {
 			d, _ := registry.Resolve(spec.Name)

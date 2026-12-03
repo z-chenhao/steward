@@ -176,6 +176,7 @@ web_browser_env = $(if $(WEB_BROWSER_GO_CPUS),GOMAXPROCS=$(WEB_BROWSER_GO_CPUS))
 	STEWARD_APP_BROWSER_EVIDENCE="$${STEWARD_APP_BROWSER_EVIDENCE:-$(CURDIR)/evidence/apps-browser}"
 
 test-browser-web: test-browser-web-1 test-browser-web-2
+	$(web_browser_env) go test ./internal/app -run '^TestArtifactRevisionActualTaskBrowser$$' -count=1
 	npm test --prefix guest-browser
 	node web/artwork/icons.mjs --check
 

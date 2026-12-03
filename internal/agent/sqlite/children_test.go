@@ -508,7 +508,7 @@ func testDelegationRejectsRealPrivateArtifactAndLateEpochResult(t *testing.T, ma
 		if err := tx.QueryRowContext(ctx, `SELECT t.task_id,t.task_epoch,t.version FROM task t JOIN run r USING(task_id) WHERE r.run_id=?`, childID).Scan(&taskID, &epoch, &version); err != nil {
 			return err
 		}
-		return r.stopTask(ctx, tx, taskID, "cancelled", epoch, version)
+		return r.host.stopTask(ctx, tx, taskID, "cancelled", epoch, version)
 	}); err != nil {
 		t.Fatal(err)
 	}

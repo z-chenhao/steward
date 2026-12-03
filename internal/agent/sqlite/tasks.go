@@ -54,7 +54,7 @@ func (r *Runs) createMain(ctx context.Context, tx *sql.Tx, agentID, profile stri
 	if _, err = tx.ExecContext(ctx, `INSERT INTO artifact_reference SELECT json_extract(j.value,'$.artifact_ref'),'run',? FROM conversation_intent c,json_each(json_extract(c.message_json,'$.content')) j JOIN artifact a ON a.artifact_ref=json_extract(j.value,'$.artifact_ref') WHERE json_extract(c.message_json,'$.conversation_id')=? AND a.owner_agent_id=? ON CONFLICT DO NOTHING`, id, agentID, agentID); err != nil {
 		return "", err
 	}
-	if err = r.freezeContext(ctx, tx, id); err != nil {
+	if err = r.freezeContext(ctx, tx, id, false); err != nil {
 		return "", err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO run_claim VALUES(?,0,NULL,0,1)`, id); err != nil {
@@ -127,6 +127,13 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 		brief += "\n\n" + verificationMethod
 	}
 	messages := agent.InitialContext(agent.ContextOptions{Position: "root", Tools: specs, Title: title, Task: brief, ArtifactRefs: artifactRefs})
+	branch, err := loadTaskBranchSeed(ctx, tx, taskID)
+	if err != nil {
+		return err
+	}
+	if branch != nil {
+		messages = append(messages, agent.RuntimeContext("task_branch_source", branch.TaskRef, true, branch))
+	}
 	var codeWorkspace int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM task_code_environment WHERE task_id=?`, taskID).Scan(&codeWorkspace); err != nil {
 		return err
@@ -191,7 +198,7 @@ func (r *Runs) createRoot(ctx context.Context, tx *sql.Tx, taskID string) error 
 	if _, err = tx.ExecContext(ctx, `INSERT INTO run(run_id,agent_id,conversation_id,task_id,root_run_id,kind,worker_position,status,task_epoch,capability_snapshot_id,model_snapshot_id,checkpoint_json,history_boundary,created_at,updated_at,version) VALUES(?,?,?,?,?,'worker','root','queued',?,?,?,?,0,?,?,1)`, id, agentID, conversationID, taskID, id, epoch, capID, snapshot.SnapshotID, cp, now, now); err != nil {
 		return err
 	}
-	if err = r.freezeContext(ctx, tx, id); err != nil {
+	if err = r.freezeContext(ctx, tx, id, branch != nil); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO run_claim VALUES(?,0,NULL,0,1)`, id); err != nil {

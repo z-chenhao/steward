@@ -21,7 +21,10 @@ const LocalUser = "local"
 
 type Input struct {
 	// RunOnly is a Host choice for private execution evidence, never a model field.
-	RunOnly   bool      `json:"-"`
+	RunOnly bool `json:"-"`
+	// OwnerOnly keeps a Task-linked user revision out of the Task's automatic
+	// worker grants while retaining the normal Task retention boundary.
+	OwnerOnly bool      `json:"-"`
 	Creation  *Creation `json:"-"`
 	Name      string    `json:"name"`
 	MediaType string    `json:"media_type"`
@@ -115,6 +118,7 @@ var (
 	ErrIntegrity   = errors.New("artifact integrity check failed")
 	ErrStorage     = errors.New("artifact storage unavailable")
 	ErrUnavailable = errors.New("artifact policy unavailable")
+	ErrUnsupported = errors.New("artifact is not editable text")
 )
 
 // CleanupReport is an operational view; object paths and storage keys remain private.

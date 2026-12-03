@@ -86,7 +86,7 @@ SYSTEM = {
     'tools-provider': ('tools', 'artifacts', 'code-recovery', 'model-menu-plugins'),
     'connected-apps-plugins': ('local-provider', 'account'),
     'channels-web-1': ('feishu-plugins',),
-    'main-tasks': ('main', 'tasks', 'children'),
+    'main-tasks': ('main', 'tasks', 'task-branch', 'children'),
 }
 PLUGIN_CONTRACTS = ('mcp-plugins', 'computer-plugins', 'tool-discovery-plugins')
 ARTIFACT_RACE_LANES = {f'artifact-race-{index}': f'{index}/3' for index in range(1, 4)}
@@ -103,7 +103,7 @@ EXTENDED_PRODUCT_GATES = {
     'full-3': ('tasks', 'local-provider', 'mcp-plugins', 'automation', 'operations'),
     'channels-web-1': ('capacity', 'main', 'web-plugins'),
     'channels-web-2': ('artifact-plugins', 'capability-form-plugins', 'spend', 'account'),
-    'channels-web-3': ('capabilities', 'memory-maintenance', 'startup', 'tool-discovery-plugins'),
+    'channels-web-3': ('capabilities', 'memory-maintenance', 'startup', 'tool-discovery-plugins', 'task-branch'),
     'channels-web-4': ('channels', 'delivery', 'ui-interactions', 'terminal-input'),
     'plugin-lifecycle-1': ('children', 'foundation'),
     'plugin-lifecycle-2': ('computer', 'codemode'),
@@ -153,7 +153,7 @@ def plan(kind):
         ocr=str(name not in APPS_RACE_LANES and name not in ARTIFACT_RACE_LANES
                 and name not in ('mcp-race', 'web-extract-race')).lower(),
         frontend=str(name in ('browser-infra', 'lint')).lower(),
-        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'connected-apps-plugins')
+        browser=str(name in ('browser-infra', 'browser-apps', 'lint', 'tools-provider', 'startup-ui', 'main-tasks', 'connected-apps-plugins')
                     or name in CHANNEL_LANES or name in PLUGIN_LIFECYCLE_LANES).lower(),
     ) for name in names])
 

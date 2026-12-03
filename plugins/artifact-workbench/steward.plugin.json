@@ -1,9 +1,10 @@
 {
   "protocol": "steward-rsi-plugins/0.1",
   "plugin_id": "steward.artifact-workbench",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "feature_ids": [
-    "F-012"
+    "F-012",
+    "F-080"
   ],
   "runtime": {
     "entry": "plugin",
@@ -279,6 +280,49 @@
         },
         "required": [
           "match"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "contract": "steward.artifact-revision/1",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "media_type": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1073741824
+          },
+          "unchanged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "media_type",
+          "byte_size",
+          "unchanged"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "unsupported",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "decision"
         ],
         "additionalProperties": false
       }

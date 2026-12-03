@@ -117,7 +117,7 @@ func freezeLegacyMain(t *testing.T, r *Runs) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO main_tool_protocol(run_id) VALUES(?); INSERT INTO run_claim VALUES(?,0,NULL,0,1)`, id, id); err != nil {
 			return err
 		}
-		if err := r.freezeContext(ctx, tx, id); err != nil {
+		if err := r.freezeContext(ctx, tx, id, false); err != nil {
 			return err
 		}
 		return runEvent(ctx, tx, id, "run_ready", 1)

@@ -170,7 +170,7 @@ func TestGitHubDefaultProductionControlPollAndColdLifecycle(t *testing.T) {
 	}
 	service.Prepare = prepare
 	graph, err := a.Plugins().Store.Graph(ctx, selected.Revision)
-	if err != nil || len(graph.Graph.Bindings) != 41 {
+	if err != nil || len(graph.Graph.Bindings) != len(readDefaultOwnerInventory(t).Instances) {
 		t.Fatal("source did not use the full default graph", err)
 	}
 	var source, method string
