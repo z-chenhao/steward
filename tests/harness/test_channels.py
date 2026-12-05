@@ -59,8 +59,7 @@ class ChannelSnapshotTests(unittest.TestCase):
 
     def test_closes_reader_on_success_and_query_failure(self):
         for fail in (False, True):
-            with self.subTest(fail=fail):
-                reader = sqlite3.connect(self.path)
+            with self.subTest(fail=fail), closing(sqlite3.connect(self.path)) as reader:
                 if fail:
                     reader.execute('DROP TABLE delivery_request')
                 with patch('verify_channels.sqlite3.connect', return_value=reader):
@@ -69,11 +68,8 @@ class ChannelSnapshotTests(unittest.TestCase):
                             self.harness.rows()
                     else:
                         self.harness.rows()
-                try:
-                    with self.assertRaises(sqlite3.ProgrammingError):
-                        reader.execute('SELECT 1')
-                finally:
-                    reader.close()
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    reader.execute('SELECT 1')
 
     def test_plugin_bootstrap_uses_control_flags_and_restores_runtime_fixture(self):
         for fails in (False,True):

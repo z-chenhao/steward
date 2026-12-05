@@ -102,11 +102,11 @@ Main、Root、Child、工具调用与私有 Curator 使用普通对象 ID。宿�
 
 数据库文件、Artifact 二进制和日志位于配置的 data root 下；不得依赖进程当前目录。migration 必须前向执行、可在空库重建，并在不兼容版本时 fail-fast，不能带病启动。
 
-State Store 按 `migrations/NNN_*.sql` 的连续编号加载二进制内的 SQL。启动校验目录与 Store 声明的当前版本一致。新增 migration 时同步更新 Store 版本和系统测试夹具的 schema 期望。
+前向迁移由 [State Store](../../internal/agent/sqlite/migration_catalog.go) 加载。[系统夹具回归](../../tests/harness/test_schema_version.py) 核对迁移与夹具版本。
 
 并发启动时，迁移事务获取写锁遇到 `SQLITE_BUSY` 最多再尝试两次，每次沿用 SQLite 的等待预算和调用方的取消信号。事务取得写锁后读取当前 schema 版本，迁移与提交失败直接返回。
 
-`state.db` 空库用前 91 个迁移生成的 schema 和启动记录初始化，避免反复解析历史 ALTER。连接器身份每次建库独立生成。既有库和快照之后的迁移逐版升级。生成文件绑定历史脚本摘要，漂移时拒绝建库。创建、版本更新和后续迁移在同一个 immediate transaction 内。测试核对 schema、启动行与 SQLite 序列和逐版重放一致，并验证失败回滚及提交前后重启。
+`state.db` 空库从[生成的 schema 快照](../../internal/agent/sqlite/fresh_schema.go)初始化，避免反复解析历史 ALTER。快照与历史迁移摘要不符时拒绝创建新库。连接器身份每次建库独立生成。既有库仍逐版升级。创建、版本更新和后续迁移在同一个 immediate transaction 内。[快照回归](../../internal/agent/sqlite/fresh_schema_test.go)核对历史重放、回滚和重启结果。
 
 <a id="contract-162-最小持久化模型"></a>
 
@@ -136,13 +136,7 @@ State Store 按 `migrations/NNN_*.sql` 的连续编号加载二进制内的 SQL�
 | `EventInbox` | `consumer, event_id, processed_at` |
 | `Automation` | `automation_id, agent_id, instruction, trigger_type, trigger_spec, timezone, enabled, next_fire_at?, created_at, updated_at, version, intent_privacy_epoch` |
 
-枚举值以本文状态机为准：
-
-- `Run.kind = main | worker`；Worker 的 `worker_position = root | child`。
-- `Task.status = active | paused | completed | cancelled`。
-- `Run.status = queued | running | waiting | completed | failed | cancelled`。
-- `ToolInvocation.status = queued | running | waiting | succeeded | failed | cancelled | unknown`。
-- `ToolInvocation.replay_policy = safe | query_before_retry | never`。未声明策略的新 Tool 必须按 `never` fail-closed，不能默认安全重放。
+持久化枚举由 [Run 和 Invocation schema](../../internal/agent/sqlite/migrations/007_main_loop.sql) 与 [Task schema](../../internal/agent/sqlite/migrations/008_tasks.sql) 定义。未声明工具重放策略时，[策略边界](../../internal/tool/policy.go)默认禁止重放。
 
 最低唯一约束与索引：
 

@@ -9,6 +9,10 @@ from check_docs import ROOT, broken_links, documentation_policy_errors, unindexe
 
 
 class ProjectLayoutTests(unittest.TestCase):
+    def test_temporary_go_overlay_stays_out_of_the_repository_root(self):
+        self.assertFalse((ROOT / 'overlay.json').exists(),
+                         'Move the Go overlay manifest to tmp/ or the run evidence directory')
+
     def test_documentation_policy_rejects_logs_but_preserves_current_contracts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
