@@ -158,24 +158,9 @@ in the [model connection test plan](model-connections.md#私有文件账户回�
 
 ### System coverage
 
-| Core gate | Product contract |
-| --- | --- |
-| `startup` | Source/native installation, real terminal setup, Tool use, broker and crash/restart |
-| `main` | Single Main, steering, Tool continuation and durable response |
-| `tasks` | Main-to-Task/Worker handoff, pause/append/cancel and recovery |
-| `children` | Recursive delegation, frozen capabilities, parent-only results and approvals |
-| `tools` | Frozen approved actions, invocation persistence and unknown side effects |
-| `code-recovery` | Actual Go/QuickJS interruption, 37 completed/8 waiting calls, no repeated completed work |
-| `intelligent-ui` | Main-only UI tool, frozen Skill, native and sandboxed widgets, explicit follow-up and restart |
-| `ui-interactions` | Shared native controls, validated forms, durable state and tool actions, display modes, exports and restart. Its full Chromium interaction and export sequence has 90 seconds. The shorter restart check has 45 seconds. |
-| `local-provider` | Discover/probe/select, transport and image projection with an owned HTTP peer |
-| `account` | Deterministic auth/callback/refresh/logout contracts and secret handling |
-| `channels` | Real Web/browser and channel delivery behavior |
-
-Extended gates cover artifacts, memory, recall, automation, scheduling, spend,
-capacity, operations, Computer, capabilities and additional terminal behavior.
-They protect software mechanics and never assign semantic scores. Full inventory
-and exact commands come from `tests/system/runner.py --list --suite full`.
+Use `python3 tests/system/runner.py --list` for the current core gates and their
+drivers. Add `--suite full` for the extended inventory. The owning test plans
+describe the product contracts and limits of the deterministic evidence.
 
 <a id="critical-user-journeys"></a>
 

@@ -21,6 +21,18 @@ from go_domains import matches as go_recipe_matches, recipes as go_recipes
 
 
 class CIChecksTests(unittest.TestCase):
+    def test_print_command_inspects_required_and_extended_lanes_from_an_empty_directory(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            for mode, lane, expected in (
+                ('--lane', 'browser-infra', 'test-infra'),
+                ('--extended-product', 'full-2', '--gate recall'),
+            ):
+                with self.subTest(mode=mode):
+                    output = subprocess.check_output(
+                        ['python3', ci.__file__, mode, lane, '--print-command'], cwd=cwd, text=True)
+                    self.assertIn(expected, output)
+            self.assertEqual(list(Path(cwd).iterdir()), [])
+
     def test_exact_remote_content_cli_is_required(self):
         self.assertIn('task-code-exact-report', ci.CAPABILITIES)
         self.assertIn('--scenario task-code-exact-report', ci.command('capabilities-race'))

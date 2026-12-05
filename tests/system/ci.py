@@ -285,7 +285,11 @@ def main():
     action.add_argument('--plan', choices=('software', 'system', 'priority', 'standard'))
     action.add_argument('--lane')
     action.add_argument('--extended-product', choices=EXTENDED_PRODUCT_GATES)
+    parser.add_argument('--print-command', action='store_true',
+                        help='Print the selected lane command without running it')
     args = parser.parse_args()
+    if args.print_command and args.plan:
+        parser.error('--print-command requires --lane or --extended-product')
     gates = [gate for group in SYSTEM.values() for gate in group]
     if len(gates) != len(set(gates)) or set(gates) != set(CORE) - {'channels'}:
         parser.error('CI must run every core gate exactly once')
@@ -296,7 +300,13 @@ def main():
         print(json.dumps(selected))
         return 0
     lane = args.extended_product or args.lane
-    shell = extended_product_command(lane) if args.extended_product else command(lane)
+    try:
+        shell = extended_product_command(lane) if args.extended_product else command(lane)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.print_command:
+        print(shell)
+        return 0
     # Reuse the existing cancellation owner and source-stability evidence.
     os.execv(sys.executable, [sys.executable, 'tests/system/process_step.py',
         '--name', lane, '--phase', 'test', '--', 'bash', '-eu', '-c', shell])
